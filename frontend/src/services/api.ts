@@ -1,4 +1,5 @@
 import type {
+  ConfigReconcileState,
   DisplayLanguage,
   LanguageSettings,
   RuntimeResponse,
@@ -191,6 +192,12 @@ export const api = {
   stopCore: () => request<ActionResponse>("/core/stop", { method: "POST" }),
   restartCore: () =>
     request<ActionResponse>("/core/restart", { method: "POST" }),
+  getConfigReconcile: () => request<ConfigReconcileState>("/config/reconcile"),
+  resolveConfig: (revision: string) =>
+    request<ConfigReconcileState>("/config/reconcile", {
+      method: "POST",
+      body: JSON.stringify({ revision }),
+    }),
   reloadConfig: () =>
     request<ActionResponse>("/core/reload-config", { method: "POST" }),
   getCoreRestartSettings: () =>

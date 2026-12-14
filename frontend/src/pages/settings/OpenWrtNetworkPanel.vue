@@ -198,7 +198,12 @@ async function save(key: NetworkSetting, enabled: boolean, label: string) {
   if (!canEdit.value) return;
   saving.value = true;
   try {
-    await api.setGeneralSettings({ [key]: enabled });
+    await api.setGeneralSettings({
+      [key]: enabled,
+      ...(key === "device_protection_enabled"
+        ? { confirm_device_protection: true }
+        : {}),
+    });
     if (disposed) return;
     const confirmed = await readNetwork();
     if (disposed) return;

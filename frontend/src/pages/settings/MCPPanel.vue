@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
 import { computed, nextTick, onMounted, ref, useId } from "vue";
 import { Copy, Eye, EyeOff, Plug, RefreshCw, Sparkles } from "lucide-vue-next";
@@ -45,7 +46,7 @@ const accessModes: Array<{
   {
     value: "control",
     label: "日常控制",
-    hint: "允许开关核心、切节点与改草稿规则，屏蔽删订阅与导出密钥",
+    hint: "允许开关核心、切节点与修改规则并自动应用，屏蔽删订阅与导出密钥",
   },
   {
     value: "full",
@@ -487,6 +488,7 @@ onMounted(load);
             >
               {{ item.id === "generic" ? translate(item.label) : item.label }}
             </button>
+            <GlassSelection :active="activeClient" />
           </div>
 
           <div class="mcp-client-panels">

@@ -9,6 +9,7 @@ import 'package:ackwrap_desktop/desktop_preferences.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/management_api.dart';
+import 'package:ackwrap_desktop/workspace_request.dart';
 import 'package:ackwrap_desktop/ui/desktop_refresh_action.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
 import 'package:ackwrap_desktop/ui/proxy_groups_page.dart';
@@ -22,6 +23,176 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Restart-only review omits unrelated device counts', (
+    tester,
+  ) async {
+    final api = _ReviewApi()
+      ..remote = {
+        'status': 'confirmation_required',
+        'revision': 'restart',
+        'changes': {'restart': true, 'added': 0, 'removed': 0},
+      };
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('查看变更'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('现有连接会中断'), findsOneWidget);
+    expect(find.textContaining('设备来源新增'), findsNothing);
+    expect(find.textContaining('移除的来源'), findsNothing);
+  });
+
+  testWidgets(
+    'HTTP fallback finds pending review and refreshes on a stale approval',
+    (tester) async {
+      final api = _ReviewApi();
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      expect(api.reads, greaterThan(0));
+      api.remote = {
+        'status': 'confirmation_required',
+        'revision': 'old',
+        'changes': {'order': true},
+      };
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看变更'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('优先级将改变'), findsOneWidget);
+      api.conflict = true;
+      api.remote = {
+        'status': 'confirmation_required',
+        'revision': 'new',
+        'changes': {'exits': 4, 'restart': true},
+      };
+      await tester.tap(find.text('应用'));
+      await tester.pumpAndSettle();
+      expect(api.approvals, ['old']);
+      await tester.tap(find.text('查看变更'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('更换固定出口 4'), findsOneWidget);
+      expect(find.text('确认并重启核心'), findsOneWidget);
+      expect(find.textContaining('现有连接会中断'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'device changes require review and cannot apply after cancellation',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _ReviewApi();
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      api.emit(
+        const RealtimeEvent(
+          type: 'config.reconcile',
+          reconcile: {
+            'status': 'confirmation_required',
+            'revision': 'review-1',
+            'changes': {'exits': 2, 'removed': 1},
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看变更'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('更换固定出口 2'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(api.approvals, isEmpty);
+      await tester.tap(find.text('查看变更'));
+      await tester.pumpAndSettle();
+      api.emit(
+        RealtimeEvent(
+          type: 'config.reconcile',
+          reconcile: {
+            'status': 'confirmation_required',
+            'revision': 'review-1',
+            'changes': {'exits': 2, 'removed': 1},
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('应用'));
+      await tester.pumpAndSettle();
+      expect(api.approvals, ['review-1']);
+      api.emit(
+        const RealtimeEvent(
+          type: 'config.reconcile',
+          reconcile: {'status': 'started'},
+        ),
+      );
+      await tester.pump();
+      api.emit(
+        const RealtimeEvent(
+          type: 'config.reconcile',
+          reconcile: {'status': 'succeeded', 'applied': 'hot'},
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('配置已生效，核心未重启'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.text('查看变更'), findsNothing);
+    },
+  );
+
+  testWidgets('glass follows the system without replacing the workspace', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    platform.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpWidget(_app(_DashboardFakeApi()));
+    await tester.pumpAndSettle();
+    final workspace = tester.state(find.byType(AckwrapWorkspace));
+    AckwrapTokens tokens() =>
+        AckwrapTokens.of(tester.element(find.byType(WorkspaceRuntimeBar)));
+    await _pickTheme(tester, 'glass');
+    expect(tokens().glass, isTrue);
+    expect(tokens().dark, isFalse);
+    expect(find.byType(BackdropFilter), findsWidgets);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(tokens().glass, isTrue);
+    expect(tokens().dark, isTrue);
+    await _pickTheme(tester, 'light');
+    expect(tokens().glass, isFalse);
+    expect(tokens().dark, isFalse);
+    expect(tester.state(find.byType(AckwrapWorkspace)), same(workspace));
+    expect(tester.takeException(), isNull);
+  });
+
+  test(
+    'theme file accepts old values, ignores invalid data and saves in order',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('ackwrap-theme-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/theme');
+      final prefs = DesktopThemePreference(file);
+      await prefs.load();
+      expect(prefs.value, isNull);
+      await file.writeAsString('obsolete');
+      await prefs.load();
+      expect(prefs.value, isNull);
+      await file.writeAsString('dark');
+      await prefs.load();
+      expect(prefs.value, AckwrapAppearance.dark);
+      await Future.wait([
+        prefs.save(AckwrapAppearance.light),
+        prefs.save(AckwrapAppearance.glass),
+      ]);
+      final reopened = DesktopThemePreference(file);
+      await reopened.load();
+      expect(reopened.value, AckwrapAppearance.glass);
+    },
+  );
+
   testWidgets('desktop changes language in place and persists the preference', (
     tester,
   ) async {
@@ -802,7 +973,7 @@ void main() {
         tester.getRect(core),
         for (final panel in panels) tester.getRect(panel),
       ];
-      await tester.tap(find.byTooltip('切换深色界面'));
+      await _pickTheme(tester, 'dark');
       await tester.pumpAndSettle();
       expect([
         tester.getRect(core),
@@ -916,8 +1087,8 @@ void main() {
         contentRect.topLeft + Offset(insets.left, insets.top),
       );
 
-      for (final themeToggle in ['切换深色界面', '切换浅色界面']) {
-        await tester.tap(find.byTooltip(themeToggle));
+      for (final themeToggle in ['dark', 'light']) {
+        await _pickTheme(tester, themeToggle);
         await tester.pumpAndSettle();
         for (final title in [
           '订阅管理',
@@ -2525,6 +2696,13 @@ void main() {
   );
 }
 
+Future<void> _pickTheme(WidgetTester tester, String choice) async {
+  await tester.tap(find.byKey(const ValueKey('theme-picker')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey('theme-$choice')));
+  await tester.pumpAndSettle();
+}
+
 Widget _app(
   _FakeApi api, {
   DesktopMotionPreference? motion,
@@ -2781,4 +2959,36 @@ class _DashboardFakeApi extends _FakeApi
     }
     super.close();
   }
+}
+
+class _ReviewApi extends _FakeApi implements WorkspaceTransport {
+  Map<String, dynamic>? remote;
+  bool conflict = false;
+  int reads = 0;
+  final approvals = <String>[];
+  @override
+  WorkspaceRequest get workspaceRequest => (method, path, {query, body}) async {
+    if (path.join('/') == 'config/reconcile' && method == 'GET') {
+      reads++;
+      return remote ?? <String, dynamic>{'status': 'idle'};
+    }
+    if (path.join('/') == 'config/reconcile' && method == 'POST') {
+      approvals.add(body!['revision']! as String);
+      if (conflict) {
+        emit(
+          const RealtimeEvent(
+            type: 'config.reconcile',
+            reconcile: {'status': 'started'},
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        throw const ApiException('conflict', statusCode: 409);
+      }
+      return <String, dynamic>{'status': 'succeeded'};
+    }
+    throw UnsupportedError('unexpected request');
+  };
+  @override
+  WorkspaceManagementCall get managementCall =>
+      (route, {body}) async => throw UnsupportedError('unexpected route');
 }

@@ -56,6 +56,7 @@ class AckwrapDesktopApp extends StatefulWidget {
     this.useNativeTray = false,
     this.languagePreference,
     this.motionPreference,
+    this.themePreference,
   });
 
   final String initialEndpoint;
@@ -69,6 +70,7 @@ class AckwrapDesktopApp extends StatefulWidget {
   final bool useNativeTray;
   final DesktopLanguagePreference? languagePreference;
   final DesktopMotionPreference? motionPreference;
+  final DesktopThemePreference? themePreference;
 
   @override
   State<AckwrapDesktopApp> createState() => _AckwrapDesktopAppState();
@@ -78,11 +80,11 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     with WidgetsBindingObserver {
   late final DesktopSession _session;
   late final AppLifecycleListener _lifecycle;
-  late final _lightTheme = ackwrapTheme(Brightness.light);
-  late final _darkTheme = ackwrapTheme(Brightness.dark);
+  final _themes = AckwrapThemes();
   final _toastHost = GlobalKey<AckwrapToastHostState>();
   Object? _toastOwner;
-  ThemeMode _mode = ThemeMode.system;
+  late AckwrapAppearance _appearance =
+      widget.themePreference?.value ?? AckwrapAppearance.system;
   bool _customCaption = false;
   bool _foreground = true;
   late bool _simplifiedMotion = widget.motionPreference?.simplified ?? false;
@@ -210,9 +212,9 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     supportedLocales: supportedDesktopLocales,
     localizationsDelegates: desktopLocalizationDelegates,
     debugShowCheckedModeBanner: false,
-    themeMode: _mode,
-    theme: _lightTheme,
-    darkTheme: _darkTheme,
+    themeMode: _appearance.mode,
+    theme: _themes.resolve(_appearance, Brightness.light),
+    darkTheme: _themes.resolve(_appearance, Brightness.dark),
     themeAnimationDuration:
         !_foreground ||
             _simplifiedMotion ||
@@ -244,11 +246,11 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
       languagePreference: widget.languagePreference,
       simplifiedMotion: _simplifiedMotion,
       onSimplifiedMotionChanged: _setSimplifiedMotion,
-      changeTheme: (brightness) => setState(() {
-        _mode = brightness == Brightness.dark
-            ? ThemeMode.light
-            : ThemeMode.dark;
-      }),
+      appearance: _appearance,
+      changeTheme: (next) {
+        setState(() => _appearance = next);
+        unawaited(widget.themePreference?.save(next));
+      },
     ),
   );
 }
@@ -320,6 +322,7 @@ class AckwrapWorkspace extends StatefulWidget {
     super.key,
     required this.session,
     required this.changeTheme,
+    required this.appearance,
     this.simplifiedMotion = false,
     this.onSimplifiedMotionChanged,
     this.probe,
@@ -331,7 +334,8 @@ class AckwrapWorkspace extends StatefulWidget {
   final DesktopSession session;
   final DashboardProbe? probe;
   final DesktopLanguagePreference? languagePreference;
-  final ValueChanged<Brightness> changeTheme;
+  final AckwrapAppearance appearance;
+  final ValueChanged<AckwrapAppearance> changeTheme;
   final bool simplifiedMotion;
   final Future<void> Function(bool)? onSimplifiedMotionChanged;
   final bool allowConnectionEdit;
@@ -363,7 +367,12 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
     final request = session.workspaceRequest;
     if (identical(request, _workspaceRequest)) return;
     _workspaceRequest = request;
-    _routing = request == null ? null : RoutingApi(request);
+    _routing = request == null
+        ? null
+        : RoutingApi(
+            request,
+            supportsAutoApply: () => session.supportsAutoApply,
+          );
     _dns = request == null
         ? null
         : DnsApi(request, management: session.managementCall);
@@ -554,7 +563,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                         final transport? => (host) => openSshWorkbenchWindow(
                           transport,
                           host,
-                          Theme.of(context).brightness,
+                          AckwrapTokens.of(context),
                         ),
                         null => null,
                       },
@@ -585,6 +594,93 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
 
   VoidCallback _noteModeConflictFor(Object? owner) =>
       () => session.noteModeChangeConflict(owner);
+
+  bool _reviewingConfig = false;
+  Future<void> _reviewConfiguration(Map<String, dynamic> review) async {
+    if (_reviewingConfig) return;
+    final session = widget.session;
+    final identity = session.connectionIdentity;
+    _reviewingConfig = true;
+    try {
+      if (review['status'] == 'confirmation_required') {
+        final diff = review['changes'];
+        if (diff is! Map || review['revision'] is! String) return;
+        final hasDeviceCounts = const [
+          'added',
+          'removed',
+          'exits',
+          'allow_lists',
+        ].any((key) => (diff[key] ?? 0) != 0);
+        final message = [
+          if (review['proxy_mode'] case final String mode)
+            '${strings.proxyMode} · ${switch (mode) {
+              'rule' => strings.rule,
+              'global' => strings.global,
+              'direct' => strings.direct,
+              _ => '',
+            }}',
+          if (diff['restart'] == true)
+            strings.configRestartReview
+          else if (review['proxy_mode'] == null &&
+              review['stopped'] != true &&
+              (diff['order'] == true ||
+                  (diff['exits'] ?? 0) != 0 ||
+                  (diff['allow_lists'] ?? 0) != 0))
+            strings.configFlowReview,
+          if (diff['recovery'] == true) strings.configRecoveryReview,
+          if (diff['order'] == true) strings.configOrderReview,
+          if (diff['replacement'] == true) strings.configReplacementReview,
+          if (diff['unmanaged'] == true) strings.configReplaceUnmanaged,
+          if (diff['protection'] == true) strings.configProtectionPool,
+          if (hasDeviceCounts)
+            strings.configReviewCounts(
+              '${diff['added'] ?? 0}',
+              '${diff['removed'] ?? 0}',
+              '${diff['exits'] ?? 0}',
+              '${diff['allow_lists'] ?? 0}',
+            ),
+          if (hasDeviceCounts || diff['restart'] != true)
+            strings.configReviewHint,
+        ].join('\n');
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(strings.configReviewTitle),
+            scrollable: true,
+            content: Text(message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(strings.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(
+                  diff['restart'] == true
+                      ? strings.configRestartAction
+                      : strings.apply,
+                ),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !mounted || !identical(widget.session, session)) {
+          return;
+        }
+      }
+      await session.resolveConfig(review);
+    } catch (_) {
+      if (mounted && identical(identity, widget.session.connectionIdentity)) {
+        AckwrapToastHost.show(
+          context,
+          strings.operationNotCompleteRefreshAndTry,
+          kind: AckwrapToastKind.error,
+        );
+      }
+    } finally {
+      _reviewingConfig = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -644,7 +740,11 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
             : usesPageActions
             ? null
             : text.refreshCurrentPage;
+        final t = AckwrapTokens.of(context);
         final scaffoldWidget = Scaffold(
+          backgroundColor: t.glass && !MediaQuery.highContrastOf(context)
+              ? Colors.transparent
+              : null,
           key: _scaffold,
           onDrawerChanged: mobileHost
               ? (open) => setState(() {
@@ -717,6 +817,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                           session: session,
                           title: page.label,
                           changeTheme: widget.changeTheme,
+                          appearance: widget.appearance,
                           refreshLabel: refreshLabel,
                           onRefresh:
                               refreshLabel == null || session.endpoint == null
@@ -733,6 +834,33 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                               ? () => session.goTo(DesktopPage.overview)
                               : null,
                         ),
+                        if (session.reconcile case final review?
+                            when session.isOnline &&
+                                (review['status'] == 'confirmation_required' ||
+                                    review['status'] == 'failed'))
+                          Padding(
+                            padding: insets.copyWith(top: 0, bottom: 6),
+                            child: AckwrapNotice(
+                              message: review['error'] == 'dns_flush'
+                                  ? strings.configDNSFlushFailed
+                                  : review['error'] == 'post_sync'
+                                  ? strings.configPostSyncFailed
+                                  : review['error'] == 'exposure_sync'
+                                  ? strings.configExposureSyncFailed
+                                  : review['error'] == 'missing_nodes'
+                                  ? strings.enableNodeFirst
+                                  : review['status'] == 'failed'
+                                  ? strings.configAutoFailed
+                                  : review['changes']?['restart'] == true
+                                  ? strings.configRestartPending
+                                  : strings.configPending,
+                              isError: review['status'] == 'failed',
+                              actionLabel: review['status'] == 'failed'
+                                  ? strings.quickRuleRetryApply
+                                  : strings.configReview,
+                              onAction: () => _reviewConfiguration(review),
+                            ),
+                          ),
                         if (widget.notice case final notice?)
                           Padding(
                             padding: insets.copyWith(
@@ -771,20 +899,26 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
             ),
           ),
         );
-        if (!mobileHost) return scaffoldWidget;
+        final workspace = CustomPaint(
+          painter: t.glass && !MediaQuery.highContrastOf(context)
+              ? AckwrapTide(t.dark)
+              : null,
+          child: scaffoldWidget,
+        );
+        if (!mobileHost) return workspace;
         return PopScope(
           canPop: drawerOpen || page == DesktopPage.overview,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop && !drawerOpen) session.goTo(DesktopPage.overview);
           },
-          child: scaffoldWidget,
+          child: workspace,
         );
       },
     ),
   );
 }
 
-class _MobileBottomBar extends StatelessWidget {
+class _MobileBottomBar extends StatefulWidget {
   const _MobileBottomBar({
     required this.page,
     required this.drawerOpen,
@@ -798,7 +932,24 @@ class _MobileBottomBar extends StatelessWidget {
   final VoidCallback onOpenMore;
 
   @override
+  State<_MobileBottomBar> createState() => _MobileBottomBarState();
+}
+
+class _MobileBottomBarState extends State<_MobileBottomBar> {
+  double? _dragIndex;
+  bool _pressed = false;
+
+  void _reset() => setState(() {
+    _dragIndex = null;
+    _pressed = false;
+  });
+
+  @override
   Widget build(BuildContext context) {
+    final page = widget.page;
+    final drawerOpen = widget.drawerOpen;
+    final onSelect = widget.onSelect;
+    final onOpenMore = widget.onOpenMore;
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
     final zh = desktopLocale.languageCode == 'zh';
@@ -848,83 +999,160 @@ class _MobileBottomBar extends StatelessWidget {
             onTap: onOpenMore,
           ),
         ];
-    return Material(
-      color: t.sidebar,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: t.sidebarDivider)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 44,
-            child: Row(
-              children: [
-                for (final tab in tabs)
-                  Expanded(
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final index = tabs.indexWhere((tab) => tab.selected);
+    final preview = _dragIndex?.round();
+    final highlighted = preview == null
+        ? index
+        : (rtl ? tabs.length - 1 - preview : preview);
+    final motion =
+        t.glass &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        !MediaQuery.reduceMotionOf(context);
+    final row = Row(
+      children: [
+        for (final (i, tab) in tabs.indexed)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+              child: Semantics(
+                key: tab.key,
+                button: true,
+                selected: tab.selected,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(t.glass ? 99 : 10),
+                  onTap: tab.onTap,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tab.selected && !t.glass
+                          ? t.accent.withValues(alpha: .13)
+                          : null,
+                      borderRadius: BorderRadius.circular(t.glass ? 99 : 10),
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 3,
+                        horizontal: 4,
                         vertical: 2,
                       ),
-                      child: Semantics(
-                        key: tab.key,
-                        button: true,
-                        selected: tab.selected,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: tab.onTap,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: tab.selected
-                                  ? t.accent.withValues(alpha: .13)
-                                  : null,
-                              borderRadius: BorderRadius.circular(10),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (motion)
+                            TweenAnimationBuilder<double>(
+                              key: ValueKey(i == highlighted),
+                              duration: const Duration(milliseconds: 350),
+                              tween: Tween(begin: 0, end: 1),
+                              builder: (context, value, icon) =>
+                                  Transform.scale(
+                                    scale: i != highlighted
+                                        ? 1
+                                        : _pressed
+                                        ? 1.14
+                                        : 1 + .18 * 4 * value * (1 - value),
+                                    child: icon,
+                                  ),
+                              child: Icon(tab.icon, size: 17),
+                            )
+                          else
+                            Icon(
+                              tab.icon,
+                              size: 17,
+                              color: tab.selected ? t.accent : t.sidebarText,
                             ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 2,
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    tab.icon,
-                                    size: 17,
-                                    color: tab.selected
-                                        ? t.accent
-                                        : t.sidebarText,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Flexible(
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        tab.label,
-                                        maxLines: 1,
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                              color: tab.selected
-                                                  ? t.accent
-                                                  : t.sidebarText,
-                                              fontWeight: tab.selected
-                                                  ? FontWeight.w700
-                                                  : FontWeight.w500,
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                          const SizedBox(height: 2),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                tab.label,
+                                maxLines: 1,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: tab.selected
+                                      ? t.accent
+                                      : t.sidebarText,
+                                  fontWeight: tab.selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
-              ],
+                ),
+              ),
             ),
+          ),
+      ],
+    );
+    return AckwrapGlass(
+      fallback: t.sidebar,
+      margin: EdgeInsets.fromLTRB(
+        13,
+        4,
+        13,
+        8 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: t.glass
+              ? null
+              : Border(top: BorderSide(color: t.sidebarDivider)),
+        ),
+        child: SafeArea(
+          top: false,
+          bottom: !t.glass,
+          child: SizedBox(
+            height: t.glass ? 54 : 44,
+            child: !t.glass
+                ? row
+                : LayoutBuilder(
+                    builder: (context, size) {
+                      void follow(Offset point) {
+                        final outside =
+                            point.dy < -24 || point.dy > size.maxHeight + 24;
+                        setState(() {
+                          _dragIndex = outside
+                              ? null
+                              : (point.dx * tabs.length / size.maxWidth - .5)
+                                    .clamp(0.0, tabs.length - 1.0);
+                        });
+                      }
+
+                      return Listener(
+                        onPointerCancel: (_) => _reset(),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onHorizontalDragDown: (_) =>
+                              setState(() => _pressed = true),
+                          onHorizontalDragStart: (event) =>
+                              follow(event.localPosition),
+                          onHorizontalDragUpdate: (event) =>
+                              follow(event.localPosition),
+                          onHorizontalDragCancel: _reset,
+                          onHorizontalDragEnd: (_) {
+                            final index = _dragIndex?.round();
+                            _reset();
+                            if (index == null) return;
+                            final tab =
+                                tabs[rtl ? tabs.length - 1 - index : index];
+                            if (!tab.selected) tab.onTap();
+                          },
+                          child: AckwrapLiquidIndicator(
+                            selected: index,
+                            count: tabs.length,
+                            inset: const EdgeInsets.all(4),
+                            pressed: _pressed,
+                            dragIndex: _dragIndex,
+                            destinations: row,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
           ),
         ),
       ),
@@ -1060,15 +1288,21 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
         fontWeight: FontWeight.w700,
       ),
     );
-    return Material(
-      color: t.sidebar,
+    return AckwrapGlass(
+      fallback: t.sidebar,
+      radius: onToggle == null ? 0 : 26,
+      margin: onToggle == null
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(10, 10, 0, 10),
       child: SizedBox(
         width: expanded
             ? (onToggle == null ? _drawerWidth : _sidebarWidth)
             : _railWidth,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(right: BorderSide(color: t.sidebarDivider)),
+            border: t.glass
+                ? null
+                : Border(right: BorderSide(color: t.sidebarDivider)),
           ),
           child: Column(
             children: [
@@ -1095,7 +1329,10 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                 )
               else
                 Padding(
-                  padding: EdgeInsets.only(bottom: expanded ? 0 : 16),
+                  padding: EdgeInsets.only(
+                    top: t.glass ? 14 : 0,
+                    bottom: expanded ? 0 : 16,
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -1165,7 +1402,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                               ],
                             ),
                           ),
-                          if (highlight != null && expanded)
+                          if (!t.glass && highlight != null && expanded)
                             _rabbitPeek(context),
                         ],
                       ),
@@ -1173,7 +1410,9 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                   ),
                 ),
               ),
-              if (expanded && MediaQuery.sizeOf(context).height >= 630)
+              if (!t.glass &&
+                  expanded &&
+                  MediaQuery.sizeOf(context).height >= 630)
                 DesktopMotionCue(
                   trigger: theme.brightness,
                   builder: DesktopMotion.fade,
@@ -1206,6 +1445,9 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
   }
 
   Widget _selection(BuildContext context, Rect bounds) {
+    if (AckwrapTokens.of(context).glass) {
+      return Positioned.fill(child: AckwrapLiquidThumb(target: bounds));
+    }
     final motion = DesktopMotion.enabledOf(context);
     return Positioned(
       top: 0,

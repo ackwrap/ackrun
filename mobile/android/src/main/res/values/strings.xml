@@ -10,6 +10,13 @@
     <string name="vpn_permission_denied">VPN permission was denied</string>
     <string name="vpn_permission_check_failed">Could not check VPN permission</string>
     <string name="vpn_service_disconnected">Local service disconnected</string>
+    <string name="vpn_no_enabled_nodes">Add a subscription or a node manually, then enable at least one node.</string>
+    <string name="vpn_permission_revoked">VPN permission was revoked. Reconnect to grant permission.</string>
+    <string name="vpn_permission_required">Could not start the VPN. Check system VPN permissions.</string>
+    <string name="vpn_no_tunnel">The VPN started without a system tunnel. Check the TUN settings.</string>
+    <string name="vpn_backend_failed">Could not start the local service. Try again.</string>
+    <string name="vpn_connect_failed">Could not connect to the VPN. Check the configuration and logs.</string>
+    <string name="vpn_disconnect_failed">Could not disconnect the VPN. Check the logs.</string>
     <string name="vpn_notification_title">Ackwrap VPN</string>
     <string name="vpn_notification_disconnect">Disconnect</string>
     <string name="back_press_again">Press back again to move to background</string>

@@ -1,11 +1,64 @@
 package application
 
 import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
+	"github.com/ackwrap/ackrun/internal/service"
 )
+
+func TestFreshInstallRequiresNodeBeforeActivation(t *testing.T) {
+	f := newEmbeddedBridgeFixture(t)
+	for _, path := range []string{"/config/default", "/core/start"} {
+		body := f.api(http.MethodPost, path, nil, bridgeAdminToken, http.StatusConflict)
+		if !strings.Contains(string(body), "NO_ENABLED_NODES") {
+			t.Fatalf("%s missing actionable error: %s", path, body)
+		}
+	}
+	if err := f.app.ConnectVPN(); !errors.Is(err, service.ErrNoEnabledNodes) {
+		t.Fatalf("VPN startup without nodes: %v", err)
+	}
+	if f.paths.HasActiveConfigFile() || f.app.singbox.IsRunning() {
+		t.Fatal("started or created a direct profile without nodes")
+	}
+	f.node(1080)
+	f.api(http.MethodPost, "/config/default", nil, bridgeAdminToken, http.StatusOK)
+	if !f.paths.HasActiveConfigFile() || f.app.singbox.IsRunning() {
+		t.Fatal("manual generation must select the profile without starting the core")
+	}
+	raw, err := os.ReadFile(f.paths.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profile struct {
+		DNS struct {
+			Servers []struct{ Tag, Detour string }
+			Reverse bool `json:"reverse_mapping"`
+			Cache   int  `json:"cache_capacity"`
+		}
+	}
+	if err := json.Unmarshal(raw, &profile); err != nil {
+		t.Fatal(err)
+	}
+	resolvers := map[string]string{}
+	for _, server := range profile.DNS.Servers {
+		resolvers[server.Tag] = server.Detour
+	}
+	for _, tag := range []string{"dns_ali_udp", "dns_114", "dns_cloudflare", "dns_google", "dns_tencent", "fakeip"} {
+		if _, found := resolvers[tag]; !found {
+			t.Errorf("missing generated DNS resolver %s", tag)
+		}
+	}
+	if resolvers["dns_google"] != "proxy" || resolvers["dns_cloudflare"] != "proxy" ||
+		!profile.DNS.Reverse || profile.DNS.Cache != 4096 {
+		t.Fatal("generated profile lost DNS defaults")
+	}
+}
 
 func TestConnectVPNDoesNotReplaceInvalidManagedProfileWithDirect(t *testing.T) {
 	f := newEmbeddedBridgeFixture(t)

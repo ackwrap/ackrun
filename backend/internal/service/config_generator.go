@@ -45,6 +45,7 @@ const (
 
 // ConfigGeneratorService 配置生成服务
 type ConfigGeneratorService struct {
+	previewMode           string // only on a private rendering worker
 	store                 *store.Store
 	paths                 *paths.Paths
 	singbox               configGeneratorCore
@@ -57,6 +58,13 @@ type ConfigGeneratorService struct {
 	generatedManifest     *coreConfigManifest // configMu, paired with the validated temp file
 	configMu              sync.Mutex
 	coreRestartGeneration atomic.Uint64
+}
+
+func (s *ConfigGeneratorService) proxyMode() string {
+	if s.previewMode != "" {
+		return s.previewMode
+	}
+	return s.store.GetProxyMode()
 }
 
 func (s *ConfigGeneratorService) SetRuntimeAPISecret(secret string) {
@@ -141,50 +149,55 @@ func (s *ConfigGeneratorService) GenerateCurrent() (*model.ConfigGenerateRespons
 	return s.generateCandidateLocked(req)
 }
 
-// GenerateAndApplyInitial attempts to generate and activate a managed
-// configuration from already-imported nodes and saved mode settings when no
-// active configuration file exists yet.
-func (s *ConfigGeneratorService) GenerateAndApplyInitial() (bool, error) {
+var ErrNoEnabledNodes = errors.New("没有可用节点，请先添加订阅或手动添加节点，并确保节点已启用")
+
+// EnsureInitialConfig uses the full managed profile and preserves an existing selection.
+func (s *ConfigGeneratorService) EnsureInitialConfig() error {
+	if core, ok := s.singbox.(*SingboxService); ok && core != nil && s.store != nil {
+		if applied, err := readAppliedCoreConfig(s.paths); err != nil || applied != nil {
+			return err
+		}
+		devices, err := s.deviceRules()
+		if err != nil {
+			return err
+		}
+		if len(devices) > 0 {
+			return ErrConfigConfirmation
+		}
+	}
+	if _, exists, err := s.paths.ActiveConfigPath(); err != nil || exists {
+		return err
+	}
 	releaseConfigSnapshot := s.store.HoldConfigSnapshot()
 	defer releaseConfigSnapshot()
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	defer s.discardGeneratedConfig()
 	if _, exists, err := s.paths.ActiveConfigPath(); err != nil || exists {
-		return exists, err
+		return err
 	}
 	nodes, err := s.store.ListEnabledNodes()
 	if err != nil {
-		return false, err
+		return err
 	}
 	if len(nodes) == 0 {
-		page, err := s.store.ListNodes(model.NodeListRequest{Limit: 1})
-		if err != nil {
-			return false, err
-		}
-		if page.Total > 0 {
-			return false, errors.New("enable a node before generating the initial VPN configuration")
-		}
-		return false, nil
+		return ErrNoEnabledNodes
 	}
 	req, err := s.currentGenerateRequest()
 	if err != nil {
-		return false, err
+		return err
 	}
+	defer s.discardGeneratedConfig()
 	result, err := s.generateCandidateLocked(req)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if !result.Valid {
-		return false, errors.New(strings.TrimSpace(result.Error))
+		return errors.New(strings.TrimSpace(result.Error))
 	}
 	if err := s.store.SetConfigGenerateRequest(req); err != nil {
-		return false, err
+		return err
 	}
-	if err := s.applyLocked(""); err != nil {
-		return false, err
-	}
-	return true, nil
+	return s.applyLocked("")
 }
 
 // GetGenerateRequest 返回最近一次校验通过的生成参数。
@@ -245,8 +258,8 @@ func (s *ConfigGeneratorService) ReconcileCurrentWithCallback(afterApply func() 
 	return result, nil
 }
 
-// ReconcileCurrentForScheduledRestart regenerates and applies the latest
-// database state before performing exactly one scheduled core restart.
+// Scheduled restarts retain the approved routing policy. They cannot accept
+// changes awaiting review in the management panel.
 func (s *ConfigGeneratorService) ReconcileCurrentForScheduledRestart(observedRestartGeneration uint64) (*model.ConfigGenerateResponse, error) {
 	if core, ok := s.singbox.(*SingboxService); ok && core != nil {
 		result, err := s.reconcileAppliedCoreConfig()
@@ -481,7 +494,7 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 		}
 	}
 	// 使用 proxy.mode 作为 Clash API 的默认模式，与控制面板保持一致
-	proxyMode := s.store.GetProxyMode()
+	proxyMode := s.proxyMode()
 	controller := net.JoinHostPort("127.0.0.1", port)
 	clashAPI := map[string]interface{}{
 		"external_controller": controller,
@@ -725,7 +738,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 	if err != nil {
 		return nil, nil, err
 	}
-	collections, err = effectiveRouteStrategyCollections(collections, routeRules, s.store.GetProxyMode() == "rule")
+	collections, err = effectiveRouteStrategyCollections(collections, routeRules, s.proxyMode() == "rule")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -912,6 +925,18 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 
 	// 8. 规则管理中的“策略”动作固定引用 proxy。若用户没有显式创建 proxy 策略组，自动生成一个代理入口承接已启用策略组。
 	if !hasProxyCollection {
+		// Before a user creates policy groups, the system direct rule is
+		// the only collection. Build a proxy-only selector in node order.
+		if strictProxy && (len(collections) == 0 || (len(collections) == 1 && collections[0].Name == SystemGlobalDirectRouteRuleName)) {
+			for _, node := range nodes {
+				if tag := generatedNodeTags[node.UID]; tag != "" {
+					collectionTags = append(collectionTags, tag)
+				}
+			}
+			if len(collectionTags) == 0 {
+				return nil, nil, fmt.Errorf("The DNS configuration or routing policy requires a proxy path: %w", ErrNoEnabledNodes)
+			}
+		}
 		if strictProxy && !hasUsableNonDirectOutboundPath(outbounds, endpoints, collectionTags) {
 			return nil, nil, fmt.Errorf("The DNS configuration or routing policy requires a proxy path, but no proxy policy group is available")
 		}
@@ -924,7 +949,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 			"outbounds": collectionTags,
 		})
 	}
-	if s.store.GetProxyMode() == "rule" {
+	if s.proxyMode() == "rule" {
 		outbounds, err = s.appendDirectStrategyOutbounds(outbounds, endpoints)
 		if err != nil {
 			return nil, nil, err
@@ -1031,7 +1056,7 @@ func (s *ConfigGeneratorService) dnsRequiresUsableProxy(defaultOutbound string) 
 }
 
 func (s *ConfigGeneratorService) dnsNeedsProxyFinal(_ string) (bool, error) {
-	switch s.store.GetProxyMode() {
+	switch s.proxyMode() {
 	case "global":
 		return true, nil
 	case "direct":
@@ -2430,7 +2455,7 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 	}
 
 	// 获取代理模式
-	proxyMode := s.store.GetProxyMode()
+	proxyMode := s.proxyMode()
 
 	if proxyMode == "rule" {
 		// 规则模式：加载所有启用的规则
@@ -2524,6 +2549,11 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 				"tag":    sub.Tag,
 				"format": format,
 				"url":    routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID),
+			}
+			if s.routingPolicy != nil {
+				if revision := s.routingPolicy.SubscriptionVersions[sub.ID]; revision != "" {
+					ruleSet["url"] = ruleSet["url"].(string) + "?content=" + revision
+				}
 			}
 			ruleSets = append(ruleSets, ruleSet)
 		}

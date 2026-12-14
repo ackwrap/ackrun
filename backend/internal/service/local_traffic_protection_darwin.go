@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -218,6 +219,21 @@ func (g pfLocalTrafficFirewall) Apply(config []byte, allowTunnel bool, lan []net
 		return errors.Join(errors.New("Could not save the PF reference for Ackwrap"), releaseErr)
 	}
 	return nil
+}
+
+// PF pins upstream exceptions to literal addresses and ports.
+func (pfLocalTrafficFirewall) canReusePeers(previous, next []byte) bool {
+	a, err := pfLocalTrafficPeers(previous)
+	if err != nil {
+		return false
+	}
+	b, err := pfLocalTrafficPeers(next)
+	if err != nil {
+		return false
+	}
+	slices.SortFunc(a, netip.AddrPort.Compare)
+	slices.SortFunc(b, netip.AddrPort.Compare)
+	return slices.Equal(a, b)
 }
 
 func pfLocalTrafficPeers(config []byte) ([]netip.AddrPort, error) {

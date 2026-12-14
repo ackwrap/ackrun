@@ -31,6 +31,10 @@ func TestDeviceInterfaceExclusionsPersistAndSynchronize(t *testing.T) {
 		{Type: "interface", Value: "easytier-tun"},
 		{Type: "interface", Value: "wg0"},
 	}}
+	if err := svc.SetTrafficBypassSettings(settings); !errors.Is(err, ErrDeviceProtectionConfirmation) {
+		t.Fatalf("unconfirmed change: %v", err)
+	}
+	settings.ConfirmDeviceProtection = true
 	if err := svc.SetTrafficBypassSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +67,7 @@ func TestDeviceInterfaceExclusionsPersistAndSynchronize(t *testing.T) {
 		t.Fatal("rejected update changed settings")
 	}
 	core.embeddedRun = nil
-	if err := svc.SetTrafficBypassSettings(&model.TrafficBypassSettings{}); err != nil {
+	if err := svc.SetTrafficBypassSettings(&model.TrafficBypassSettings{ConfirmDeviceProtection: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := guard.Verify(sources, nil); err != nil {

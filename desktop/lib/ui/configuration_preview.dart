@@ -120,6 +120,7 @@ class _ConfigPreviewPanelState extends State<_ConfigPreviewPanel> {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final preview = widget.preview;
     final failure = widget.failure;
     return _ConfigSurface(
@@ -129,12 +130,14 @@ class _ConfigPreviewPanelState extends State<_ConfigPreviewPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            padding: mobile
+                ? const EdgeInsets.all(12)
+                : const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             child: _header(context, preview != null, failure?.invalid == true),
           ),
-          Divider(height: 1, color: t.text),
+          Divider(height: 1, color: t.glass ? t.border : t.text),
           Padding(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.all(mobile ? 12 : 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 16,
@@ -145,7 +148,7 @@ class _ConfigPreviewPanelState extends State<_ConfigPreviewPanel> {
                   _moduleGrid(preview)
                 else
                   SizedBox(
-                    height: 256,
+                    height: mobile ? 96 : 256,
                     child: Center(
                       child: Text(
                         widget.generating

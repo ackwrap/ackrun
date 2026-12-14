@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
 import {
   computed,
@@ -435,6 +436,7 @@ onBeforeUnmount(() => {
                   {{ tab.count }}
                 </span>
               </button>
+              <GlassSelection :active="activeTab" />
             </div>
 
             <input

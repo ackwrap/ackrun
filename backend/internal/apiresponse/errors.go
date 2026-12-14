@@ -66,6 +66,13 @@ var errorMessages = map[string]translation{
 }
 
 var errorSummaries = map[string]translation{
+	"CONFIG_RECONCILE_UNAVAILABLE":            {"自动应用服务不可用", "Configuration reconciliation is unavailable"},
+	"DEVICE_MODE_CONFIRMATION_REQUIRED":       {"切换模式会更改专用设备策略，请先查看并确认变更", "Review device policy changes before switching proxy mode"},
+	"CONFIG_CONFIRMATION_REQUIRED":            {"配置尚未应用，请先查看并确认变更", "Review and confirm the configuration changes before applying"},
+	"CONFIG_REVIEW_CHANGED":                   {"配置已变化，请重新核对", "The configuration changed. Review it again."},
+	"DEVICE_PROTECTION_CONFIRMATION_REQUIRED": {"请先确认设备防泄漏变更", "Confirm the device leak protection change first"},
+
+	"NO_ENABLED_NODES":                       {"没有可用节点，请先添加订阅或手动添加节点，并确保节点已启用", "Add a subscription or a node manually, then enable at least one node."},
 	"ACKTIER_CENTER_CONFLICT":                {"AckTier 中心数据已变更，请刷新后重试", "AckTier center data has changed. Refresh and try again"},
 	"ACKTIER_CENTER_FORBIDDEN":               {"没有权限执行此 AckTier 中心操作", "This AckTier center operation requires additional permissions"},
 	"ACKTIER_CENTER_NOT_FOUND":               {"AckTier 中心资源不存在", "AckTier center resource not found"},

@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.VpnService;
 import android.net.Uri;
 import android.os.Build;
@@ -14,6 +15,7 @@ import android.os.IBinder;
 import android.provider.Settings;
 import android.util.Log;
 
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /** One activity's binding to the VPN. Detaching the UI never stops an active tunnel. */
@@ -37,7 +39,19 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
     boolean connected;
     boolean pending;
     String message = "";
-    String error = "";
+    private int errorResource;
+
+    String error() {
+        return errorResource == 0 ? "" : host.getString(errorResource);
+    }
+
+    // The panel language can differ from Android's and change during a retry.
+    String errorFor(String language) {
+        if (errorResource == 0) return "";
+        Configuration config = new Configuration();
+        config.setLocale(Locale.forLanguageTag(language));
+        return host.createConfigurationContext(config).getString(errorResource);
+    }
 
     VpnClient(Activity host, Runnable changed) {
         this.host = host;
@@ -154,12 +168,24 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
         token = credential;
         connected = active;
         pending = "Connecting VPN".equals(text);
-        error = "";
+        errorResource = 0;
         if ("Starting local management".equals(text)) message = host.getString(R.string.splash_starting);
         else if ("VPN connected".equals(text)) message = host.getString(R.string.vpn_connected);
         else if ("VPN disconnected".equals(text)) message = host.getString(R.string.vpn_disconnected);
         else if (pending) message = host.getString(R.string.vpn_connecting);
-        else message = error = text == null ? "" : text;
+        else if (text == null || text.isEmpty()) message = "";
+        else {
+            errorResource = switch (text) {
+                case "NO_ENABLED_NODES" -> R.string.vpn_no_enabled_nodes;
+                case "VPN_PERMISSION_REQUIRED" -> R.string.vpn_permission_required;
+                case "VPN_PERMISSION_REVOKED" -> R.string.vpn_permission_revoked;
+                case "VPN_NO_TUNNEL" -> R.string.vpn_no_tunnel;
+                case "VPN_BACKEND_FAILED" -> R.string.vpn_backend_failed;
+                case "VPN_DISCONNECT_FAILED" -> R.string.vpn_disconnect_failed;
+                default -> endpoint == null ? R.string.vpn_backend_failed : R.string.vpn_connect_failed;
+            };
+            message = error();
+        }
         changed.run();
         if (!closed
                 && !host.isFinishing()
@@ -183,7 +209,7 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
             autoResumePending = false;
             if (service != null) service.clearDesiredVpn();
             pending = true;
-            error = "";
+            errorResource = 0;
             message = host.getString(R.string.vpn_disconnected);
             changed.run();
             start(false, false);
@@ -196,7 +222,7 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
         if (closed || host.isFinishing() || endpoint == null || pending || connected) return;
         autoResumePending = autoResume;
         pending = true;
-        error = "";
+        errorResource = 0;
         message = host.getString(R.string.vpn_connecting);
         changed.run();
         int current = ++generation;
@@ -271,7 +297,8 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
     private void fail(int resource) {
         Log.w("AckwrapVpn", "VPN request failed: " + host.getResources().getResourceEntryName(resource));
         pending = false;
-        message = error = host.getString(resource);
+        errorResource = resource;
+        message = error();
         changed.run();
     }
 }

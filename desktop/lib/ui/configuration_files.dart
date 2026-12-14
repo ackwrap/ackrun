@@ -84,6 +84,7 @@ class _ConfigFileRow extends StatelessWidget {
     final mobile = SystemVpnScope.maybeOf(context) != null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
     final action = file.active
         ? _ConfigHint(
             icon: Icons.check_circle_outline,
@@ -101,7 +102,9 @@ class _ConfigFileRow extends StatelessWidget {
           );
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: file.active
+        color: t.glass
+            ? (file.active ? t.accentWash : t.panelInset(context))
+            : file.active
             ? Color.lerp(colors.surface, colors.secondaryContainer, .45)
             : colors.surfaceContainer,
         border: Border.all(
@@ -402,7 +405,11 @@ class _ConfigHint extends StatelessWidget {
     final mobile = SystemVpnScope.maybeOf(context) != null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
     final (fill, foreground) = switch ((isError, highlight)) {
+      (true, _) when t.glass => (t.errorWash, t.error),
+      (_, true) when t.glass => (t.accentWash, t.accent),
+      _ when t.glass => (t.panelInset(context), t.secondary),
       (true, _) => (colors.errorContainer, colors.onErrorContainer),
       (_, true) => (colors.secondaryContainer, colors.onSecondaryContainer),
       _ => (colors.surfaceContainerHigh, colors.onSurfaceVariant),

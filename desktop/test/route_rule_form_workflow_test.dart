@@ -15,6 +15,29 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
 
+  testWidgets('mobile rule preview starts collapsed on each open', (
+    tester,
+  ) async {
+    await _fixture(tester, 390, (fixture) async {
+      await _open(tester);
+      final header = find.text('sing-box 规则预览');
+      final output = find.descendant(
+        of: _key('routing-draft-preview'),
+        matching: find.byType(SelectableText),
+      );
+      expect(output, findsNothing);
+      await _tap(tester, header);
+      expect(output, findsOneWidget);
+      await _tap(tester, header);
+      expect(output, findsNothing);
+      await _tap(tester, header);
+      await _tap(tester, find.text('取消'));
+      await _open(tester);
+      expect(header, findsOneWidget);
+      expect(output, findsNothing);
+    }, density: AckwrapDensity.mobile);
+  });
+
   for (final width in [1440, 420]) {
     testWidgets('GEO rule form search, create and edit at $width px', (
       tester,
@@ -144,7 +167,7 @@ void main() {
         ]);
         await _enter(tester, values, GeoRuleFixture.customTag);
         await _tap(tester, save);
-        await _wait(tester, find.text('规则草稿已更新，尚未生效。'), 'verified GEO edit');
+        await _wait(tester, find.text('规则已更新，将自动应用。'), 'verified GEO edit');
         expect(fixture.rules[100]!['values'], [GeoRuleFixture.customTag]);
         expect(fixture.writes.last['body'], {
           'name': 'GeoSite 规则',
@@ -367,7 +390,7 @@ void main() {
         expect(fixture.rules[100]!['values'], createdValues);
         await _enter(tester, geo, GeoRuleFixture.siteTag);
         await _tap(tester, save);
-        await _wait(tester, find.text('规则草稿已更新，尚未生效。'), 'verified mixed edit');
+        await _wait(tester, find.text('规则已更新，将自动应用。'), 'verified mixed edit');
         await _until(tester, closed, 'mixed editor after update');
         final updatedValues = [
           'domain_suffix:$first',
@@ -537,8 +560,9 @@ Iterable<Map<String, String>> _tagRequests(GeoRuleFixture fixture) => fixture
 Future<void> _fixture(
   WidgetTester tester,
   int width,
-  Future<void> Function(GeoRuleFixture) run,
-) async {
+  Future<void> Function(GeoRuleFixture) run, {
+  AckwrapDensity density = AckwrapDensity.compact,
+}) async {
   tester.view
     ..devicePixelRatio = 1
     ..physicalSize = Size(width.toDouble(), 900);
@@ -549,7 +573,7 @@ Future<void> _fixture(
   try {
     await tester.pumpWidget(
       MaterialApp(
-        theme: ackwrapTheme(Brightness.dark),
+        theme: ackwrapTheme(Brightness.dark, density: density),
         builder: (_, child) => AckwrapToastHost(child: child!),
         home: Scaffold(
           body: RoutingPage(api: RoutingApi(client.workspaceRequest)),

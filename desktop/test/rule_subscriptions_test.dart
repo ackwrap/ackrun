@@ -161,7 +161,7 @@ void main() {
         'outbound': 'bypass',
         'invert': false,
       });
-      expect(find.text('引用规则已生成，尚未生效。'), findsOneWidget);
+      expect(find.text('引用规则已生成，将自动应用。'), findsOneWidget);
 
       await _manage(tester, 2, '编辑订阅');
       final url = _key('rule-subscription-url');
@@ -360,7 +360,7 @@ void main() {
         'test_url': 'https://check.example/204',
         'test_interval': 300,
       });
-      expect(find.text('引用规则与代理策略已保存为草稿，尚未生效。'), findsOneWidget);
+      expect(find.text('引用规则与代理策略已保存，将自动应用。'), findsOneWidget);
       await _manage(tester, 1, 'proxy');
       await _tap(tester, _key('reference-strategy-group:3'));
       await _tap(tester, _key('reference-strategy-save'));

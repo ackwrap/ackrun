@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,13 +18,14 @@ import (
 	"github.com/ackwrap/ackrun/internal/store"
 )
 
-// Policy definitions are published with a generated config. Nodes and the
-// membership of referenced node groups are resolved again at auto-generation.
-// Neither a renamed/deleted rule nor an edited binding is read back from drafts.
+// Each published config records its approved routing policy. Background
+// maintenance uses this snapshot. The mutation worker builds a new policy
+// from the database and reviews device changes before publication.
 type coreRoutingPolicy struct {
-	Rules         []model.RouteRule             `json:"rules"`
-	Collections   []*model.ProxyCollection      `json:"collections"`
-	Subscriptions []model.RouteRuleSubscription `json:"subscriptions"`
+	SubscriptionVersions map[int64]string              `json:"subscription_versions,omitempty"`
+	Rules                []model.RouteRule             `json:"rules"`
+	Collections          []*model.ProxyCollection      `json:"collections"`
+	Subscriptions        []model.RouteRuleSubscription `json:"subscriptions"`
 }
 
 type coreConfigManifest struct {
@@ -61,14 +64,33 @@ func captureCoreRoutingPolicy(db *store.Store) (*coreRoutingPolicy, error) {
 	if err != nil {
 		return nil, err
 	}
+	versions := make(map[int64]string)
 	for i, sub := range subscriptions {
+		// Version the core cache key by content, never by a path, URL or
+		// synchronization time. An identical refresh is a no-op.
+		if sub.Enabled && sub.CachedPath != "" {
+			file, openErr := os.Open(sub.CachedPath)
+			if openErr == nil {
+				hash := sha256.New()
+				size, copyErr := io.Copy(hash, file)
+				file.Close()
+				if copyErr != nil {
+					return nil, fmt.Errorf("read rule subscription %d", sub.ID)
+				}
+				if size > 0 {
+					versions[sub.ID] = hex.EncodeToString(hash.Sum(nil))
+				}
+			} else if !os.IsNotExist(openErr) {
+				return nil, fmt.Errorf("open rule subscription %d", sub.ID)
+			}
+		}
 		// Snapshot only references used by the renderer. Credentials,
 		// refresh state and remote contents belong to the content service.
 		subscriptions[i] = model.RouteRuleSubscription{
 			ID: sub.ID, Tag: sub.Tag, Enabled: sub.Enabled, Format: sub.Format,
 		}
 	}
-	return &coreRoutingPolicy{Rules: rules, Collections: collections, Subscriptions: subscriptions}, nil
+	return &coreRoutingPolicy{Rules: rules, Collections: collections, Subscriptions: subscriptions, SubscriptionVersions: versions}, nil
 }
 
 func (s *ConfigGeneratorService) withRoutingPolicy(policy *coreRoutingPolicy) *ConfigGeneratorService {
@@ -76,7 +98,7 @@ func (s *ConfigGeneratorService) withRoutingPolicy(policy *coreRoutingPolicy) *C
 		store: s.store, paths: s.paths, singbox: s.singbox,
 		readCoreVersion: s.readCoreVersion, checkCoreConfig: s.checkCoreConfig,
 		dnsmasqSupported: s.dnsmasqSupported, nodeBypassLookup: s.nodeBypassLookup,
-		runtimeAPISecret: s.runtimeAPISecret, routingPolicy: policy,
+		runtimeAPISecret: s.runtimeAPISecret, routingPolicy: policy, previewMode: s.previewMode,
 	}
 }
 
@@ -160,31 +182,26 @@ func (s *ConfigGeneratorService) reconcileAppliedCoreConfig() (*model.ConfigGene
 		// regenerating it would preserve its exact rules and references.
 		return &model.ConfigGenerateResponse{Valid: true}, nil
 	}
-	tmp, err := os.CreateTemp(s.paths.DataDir, ".ackwrap-reconcile-*.tmp")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Close(); err != nil {
-		return nil, err
-	}
-	req := applied.Manifest.Request
-	req.LogLevel = s.store.GetLogLevel()
-	worker := s.withRoutingPolicy(applied.Manifest.Policy)
-	result, err := worker.generateLockedTo(&req, tmp.Name())
+	result, candidate, err := s.renderManagedConfig(applied.Manifest.Policy, applied.Manifest.Request)
 	if err != nil || !result.Valid {
 		return result, err
 	}
-	data, manifest, err := worker.snapshotGeneratedConfig(tmp.Name(), req)
-	if err != nil {
-		return result, err
-	}
+	data, manifest := candidate.Data, candidate.Manifest
 	settings, err := s.store.GetGeneralSettings()
 	if err != nil {
 		return result, err
 	}
 	if settings.DeviceProtectionEnabled && !slices.Equal(manifest.Sources, applied.Manifest.Sources) {
 		return result, fmt.Errorf("Automatic configuration coordination does not change the leak-proof range of the equipment that has been used")
+	}
+	// Settings and scheduled restarts must not publish a pending change
+	// to a fixed node through the older snapshot refresh path.
+	changes, err := deviceConfigChanges(applied, candidate)
+	if err != nil {
+		return result, err
+	}
+	if changes != (DeviceConfigChanges{}) {
+		return result, fmt.Errorf("device changes require confirmation")
 	}
 	if bytes.Equal(data, applied.Data) {
 		return result, nil
@@ -220,7 +237,7 @@ func readAppliedCoreConfig(p *paths.Paths) (*coreConfigSnapshot, error) {
 		return nil, fmt.Errorf("Read applied configuration snapshots: %w", err)
 	}
 	if len(snapshot.Data) == 0 || snapshot.BaseDigest == "" ||
-		(snapshot.Manifest != nil && snapshot.Manifest.Digest != coreConfigDigest(snapshot.Data)) {
+		(snapshot.Manifest != nil && (snapshot.Manifest.Policy == nil || snapshot.Manifest.Digest != coreConfigDigest(snapshot.Data))) {
 		return nil, fmt.Errorf("Profile snapshot incomplete applied and unrecognized candidate profile rejected")
 	}
 	return &snapshot, nil
@@ -271,4 +288,104 @@ func (svc *SingboxService) readSelectedCoreConfig() (*coreConfigSnapshot, error)
 		}
 	}
 	return snapshot, nil
+}
+
+// Caller holds the configuration snapshot and generation locks.
+func (s *ConfigGeneratorService) renderManagedConfig(policy *coreRoutingPolicy, req model.ConfigGenerateRequest) (*model.ConfigGenerateResponse, *coreConfigSnapshot, error) {
+	tmp, err := os.CreateTemp(s.paths.DataDir, ".ackwrap-reconcile-*.tmp")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Close(); err != nil {
+		return nil, nil, err
+	}
+
+	req.LogLevel = s.store.GetLogLevel()
+	worker := s.withRoutingPolicy(policy)
+	result, err := worker.generateLockedTo(&req, tmp.Name())
+	if err != nil || !result.Valid {
+		return result, nil, err
+	}
+	data, manifest, err := worker.snapshotGeneratedConfig(tmp.Name(), req)
+	if err != nil {
+		return result, nil, err
+	}
+	return result, &coreConfigSnapshot{Data: data, Manifest: manifest, BaseDigest: manifest.Digest}, nil
+}
+
+// The core is stopped and lifecycle and network operations are serialized.
+// Render the requested mode without writing it, even temporarily. The only
+// policy that may enter this transaction is the already applied one.
+func (s *ConfigGeneratorService) switchProxyMode(mode, revision string, review *ConfigReconcileState) error {
+	release := s.store.HoldConfigSnapshot()
+	defer release()
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
+	old := s.store.GetProxyMode()
+	if old == mode {
+		return nil
+	}
+	before, err := readAppliedCoreConfig(s.paths)
+	if err != nil {
+		return err
+	}
+	if before == nil || before.Manifest == nil {
+		if revision != "" {
+			return ErrStaleConfirmation
+		}
+		return s.store.SetProxyMode(mode)
+	}
+	if before.NarrowAfterStart {
+		return fmt.Errorf("finish the pending protection transition before switching modes")
+	}
+	worker := s.withRoutingPolicy(before.Manifest.Policy)
+	worker.previewMode = mode
+	req := before.Manifest.Request
+	if before.Manifest.Legacy {
+		if err := recoverLegacyInbounds(before.Data, &req); err != nil {
+			return err
+		}
+	}
+	result, after, err := worker.renderManagedConfig(before.Manifest.Policy, req)
+	if err != nil {
+		return err
+	}
+	if !result.Valid {
+		return fmt.Errorf("configuration validation failed: %s", result.Error)
+	}
+	after.BaseDigest = before.BaseDigest
+	diff, err := deviceConfigChanges(before, after)
+	if err != nil {
+		return err
+	}
+	digest, err := s.approvalRevision("mode:"+old+":"+mode, before, after, "")
+	if err != nil {
+		return err
+	}
+	if diff != (DeviceConfigChanges{}) && digest != revision {
+		if review != nil {
+			*review = ConfigReconcileState{Status: "confirmation_required", Revision: digest, Changes: &diff, ProxyMode: mode, Stopped: true}
+		}
+		return ErrConfigConfirmation
+	}
+	if revision != "" && digest != revision {
+		return ErrStaleConfirmation
+	}
+	configFileMu.Lock()
+	defer configFileMu.Unlock()
+	current, err := readAppliedCoreConfig(s.paths)
+	if err != nil {
+		return err
+	}
+	if !sameCoreRevision(before, current) {
+		return ErrStaleConfirmation
+	}
+	if err = s.store.SetProxyMode(mode); err != nil {
+		return err
+	}
+	if err = writeAppliedCoreConfig(s.paths, after); err != nil {
+		return errors.Join(err, s.store.SetProxyMode(old))
+	}
+	return nil
 }

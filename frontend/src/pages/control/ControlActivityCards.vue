@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vSpotlight } from "@/directives/spotlight";
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { displayLocale, translate } from "@/services/i18n";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import Modal from "@/components/ui/Modal.vue";
@@ -367,9 +369,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="aw-dashboard-lists grid items-stretch gap-4 md:grid-cols-2">
+  <div
+    class="aw-dashboard-lists grid auto-rows-[340px] items-stretch gap-4 md:grid-cols-2"
+  >
     <section
-      class="aw-card aw-activity-card flex h-[340px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
+      v-spotlight
+      class="aw-card aw-activity-card flex min-h-0 min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
       :aria-label="translate('连接记录')"
     >
       <div
@@ -404,6 +409,7 @@ onBeforeUnmount(() => {
                 tab.count
               }}</span>
             </button>
+            <GlassSelection :active="activeTab" />
           </div>
           <button
             id="control-tab-insights"
@@ -813,7 +819,6 @@ onBeforeUnmount(() => {
     />
     <ControlQuickRuleModal
       :open="quickRuleOpen"
-      :is-running="isRunning"
       :candidate="quickRuleCandidate"
       @close="quickRuleOpen = false"
       @applied="

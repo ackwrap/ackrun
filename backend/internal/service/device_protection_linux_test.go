@@ -377,7 +377,7 @@ func TestDeviceProtectionValidatesManagedConfigBeforeStart(t *testing.T) {
 	if err := validate(); err == nil || !strings.Contains(err.Error(), "interface exclusions") {
 		t.Fatalf("unapproved config exemption accepted: %v", err)
 	}
-	if err := svc.SetTrafficBypassSettings(&model.TrafficBypassSettings{Rules: []model.TrafficBypassRule{{Type: "interface", Value: "easytier-tun"}}}); err != nil {
+	if err := svc.SetTrafficBypassSettings(&model.TrafficBypassSettings{ConfirmDeviceProtection: true, Rules: []model.TrafficBypassRule{{Type: "interface", Value: "easytier-tun"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := validate(); err != nil {

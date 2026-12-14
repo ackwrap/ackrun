@@ -383,8 +383,7 @@ export const defaultEmojis = emojiGroups
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { hasNativeMobileShell } from "@/services/mobileBridge";
-import { getFlagImageURL } from "@/utils/nodeFlags";
+import RegionEmoji from "./RegionEmoji.vue";
 
 const props = withDefaults(
   defineProps<{ value: string; emojis?: string[]; disabled?: boolean }>(),
@@ -392,7 +391,6 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ change: [string]; "update:value": [string] }>();
-const useNativeEmoji = hasNativeMobileShell();
 const open = ref(false);
 const query = ref("");
 const custom = ref("");
@@ -438,11 +436,10 @@ function apply() {
       :title="translate('选择 emoji')"
       @click="open = !open"
     >
-      <img
-        v-if="value && !useNativeEmoji && isFlag(value)"
-        :src="getFlagImageURL(value)"
-        :alt="value"
-        class="h-5 w-5 object-contain"
+      <RegionEmoji
+        v-if="value && isFlag(value)"
+        :emoji="value"
+        class="size-5"
       />
       <span v-else>{{ value || translate("无") }}</span>
     </button>
@@ -497,13 +494,7 @@ function apply() {
           :title="emoji"
           @click="select(emoji)"
         >
-          <img
-            v-if="!useNativeEmoji && isFlag(emoji)"
-            :src="getFlagImageURL(emoji)"
-            :alt="emoji"
-            class="h-5 w-5 object-contain"
-            loading="lazy"
-          />
+          <RegionEmoji v-if="isFlag(emoji)" :emoji="emoji" class="size-5" />
           <span v-else>{{ emoji }}</span>
         </button>
         <div

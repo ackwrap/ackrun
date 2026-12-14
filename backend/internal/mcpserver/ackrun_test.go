@@ -64,14 +64,24 @@ func TestAckrunToolMappingAndErrorResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bypassFound := false
 	applyDescription := ""
 	for _, tool := range tools.Tools {
 		switch tool.Name {
+		case "ackrun_set_traffic_bypass":
+			bypassFound = true
+			schema, err := json.Marshal(tool.InputSchema)
+			if err != nil || strings.Contains(string(schema), "confirm_device_protection") {
+				t.Fatal("MCP must not authorize firewall exemptions")
+			}
 		case "ackrun_install_core":
 			t.Fatal("obsolete standalone-core install is still advertised")
 		case "ackrun_apply_config":
 			applyDescription = tool.Description
 		}
+	}
+	if !bypassFound {
+		t.Fatal("missing bypass tool")
 	}
 	if !strings.Contains(applyDescription, "does not reload the core") || !strings.Contains(applyDescription, "reload_core_config") {
 		t.Fatal("save tool does not explain explicit reload")

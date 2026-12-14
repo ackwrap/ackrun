@@ -169,7 +169,7 @@ class AckwrapTable extends StatelessWidget {
                       ? null
                       : _PinnedHeaderClipper(pin, Directionality.of(context)),
                   child: ColoredBox(
-                    color: t.inset,
+                    color: t.panelInset(context, strong: true),
                     child: _line(
                       context,
                       [
@@ -514,7 +514,9 @@ class AckwrapTableCard extends StatelessWidget {
         title != null || leading != null || trailing != null || inlineActions;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: selected ? Color.alphaBlend(t.accentWash, t.inset) : t.inset,
+        color: selected
+            ? Color.alphaBlend(t.accentWash, t.panelInset(context))
+            : t.panelInset(context),
         border: Border.all(color: t.line),
         borderRadius: BorderRadius.circular(
           t.mobile ? t.radiusMedium : t.radiusLarge,

@@ -324,7 +324,7 @@ func (svc *SubscriptionService) runSync(id int64) {
 	if !svc.updateSyncProgress(id, 5) {
 		return
 	}
-	oldUIDs, err := svc.store.GetSubscriptionNodeUIDs(id)
+	oldUIDs, oldDigest, err := svc.store.SubscriptionNodeSnapshot(id)
 	if err != nil {
 		logging.Error("subscription.sync", "get old UIDs for subscription %d failed: %v", id, err)
 		if setErr := svc.store.SetSubscriptionSyncState(id, "failed", 0); setErr != nil {
@@ -390,7 +390,7 @@ func (svc *SubscriptionService) runSync(id int64) {
 	}
 
 	// 2. 记录同步后的节点 UID 列表
-	newUIDs, snapshotErr := svc.store.GetSubscriptionNodeUIDs(id)
+	newUIDs, newDigest, snapshotErr := svc.store.SubscriptionNodeSnapshot(id)
 	added := []string(nil)
 	removed := []string(nil)
 	hasChanges := true
@@ -400,7 +400,7 @@ func (svc *SubscriptionService) runSync(id int64) {
 	} else {
 		// 3. 对比变化
 		added, removed = diffUIDs(oldUIDs, newUIDs)
-		hasChanges = len(added) > 0 || len(removed) > 0
+		hasChanges = oldDigest != newDigest
 	}
 
 	if hasChanges {

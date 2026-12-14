@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
 import { computed, ref, watch, type CSSProperties } from "vue";
 import { useRoute } from "vue-router";
@@ -147,6 +148,7 @@ function toggleAdvanced() {
         :data-selection-ready="selectionStyle !== null"
         :style="selectionStyle"
       >
+        <GlassSelection :active="activePath + String(advancedVisible)" />
         <div
           v-if="selectionStyle"
           class="aw-sidebar-highlight"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
 import {
   computed,
@@ -9,41 +10,59 @@ import {
   watch,
 } from "vue";
 import {
+  Check,
+  ChevronDown,
   Clock3,
   Cpu,
   LayoutDashboard,
   ListChecks,
   Menu,
-  Moon,
   MoreHorizontal,
   Network,
   Power,
   Settings,
-  Sun,
 } from "lucide-vue-next";
 import { useRoute } from "vue-router";
+import GlassOptics from "./GlassOptics.vue";
 import Sidebar from "./Sidebar.vue";
 import PageSkeleton from "./PageSkeleton.vue";
 import ErrorBoundary from "./ErrorBoundary.vue";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import Toast from "@/components/ui/Toast.vue";
+import { themes, useAppearance } from "@/composables/useAppearance";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import {
   notifyNativeAppReady,
   registerNativeBackHandler,
-  syncNativeShellTheme,
   useNativeMobileVpn,
 } from "@/services/mobileBridge";
-import type { RuntimeResponse, RuntimeStatus } from "@/services/types";
+import ConfigReconcileNotice from "./ConfigReconcileNotice.vue";
+import type {
+  ConfigReconcileState,
+  RuntimeResponse,
+  RuntimeStatus,
+} from "@/services/types";
 
-type Theme = "dark" | "light";
+const { theme, currentTheme } = useAppearance();
 const collapsed = ref(false);
 const mobileOpen = ref(false);
 let navigationTrigger: HTMLButtonElement | null = null;
 const pageScroll = ref<HTMLElement | null>(null);
-const theme = ref<Theme>(
-  (localStorage.getItem("ackwrap.theme") as Theme) || "dark",
-);
+const themePicker = ref<HTMLElement>();
+const themeTrigger = ref<HTMLButtonElement>();
+const themeOpen = ref(false);
+
+function dismissThemeMenu(event: Event) {
+  if (themeOpen.value && !themePicker.value?.contains(event.target as Node)) {
+    themeOpen.value = false;
+  }
+}
+
+function closeThemeMenu() {
+  themeOpen.value = false;
+  themeTrigger.value?.focus({ preventScroll: true });
+}
+
 const route = useRoute();
 const pageTitle = computed(() => translate(String(route.meta.title ?? "")));
 const activePath = computed(() =>
@@ -55,9 +74,14 @@ const mobileTabs = [
   { label: translate("规则"), icon: ListChecks, path: "/rules" },
   { label: translate("设置"), icon: Settings, path: "/settings" },
 ] as const;
+const dockLabels = [
+  ...mobileTabs,
+  { label: translate("更多"), icon: MoreHorizontal },
+];
 const moreTabActive = computed(
   () => !mobileTabs.some((tab) => tab.path === activePath.value),
 );
+const reconcileEvent = ref<ConfigReconcileState>();
 const reconcileError = ref("");
 const nativeVpn = useNativeMobileVpn((message) => {
   reconcileError.value = message;
@@ -125,19 +149,6 @@ const coreRuntimeDuration = computed(() =>
     : formatDuration(coreUptimeSeconds.value, coreUptimeSyncedAt.value),
 );
 
-watch(
-  theme,
-  (value) => {
-    document.documentElement.dataset.theme = value;
-    localStorage.setItem("ackwrap.theme", value);
-    const meta = document.querySelector<HTMLMetaElement>(
-      'meta[name="theme-color"]',
-    );
-    if (meta) meta.content = value === "light" ? "#F7F1E4" : "#101113";
-    syncNativeShellTheme(value);
-  },
-  { immediate: true },
-);
 const { connected } = useRealtimeSocket((event) => {
   if (event.type === "runtime.status") {
     const data = event.data as RuntimeResponse;
@@ -157,17 +168,21 @@ const { connected } = useRealtimeSocket((event) => {
     return;
   }
   if (event.type !== "config.reconcile") return;
-  const data = event.data as { status?: string; error?: string };
-  if (data.status === "failed")
-    reconcileError.value = data.error || translate("配置自动应用失败");
+  reconcileEvent.value = event.data as ConfigReconcileState;
 });
 
 onMounted(() => {
+  document.addEventListener("pointerdown", dismissThemeMenu);
+  document.addEventListener("focusin", dismissThemeMenu);
   wideViewport.addEventListener("change", closeNavigation);
   clockTimer = setInterval(() => {
     now.value = performance.now();
   }, 1000);
   unregisterNativeBack = registerNativeBackHandler(() => {
+    if (themeOpen.value) {
+      closeThemeMenu();
+      return true;
+    }
     if (mobileOpen.value) {
       closeNavigation();
       return true;
@@ -208,6 +223,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  document.removeEventListener("pointerdown", dismissThemeMenu);
+  document.removeEventListener("focusin", dismissThemeMenu);
   wideViewport.removeEventListener("change", closeNavigation);
   if (clockTimer) clearInterval(clockTimer);
   unregisterNativeBack?.();
@@ -219,6 +236,7 @@ onBeforeUnmount(() => {
     class="aw-app flex h-dvh bg-[var(--bg-base)] text-[var(--text-primary)]"
     @keydown.esc="closeNavigation"
   >
+    <GlassOptics v-if="theme === 'glass' && !nativeVpn.isNative" />
     <Toast
       :message="reconcileError"
       type="error"
@@ -242,7 +260,7 @@ onBeforeUnmount(() => {
       :inert="mobileOpen"
     >
       <header
-        class="aw-topbar flex h-[62px] shrink-0 items-center justify-between border-b border-[var(--border-light)] bg-[var(--header-bg)] px-5 backdrop-blur-xl"
+        class="aw-topbar relative z-30 flex h-[62px] shrink-0 items-center justify-between border-b border-[var(--border-light)] bg-[var(--header-bg)] px-5 backdrop-blur-xl"
       >
         <button
           type="button"
@@ -288,23 +306,70 @@ onBeforeUnmount(() => {
               coreRuntimeDuration
             }}</span>
           </div>
-          <button
-            type="button"
-            class="aw-theme-toggle focus-ring inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 text-xs"
-            :aria-label="
-              theme === 'dark' ? translate('白天') : translate('夜间')
-            "
-            :title="theme === 'dark' ? translate('白天') : translate('夜间')"
-            @click="theme = theme === 'dark' ? 'light' : 'dark'"
+          <div
+            ref="themePicker"
+            class="shrink-0"
+            @keydown.esc="themeOpen && closeThemeMenu()"
           >
-            <Sun v-if="theme === 'dark'" :size="15" aria-hidden="true" /><Moon
-              v-else
-              :size="15"
-              aria-hidden="true"
-            /><span class="aw-theme-toggle-label">{{
-              theme === "dark" ? translate("白天") : translate("夜间")
-            }}</span>
-          </button>
+            <button
+              ref="themeTrigger"
+              type="button"
+              class="aw-theme-picker inline-flex h-9 cursor-pointer items-center gap-1 align-middle text-xs outline-none hover:text-[var(--color-primary)] focus-visible:text-[var(--color-primary)] aria-expanded:text-[var(--color-primary)]"
+              :aria-label="
+                translate('主题') + ' · ' + translate(currentTheme.label)
+              "
+              :aria-expanded="themeOpen"
+              aria-controls="theme-options"
+              @click="themeOpen = !themeOpen"
+            >
+              <component
+                :is="currentTheme.icon"
+                :size="15"
+                aria-hidden="true"
+              />
+              <span class="hidden max-w-24 truncate lg:inline">{{
+                translate(currentTheme.label)
+              }}</span>
+              <ChevronDown
+                :size="12"
+                :class="{ 'rotate-180': themeOpen }"
+                aria-hidden="true"
+              />
+            </button>
+            <div
+              v-if="themeOpen"
+              id="theme-options"
+              role="group"
+              :aria-label="translate('主题')"
+              class="absolute right-0 top-full z-20 mt-0.5 flex max-h-[60dvh] w-max min-w-28 max-w-48 flex-col overflow-y-auto rounded-[8px] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-card)] lg:min-w-24"
+            >
+              <button
+                v-for="item in themes"
+                :key="item.id"
+                type="button"
+                class="flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-[5px] px-2 text-xs! hover:bg-[var(--bg-hover)] lg:min-h-7"
+                :class="
+                  theme === item.id
+                    ? 'text-[var(--color-primary)]'
+                    : 'text-[var(--text-primary)]'
+                "
+                :aria-pressed="theme === item.id"
+                @click="
+                  theme = item.id;
+                  closeThemeMenu();
+                "
+              >
+                <component :is="item.icon" :size="13" aria-hidden="true" />
+                {{ translate(item.label) }}
+                <Check
+                  v-if="theme === item.id"
+                  class="ml-auto"
+                  :size="13"
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+          </div>
           <div id="control-header-actions" class="aw-header-actions" />
           <button
             v-if="nativeVpn.isNative"
@@ -354,7 +419,8 @@ onBeforeUnmount(() => {
           >
         </div>
       </header>
-      <div ref="pageScroll" class="min-h-0 flex-1 overflow-auto">
+      <ConfigReconcileNotice :connected="connected" :event="reconcileEvent" />
+      <div ref="pageScroll" class="aw-page-scroll min-h-0 flex-1 overflow-auto">
         <div
           class="aw-page-content min-h-full px-4 py-5 sm:px-6 lg:h-full lg:px-7"
         >
@@ -367,7 +433,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <nav
-        class="aw-mobile-tabbar grid shrink-0 grid-cols-5 gap-1 lg:hidden"
+        class="aw-mobile-tabbar grid shrink-0 grid-cols-5 gap-1 sm:hidden"
         :aria-label="translate('主导航')"
       >
         <RouterLink
@@ -392,6 +458,18 @@ onBeforeUnmount(() => {
           <MoreHorizontal :size="18" aria-hidden="true" />
           <span class="max-w-full truncate">{{ translate("更多") }}</span>
         </button>
+        <GlassSelection :active="mobileOpen ? 'more' : activePath">
+          <template v-if="theme === 'glass'" #ink>
+            <span
+              v-for="tab in dockLabels"
+              :key="tab.label"
+              class="flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1 text-[11px] leading-tight"
+            >
+              <component :is="tab.icon" :size="18" />
+              <span class="max-w-full truncate">{{ tab.label }}</span>
+            </span>
+          </template>
+        </GlassSelection>
       </nav>
     </main>
   </div>

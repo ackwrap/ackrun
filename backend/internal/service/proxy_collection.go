@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
@@ -24,7 +26,7 @@ type ProxyCollectionService struct {
 	healthJobsMu sync.Mutex
 	mu           sync.Mutex
 	runningTests map[int]bool
-	probeDelay   coreDelayProbe
+	probeDelay   func(context.Context, string, string, time.Duration) (int, error)
 }
 
 var (
@@ -52,7 +54,7 @@ func NewProxyCollectionService(store *store.Store, realtime *RealtimeService) *P
 	}
 }
 
-func (s *ProxyCollectionService) SetCoreDelayProbe(probe func(string, string) (int, error)) {
+func (s *ProxyCollectionService) SetCoreDelayProbe(probe func(context.Context, string, string, time.Duration) (int, error)) {
 	s.probeDelay = probe
 }
 

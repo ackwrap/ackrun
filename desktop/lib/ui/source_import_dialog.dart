@@ -25,16 +25,12 @@ class SourceImportDialog extends StatefulWidget {
 class _SourceImportDialogState extends State<SourceImportDialog> {
   static const _previewDelay = Duration(milliseconds: 700);
   final _input = TextEditingController();
-  // A separate empty controller ensures hiding never carries the raw text
-  // into TextField's fallback controller or accessibility value.
-  final _maskedInput = TextEditingController();
   final _inputFocus = FocusNode();
   Timer? _debounce;
   int _revision = 0;
   NodeImportPreview? _preview;
   String? _previewError, _actionError;
   bool _pasting = false, _previewing = false, _importing = false;
-  bool _showOriginal = false;
 
   bool get _hasContent => _input.text.trim().isNotEmpty;
   bool get _current =>
@@ -44,7 +40,6 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
   void dispose() {
     _debounce?.cancel();
     _inputFocus.dispose();
-    _maskedInput.dispose();
     _input.dispose();
     super.dispose();
   }
@@ -64,7 +59,6 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
   void _clear() {
     if (!_current || _importing) return;
     _input.clear();
-    _showOriginal = false;
     _draftChanged();
   }
 
@@ -128,7 +122,6 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
     _inputFocus.unfocus();
     setState(() {
       _importing = true;
-      _showOriginal = false;
       _actionError = null;
     });
     try {
@@ -153,12 +146,8 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
       canPop: !_importing,
       child: CallbackShortcuts(
         bindings: {
-          if (!_showOriginal) ...{
-            const SingleActivator(LogicalKeyboardKey.keyV, control: true):
-                _paste,
-            const SingleActivator(LogicalKeyboardKey.insert, shift: true):
-                _paste,
-          },
+          const SingleActivator(LogicalKeyboardKey.keyV, control: true): _paste,
+          const SingleActivator(LogicalKeyboardKey.insert, shift: true): _paste,
         },
         child: AckwrapDialog(
           title: Text(strings.importLocalSubscription),
@@ -260,8 +249,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
             child: TextField(
               key: const ValueKey('local-import-input'),
               focusNode: _inputFocus,
-              controller: _showOriginal ? _input : _maskedInput,
-              readOnly: !_showOriginal || _importing,
+              controller: _input,
               enabled: !_importing,
               maxLines: null,
               expands: true,
@@ -270,43 +258,22 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
               autocorrect: false,
               enableSuggestions: false,
               enableIMEPersonalizedLearning: false,
-              enableInteractiveSelection: _showOriginal,
               onChanged: (_) => _draftChanged(),
               decoration: InputDecoration(
-                hintText: _hasContent && !_showOriginal
-                    ? strings.pasteContentsOriginalsHidden
-                    : strings.pasteUriClashYamlSingBox,
+                hintText: strings.pasteUriClashYamlSingBox,
                 contentPadding: const EdgeInsets.fromLTRB(12, 10, 12, 52),
               ),
             ),
           ),
         ),
         PositionedDirectional(
-          start: 8,
           end: 8,
           bottom: 8,
-          child: Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 6,
-            children: [
-              AckwrapActionButton(
-                key: const ValueKey('local-import-paste'),
-                label: strings.paste,
-                icon: Icons.content_paste_outlined,
-                onPressed: _pasting || _importing ? null : _paste,
-              ),
-              AckwrapActionButton(
-                label: _showOriginal
-                    ? strings.hideOriginal
-                    : strings.editOriginal,
-                onPressed: _importing
-                    ? null
-                    : () {
-                        setState(() => _showOriginal = !_showOriginal);
-                        if (_showOriginal) _inputFocus.requestFocus();
-                      },
-              ),
-            ],
+          child: AckwrapActionButton(
+            key: const ValueKey('local-import-paste'),
+            label: strings.paste,
+            icon: Icons.content_paste_outlined,
+            onPressed: _pasting || _importing ? null : _paste,
           ),
         ),
       ],

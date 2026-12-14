@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted, reactive } from "vue";
+import { displayLanguage, translate } from "./i18n";
 
 export interface NativeVpnState {
   connected: boolean;
@@ -6,6 +7,14 @@ export interface NativeVpnState {
   ready: boolean;
   message: string;
   error: string;
+  errorEn?: string;
+  errorZh?: string;
+}
+
+function vpnError(state: Partial<NativeVpnState>): string {
+  const localized = displayLanguage.value === "en" ? state.errorEn : state.errorZh;
+  if (typeof localized === "string") return localized;
+  return typeof state.error === "string" ? state.error : "";
 }
 
 interface AckwrapMobileBridge {
@@ -69,7 +78,7 @@ function waitForNativeVpnTarget(
   timeoutMs = 30000,
 ): Promise<void> {
   if (!hasNativeMobileShell()) {
-    return Promise.reject(new Error("Native mobile VPN bridge is unavailable"));
+    return Promise.reject(new Error(translate("系统 VPN 服务不可用")));
   }
   const current = getNativeMobileVpnSnapshot();
   if (current && !current.connecting && current.connected === targetConnected) {
@@ -95,14 +104,12 @@ function waitForNativeVpnTarget(
         resolve();
       } else {
         cleanup();
-        reject(
-          new Error(detail.error || detail.message || "VPN action failed"),
-        );
+        reject(new Error(vpnError(detail) || translate("VPN 操作失败")));
       }
     };
     const timer = window.setTimeout(() => {
       cleanup();
-      reject(new Error("VPN operation timed out"));
+      reject(new Error(translate("VPN 操作超时")));
     }, timeoutMs);
     window.addEventListener("ackwrap-mobile-vpn", handleEvent);
     try {
@@ -167,7 +174,7 @@ export function useNativeMobileVpn(onError?: (message: string) => void) {
     }
     if (typeof parsed.ready === "boolean") state.ready = parsed.ready;
     if (typeof parsed.message === "string") state.message = parsed.message;
-    const nextError = typeof parsed.error === "string" ? parsed.error : "";
+    const nextError = vpnError(parsed);
     if (!nextError) {
       reportedError = "";
     } else if (

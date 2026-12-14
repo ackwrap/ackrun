@@ -94,10 +94,8 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
   late final TextEditingController _valueController;
   late final TextEditingController _nameController;
   bool _nameDirty = false;
-  bool _applyNow = true;
   bool _saving = false;
-  bool _created = false;
-  bool get _locked => _saving || _created;
+  bool get _locked => _saving;
   bool get _needsStrategy => _outbound == 'proxy';
   String? _error;
 
@@ -204,8 +202,7 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
   bool get _sameConnection =>
       mounted && identical(_connection, widget.session.connectionIdentity);
 
-  // A retry and every step of a publish belong to the service that supplied
-  // the original traffic evidence.
+  // Keep the write bound to the service that supplied the evidence.
   Future<Object?> _request(
     String method,
     List<String> path, {
@@ -243,89 +240,35 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
     });
 
     try {
-      if (!_created) {
-        await _request(
-          'POST',
-          const ['rules'],
-          body: {
-            'name': name,
-            'enabled': !_needsStrategy,
-            'priority': 1,
-            'rule_type': _ruleType,
-            'values': [value],
-            'outbound': _outbound,
-            'invert': false,
-          },
-        );
-        _created = true;
-      }
-
-      final isRunning = widget.session.runtime?.isRunning == true;
-      late final String resultMessage;
-      if (_needsStrategy) {
-        resultMessage = strings.quickRuleProxySaved;
-      } else if (_applyNow) {
-        final genReq = await _request('GET', const ['config', 'generate']);
-        final status = await _request(
-          'GET',
-          const ['config', 'status'],
-          query: const {'validate': 'false'},
-        );
-        if (genReq is! Map<String, Object?> ||
-            status is! Map<String, Object?>) {
-          throw ApiException(strings.responseDoesNotMatchAckwrapApi);
-        }
-        final generated = await _request('POST', const [
-          'config',
-          'generate',
-        ], body: genReq);
-        if (generated is! Map<String, Object?>) {
-          throw ApiException(strings.responseDoesNotMatchAckwrapApi);
-        }
-        if (generated['valid'] != true) {
-          final errText = generated['error']?.toString().trim();
-          throw ApiException(
-            errText != null && _isSafeOverviewErrorMessage(errText)
-                ? errText
-                : strings.validationFailed,
-          );
-        }
-        final activeFile =
-            status['file_name'] is String &&
-                (status['file_name'] as String).trim().isNotEmpty
-            ? (status['file_name'] as String).trim()
-            : 'config.json';
-        await _request(
-          'POST',
-          const ['config', 'apply'],
-          body: {'file_name': activeFile},
-        );
-        if (isRunning) {
-          await _request('POST', const ['core', 'reload-config']);
-          resultMessage = strings.quickRuleSavedReloaded(name);
-        } else {
-          resultMessage = strings.quickRuleSavedApplied(name);
-        }
-      } else {
-        resultMessage = strings.quickRuleSavedDraft(name);
-      }
-
+      await _request(
+        'POST',
+        const ['rules'],
+        body: {
+          'name': name,
+          'enabled': !_needsStrategy,
+          'priority': 1,
+          'rule_type': _ruleType,
+          'values': [value],
+          'outbound': _outbound,
+          'invert': false,
+        },
+      );
+      final resultMessage = _needsStrategy
+          ? strings.quickRuleProxySaved
+          : widget.session.supportsAutoApply
+          ? strings.quickRuleSavedAuto(name)
+          : strings.configManualApply;
       if (!mounted) return;
       Navigator.of(context).pop(resultMessage);
     } catch (err) {
       if (!mounted) return;
       setState(() {
-        final detail = _safeOverviewError(
-          err,
-          _created
-              ? strings.validationFailed
-              : strings.operationNotCompleteRefreshAndTry,
-        );
         _error = !_sameConnection
             ? strings.connectionChangedTryAgainAfterClosing
-            : _created
-            ? strings.quickRuleApplyFailed(detail)
-            : detail;
+            : _safeOverviewError(
+                err,
+                strings.operationNotCompleteRefreshAndTry,
+              );
         _saving = false;
       });
     }
@@ -336,7 +279,6 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
     final c = widget.candidate;
-    final isRunning = widget.session.runtime?.isRunning == true;
     final ruleTypes = [
       ('domain_suffix', strings.quickRuleTypeDomainSuffix),
       ('domain', strings.quickRuleTypeDomain),
@@ -468,23 +410,6 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
                 Text(
                   strings.quickRuleProxyDraft,
                   style: theme.textTheme.bodySmall,
-                )
-              else
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  dense: true,
-                  value: _applyNow,
-                  onChanged: _locked
-                      ? null
-                      : (checked) =>
-                            setState(() => _applyNow = checked ?? true),
-                  title: Text(
-                    isRunning
-                        ? strings.quickRuleApplyNowRunning
-                        : strings.quickRuleApplyNowStopped,
-                    style: theme.textTheme.bodySmall,
-                  ),
                 ),
               if (_error != null)
                 Text(
@@ -506,9 +431,7 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
           child: Text(
             _saving
                 ? strings.saving
-                : _created
-                ? strings.quickRuleRetryApply
-                : _applyNow && !_needsStrategy
+                : !_needsStrategy && widget.session.supportsAutoApply
                 ? strings.quickRuleSaveAndApply
                 : strings.quickRuleSaveOnly,
           ),

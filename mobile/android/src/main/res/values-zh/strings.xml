@@ -10,6 +10,13 @@
     <string name="vpn_permission_denied">未授予系统 VPN 权限</string>
     <string name="vpn_permission_check_failed">无法检查系统 VPN 权限</string>
     <string name="vpn_service_disconnected">本地服务连接已断开</string>
+    <string name="vpn_no_enabled_nodes">没有可用节点，请先添加订阅或手动添加节点，并确保节点已启用。</string>
+    <string name="vpn_permission_revoked">VPN 权限已撤销，请重新连接并授权。</string>
+    <string name="vpn_permission_required">无法启动 VPN，请检查系统 VPN 权限。</string>
+    <string name="vpn_no_tunnel">VPN 已启动但未建立系统隧道，请检查 TUN 设置。</string>
+    <string name="vpn_backend_failed">无法启动本地服务，请重试。</string>
+    <string name="vpn_connect_failed">无法连接 VPN，请检查配置和日志。</string>
+    <string name="vpn_disconnect_failed">无法断开 VPN，请查看日志。</string>
     <string name="vpn_notification_title">Ackwrap VPN</string>
     <string name="vpn_notification_disconnect">断开</string>
     <string name="back_press_again">再滑一次返回退至后台</string>

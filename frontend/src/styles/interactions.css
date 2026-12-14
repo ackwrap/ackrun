@@ -47,8 +47,8 @@
 }
 
 @media (hover: none), (pointer: coarse) {
-  .aw-spotlight::before,
-  .aw-spotlight::after {
+  :root:not([data-glass]) .aw-spotlight::before,
+  :root:not([data-glass]) .aw-spotlight::after {
     display: none !important;
   }
 }

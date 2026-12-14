@@ -24,7 +24,7 @@ Ackwrap embeds sing-box in a Go service. The Vue WebUI and native Flutter panel 
 - Keep device-rule creation (`source_ip_cidr`), MAC/IP/CIDR and direct-domain allowlist editing in the WebUI. User process-based routing and DNS policies are desktop-only. Preserve Ackwrap's TUN loop prevention and OpenWrt's configured local process exclusions.
 - Use synthetic fixtures. In diagnostics show only node names, protocols and redacted sources. Keep real connection data, sharing links, production databases/configs, subscription credentials, API tokens and SSH keys out of tool output, chat, logs and remote systems.
 - Develop on `ACKWRAP_LISTEN_ADDR=127.0.0.1:8080` by default. Non-loopback listeners require `ACKWRAP_API_TOKEN`. Operations on live services, routers and real nodes require authorization for that target.
-- Sign local Android test APKs with [`packaging/sign-android.sh test`](packaging/sign-android.sh). Both shells reuse `mobile/android/.test-signing/ackwrap-test.p12`; generate it only if absent. Never replace an unreadable key, commit or upload this directory, or use the production key for testing. For an in-place upgrade, verify the installed signer and version code first.
+- By default, sign local Android test APKs with [`packaging/sign-android.sh test`](packaging/sign-android.sh). Both shells reuse `mobile/android/.test-signing/ackwrap-test.p12`; generate it only if absent. Never replace an unreadable key or commit or upload this directory. For an in-place upgrade, verify the installed signer and version code first.
 
 ## Validation
 

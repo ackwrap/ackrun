@@ -140,3 +140,22 @@ test("unmount clears styles, listeners and pending work", () => {
   assert.equal(state.frames.size, 0);
   assert.equal(state.attributes.size, 0);
 });
+
+test("glass cards follow touch until release and respect reduced motion", () => {
+  const state = fixture();
+  state.element.ownerDocument.documentElement = {
+    hasAttribute: (name) => name === "data-glass",
+  };
+  state.fine.matches = false;
+  const dispose = attachCardSpotlight(state.element);
+  state.pointer("pointerenter", 60, 75, "touch");
+  state.flush();
+  assert.equal(state.properties.get("--spotlight-x"), "50px");
+  assert.equal(state.attributes.has("data-spotlight-active"), true);
+  state.pointer("pointerup", 60, 75, "touch");
+  assert.equal(state.attributes.has("data-spotlight-active"), false);
+  state.reduced.matches = true;
+  state.pointer("pointermove", 80, 60, "touch");
+  assert.equal(state.frames.size, 0);
+  dispose();
+});

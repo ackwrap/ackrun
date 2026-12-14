@@ -193,3 +193,25 @@ func TestSingboxRuntimeAPIPortRecognizesEquivalentValues(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeExposureRemovesInvalidBindingsBeforeRename(t *testing.T) {
+	removed := map[string]bool{}
+	controller := exposureControllerStub{
+		list:   func(context.Context) ([]string, error) { return []string{"1", "2", "3"}, nil },
+		remove: func(_ context.Context, id string) error { removed[id] = true; return nil },
+		upsert: func(_ context.Context, id string, _ netip.AddrPort, _ []auth.User, tag string) error {
+			if id != "1" || tag != "renamed-uid" || !removed["2"] || !removed["3"] || removed["1"] {
+				t.Fatal("stale bindings during update")
+			}
+			return nil
+		},
+	}
+	items := []model.NodeExposureWithNode{
+		{NodeExposure: model.NodeExposure{ID: 1, Enabled: true, NodeUID: "uid", InboundType: "mixed", Listen: "127.0.0.1", ListenPort: 18080}, NodeExists: true, NodeEnabled: true, NodeName: "renamed"},
+		{NodeExposure: model.NodeExposure{ID: 2, Enabled: true}, NodeExists: true},
+		{NodeExposure: model.NodeExposure{ID: 3, Enabled: true}},
+	}
+	if err := syncNodeExposureRuntime(t.Context(), controller, items); err != nil || len(removed) != 2 {
+		t.Fatalf("cleanup: %v", err)
+	}
+}

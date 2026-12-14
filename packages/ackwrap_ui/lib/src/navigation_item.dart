@@ -113,7 +113,7 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                           children: [
                             Icon(
                               widget.icon,
-                              color: selected && t.dark
+                              color: selected && t.dark && !t.glass
                                   ? const Color(0xffffd1a4)
                                   : foreground,
                               size: 18,
@@ -211,8 +211,8 @@ class AckwrapNavigationHighlight extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: corners,
             border: Border.all(color: t.sidebarActiveBorder),
-            color: t.dark ? null : t.sidebarActive,
-            gradient: t.dark
+            color: t.dark && !t.glass ? null : t.sidebarActive,
+            gradient: t.dark && !t.glass
                 ? const LinearGradient(
                     begin: AlignmentDirectional.centerStart,
                     end: AlignmentDirectional.centerEnd,
@@ -226,7 +226,9 @@ class AckwrapNavigationHighlight extends StatelessWidget {
               padding: const EdgeInsetsDirectional.only(start: 6),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: t.dark ? const Color(0xffffd29d) : t.accent,
+                  color: t.dark && !t.glass
+                      ? const Color(0xffffd29d)
+                      : t.accent,
                   borderRadius: BorderRadius.circular(999),
                   boxShadow: [
                     if (t.dark)
@@ -236,7 +238,7 @@ class AckwrapNavigationHighlight extends StatelessWidget {
                       ),
                   ],
                 ),
-                child: const SizedBox(width: 3, height: 21),
+                child: SizedBox(width: t.glass ? 0 : 3, height: 21),
               ),
             ),
           ),

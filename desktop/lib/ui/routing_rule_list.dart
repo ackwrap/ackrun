@@ -6,8 +6,7 @@ class _RoutingSection extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
+  Widget build(BuildContext context) => AckwrapCard(
     child: Padding(
       padding: EdgeInsets.all(
         SystemVpnScope.maybeOf(context) != null ? 12 : 21,

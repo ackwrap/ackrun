@@ -96,25 +96,28 @@ func syncNodeExposureRuntime(ctx context.Context, controller nodeExposureControl
 		}
 		activeIDs[id] = true
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	// Remove unreachable bindings first, even when an unrelated upsert fails.
 	for _, item := range items {
-		if !item.Enabled {
-			continue
+		if item.Enabled && item.NodeExists && item.NodeEnabled {
+			delete(activeIDs, item.ID)
 		}
-		if !item.NodeExists || !item.NodeEnabled {
-			return fmt.Errorf("Node Exposure %q  Target node does not exist or is disabled", item.Name)
-		}
-		if err := upsertNodeExposure(ctx, controller, item); err != nil {
-			return fmt.Errorf("Sync node exposure %d  Failed: %w", item.ID, err)
-		}
-		delete(activeIDs, item.ID)
 	}
+	var syncErr error
 	for id := range activeIDs {
 		if err := deleteNodeExposure(ctx, controller, id); err != nil {
-			return fmt.Errorf("Cleanup Node Exposure %d  Failed: %w", id, err)
+			syncErr = errors.Join(syncErr, fmt.Errorf("cleanup node exposure %d: %w", id, err))
 		}
 	}
-	return context.Cause(ctx)
+	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	for _, item := range items {
+		if !item.Enabled || !item.NodeExists || !item.NodeEnabled {
+			continue
+		}
+		if err := upsertNodeExposure(ctx, controller, item); err != nil {
+			syncErr = errors.Join(syncErr, fmt.Errorf("sync node exposure %d: %w", item.ID, err))
+		}
+	}
+	return errors.Join(syncErr, context.Cause(ctx))
 }
 
 func (r embeddedNodeExposureRuntime) Upsert(item model.NodeExposureWithNode) error {

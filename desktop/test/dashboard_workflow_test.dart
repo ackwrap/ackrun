@@ -383,7 +383,28 @@ void main() {
   );
 
   testWidgets(
-    'Traffic insights shows rule evidence and retries applying without recreating the rule',
+    'Legacy service keeps quick rule as draft and gives manual instructions',
+    (tester) async {
+      await _withDashboard(
+        tester,
+        (fixture) async {
+          await _until(tester, '流量聚合');
+          await _tap(tester, find.text('流量聚合'));
+          await _until(tester, 'api.example.com');
+          await _tap(tester, _key('insight-quick-rule-api.example.com'));
+          await _until(tester, '仅保存规则');
+          await _tap(tester, _key('quick-rule-submit'));
+          await _until(tester, '已保存。未检测到自动应用支持，请手动生成、保存并重载配置。');
+          expect(fixture.writes, ['POST rules']);
+        },
+        running: true,
+        legacy: true,
+      );
+    },
+  );
+
+  testWidgets(
+    'Traffic insights saves once and delegates automatic publication to the service',
     (tester) async {
       await _withDashboard(tester, (fixture) async {
         await _until(tester, '流量聚合');
@@ -405,25 +426,14 @@ void main() {
           '直连 api.example.com',
         );
 
-        fixture.generateFailed = true;
         await _tap(tester, _key('quick-rule-submit'));
-        await _until(tester, '重试应用');
-        expect(find.textContaining('fixture-validation'), findsOneWidget);
-        fixture.generateFailed = false;
-        await _tap(tester, _key('quick-rule-submit'));
-        await _until(tester, '规则「直连 api.example.com」已保存并重载配置。');
+        await _until(tester, '规则「直连 api.example.com」已保存，将自动应用。');
         expect(fixture.createdRules, hasLength(1));
         expect(fixture.createdRules.single['rule_type'], 'domain');
         expect(fixture.createdRules.single['values'], ['api.example.com']);
         expect(fixture.createdRules.single['outbound'], 'direct');
         expect(fixture.createdRules.single['priority'], 1);
-        expect(fixture.writes, [
-          'POST rules',
-          'POST config/generate',
-          'POST config/generate',
-          'POST config/apply',
-          'POST core/reload-config',
-        ]);
+        expect(fixture.writes, ['POST rules']);
 
         await _tap(tester, find.byTooltip('清空聚合记录'));
         await _until(tester, '暂无聚合流量记录');
@@ -456,12 +466,12 @@ void main() {
       final session = tester
           .widget<AckwrapWorkspace>(find.byType(AckwrapWorkspace))
           .session;
-      fixture.generateFailed = true;
+      fixture.createRuleFailed = true;
       await _tap(tester, _key('open-traffic-insights'));
       await _until(tester, 'api.example.com');
       await _tap(tester, _key('insight-quick-rule-api.example.com'));
       await _tap(tester, _key('quick-rule-submit'));
-      await _until(tester, '重试应用');
+      await _until(tester, '操作未完成，请刷新后重试。');
 
       final other = _DashboardFixture('other.json', running: true);
       final server = (await tester.runAsync(() async {
@@ -475,7 +485,7 @@ void main() {
       await _tap(tester, _key('quick-rule-submit'));
       await _until(tester, '连接已变化，请关闭窗口后重试。');
       expect(other.writes, isEmpty);
-      expect(fixture.writes, ['POST rules', 'POST config/generate']);
+      expect(fixture.writes, ['POST rules']);
     }, running: true);
   });
 
@@ -518,6 +528,14 @@ void main() {
           tester,
           () => _key('overview-ip-checkup-button').evaluate().isNotEmpty,
           'IP 卡片体检按钮就绪',
+        );
+        await _waitFor(
+          tester,
+          () => tester
+              .widget<AckwrapWorkspace>(find.byType(AckwrapWorkspace))
+              .session
+              .supportsAutoApply,
+          'auto-apply capability available before resizing',
         );
         tester.view.physicalSize = const Size(340, 760);
         await tester.pumpAndSettle();
@@ -562,12 +580,26 @@ void main() {
         await _until(tester, '操作未完成，请刷新后重试。');
         expect(find.textContaining(_private), findsNothing);
 
+        await _waitFor(
+          tester,
+          () =>
+              fixture.writes.contains('POST rules') &&
+              tester
+                      .widget<FilledButton>(_key('quick-rule-submit'))
+                      .onPressed !=
+                  null,
+          'first submission failed and unlocked',
+        );
         fixture.createRuleFailed = false;
-        fixture.generateFailed = true;
-        fixture.generateError = 'https://user:secret@example.com/leak';
         await _tap(tester, _key('quick-rule-submit'));
-        await _until(tester, '重试应用');
-        expect(find.textContaining('secret@example.com'), findsNothing);
+        await _waitFor(
+          tester,
+          () => fixture.createdRules.length == 1,
+          'retry reached API',
+        );
+        expect(find.textContaining('未检测到自动应用支持'), findsNothing);
+        await _until(tester, '规则「直连 api.example.com」已保存，将自动应用。');
+        expect(fixture.createdRules, hasLength(1));
       }, running: true);
     },
   );
@@ -580,6 +612,7 @@ Future<void> _withDashboard(
   WidgetTester tester,
   Future<void> Function(_DashboardFixture) scenario, {
   bool noConfig = false,
+  bool legacy = false,
   bool running = false,
 }) async {
   tester.view
@@ -590,7 +623,7 @@ Future<void> _withDashboard(
   final fixture = _DashboardFixture(
     noConfig ? null : 'primary.json',
     running: running,
-  );
+  )..legacy = legacy;
   final server = (await tester.runAsync(() async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen(fixture.handle);
@@ -649,6 +682,7 @@ Future<void> _waitFor(
 
 class _DashboardFixture {
   _DashboardFixture(this.active, {this.running = false});
+  bool legacy = false;
 
   String? active;
   bool running;
@@ -707,6 +741,8 @@ class _DashboardFixture {
           'version': 'fixture-core',
           'proxy_port': 7890,
         });
+      case 'GET config/reconcile':
+        await _json(request, {'status': 'idle'}, status: legacy ? 404 : 200);
       case 'GET config/status':
         await _json(request, {
           'has_config': active != null,

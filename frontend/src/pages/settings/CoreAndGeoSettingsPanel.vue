@@ -70,10 +70,7 @@ async function saveGeoSource() {
     await api.setGeneralSettings({ geo_source: next });
     if (disposed) return;
     savedGeoSource.value = next;
-    emit(
-      "notify",
-      translate("Geo 来源已切换，配置将自动重新生成；请按现有流程应用到核心"),
-    );
+    emit("notify", translate("Geo 来源已切换，配置将自动校验并应用"));
   } catch (cause: any) {
     if (disposed) return;
     emit(

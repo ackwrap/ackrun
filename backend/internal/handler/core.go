@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net"
 	"net/http"
 
@@ -12,7 +13,8 @@ import (
 )
 
 type CoreHandler struct {
-	singbox *service.SingboxService
+	singbox    *service.SingboxService
+	reconciler *service.ConfigReconcileService
 }
 
 func NewCoreHandler(s *service.SingboxService) *CoreHandler {
@@ -22,6 +24,9 @@ func NewCoreHandler(s *service.SingboxService) *CoreHandler {
 func (h *CoreHandler) Start(c *gin.Context) {
 	resp, err := h.singbox.Start()
 	if err != nil {
+		if respondMissingNodes(c, err) {
+			return
+		}
 		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "CORE_START_FAILED", Message: err.Error()},
 		})
@@ -53,7 +58,17 @@ func (h *CoreHandler) Restart(c *gin.Context) {
 }
 
 func (h *CoreHandler) ReloadConfig(c *gin.Context) {
-	resp, err := h.singbox.ReloadConfig()
+	var resp *model.ActionResponse
+	var err error
+	if h.reconciler != nil {
+		resp, err = h.reconciler.ReloadSelected()
+	} else {
+		resp, err = h.singbox.ReloadConfig()
+	}
+	if errors.Is(err, service.ErrConfigConfirmation) {
+		apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "CONFIG_CONFIRMATION_REQUIRED", Message: err.Error()}})
+		return
+	}
 	if err != nil {
 		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "CORE_RELOAD_CONFIG_FAILED", Message: err.Error()},
@@ -92,4 +107,44 @@ func (h *CoreHandler) SetLocalTrafficProtection(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, status)
+}
+
+func (h *CoreHandler) SetConfigReconciler(svc *service.ConfigReconcileService) { h.reconciler = svc }
+
+func (h *CoreHandler) reconciliationAvailable(c *gin.Context) bool {
+	if h.reconciler != nil {
+		return true
+	}
+	apiresponse.JSON(c, http.StatusServiceUnavailable, model.ErrorResponse{Error: model.APIError{Code: "CONFIG_RECONCILE_UNAVAILABLE", Message: "Configuration reconciliation is unavailable"}})
+	return false
+}
+
+func (h *CoreHandler) ConfigReconcile(c *gin.Context) {
+	if !h.reconciliationAvailable(c) {
+		return
+	}
+	apiresponse.JSON(c, http.StatusOK, h.reconciler.State())
+}
+
+func (h *CoreHandler) ResolveConfig(c *gin.Context) {
+	if !h.reconciliationAvailable(c) {
+		return
+	}
+	var req struct {
+		Revision string `json:"revision"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "CONFIG_INVALID", Message: "Invalid confirmation request"}})
+		return
+	}
+	state, err := h.reconciler.Resolve(req.Revision)
+	if errors.Is(err, service.ErrStaleConfirmation) || (req.Revision != "" && errors.Is(err, service.ErrConfigConfirmation)) {
+		apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "CONFIG_REVIEW_CHANGED", Message: "Configuration changed, review again"}})
+		return
+	}
+	if err != nil && state.ProxyMode != "" {
+		apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "MODE_CHANGE_NOT_ALLOWED", Message: err.Error()}})
+		return
+	}
+	apiresponse.JSON(c, http.StatusOK, state)
 }

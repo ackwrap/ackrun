@@ -549,7 +549,7 @@ class _GeoBox extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: t.base,
+        color: t.glass ? t.panelInset(context) : t.base,
         border: Border.all(color: t.border),
         borderRadius: BorderRadius.circular(t.radiusLarge),
       ),
@@ -567,16 +567,15 @@ class _GeoPill extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: t.buttonFill,
+        color: t.glass ? t.panelInset(context, strong: true) : t.buttonFill,
         shape: const StadiumBorder(),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         child: Text(
           label,
-          style: Theme.of(
-            context,
-          ).textTheme.labelSmall?.copyWith(color: t.secondary),
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: t.secondary),
         ),
       ),
     );

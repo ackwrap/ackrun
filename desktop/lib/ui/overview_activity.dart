@@ -494,7 +494,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
               constraints: const BoxConstraints(minWidth: 18),
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                color: selected && !t.dark
+                color: selected && !t.dark && !t.glass
                     ? const Color(0xfff0bd59)
                     : t.amberSoft,
                 borderRadius: BorderRadius.circular(999),
@@ -1167,8 +1167,7 @@ class _PolicyPanelState extends State<_PolicyPanel> {
         ?.where((g) => g.name.toLowerCase().contains(term))
         .toList();
     final running = session.runtime?.isRunning == true;
-    return Card(
-      margin: EdgeInsets.zero,
+    return AckwrapCard(
       child: Padding(
         padding: const EdgeInsets.all(13),
         child: Column(

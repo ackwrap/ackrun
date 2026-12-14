@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useAppearance } from "@/composables/useAppearance";
 import { useRoute } from "vue-router";
 import {
   ExternalLink,
@@ -51,10 +52,7 @@ const statusClass = computed(() => ({
   "bg-gray-400": terminalStatus.value === "offline",
 }));
 
-function applyPageTheme() {
-  const theme = localStorage.getItem("ackwrap.theme");
-  document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
-}
+useAppearance();
 
 async function closeSession(current = session.value) {
   if (!current) return;
@@ -177,7 +175,6 @@ function closeOnPageHide() {
 }
 
 onMounted(() => {
-  applyPageTheme();
   window.addEventListener("pagehide", closeOnPageHide);
   void connect();
 });

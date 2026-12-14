@@ -19,7 +19,8 @@ Future<void> main(List<String> arguments) async {
   _configureImageCache();
   final language = DesktopLanguagePreference.local();
   final motion = DesktopMotionPreference.local();
-  await Future.wait([language.load(), motion.load()]);
+  final appearance = DesktopThemePreference.local();
+  await Future.wait([language.load(), motion.load(), appearance.load()]);
   initializeDesktopLanguage(
     binding.platformDispatcher.locales,
     preferred: language.preferred,
@@ -46,6 +47,7 @@ Future<void> main(List<String> arguments) async {
       useNativeTray: Platform.isWindows || Platform.isLinux || Platform.isMacOS,
       languagePreference: language,
       motionPreference: motion,
+      themePreference: appearance,
     ),
   );
 }

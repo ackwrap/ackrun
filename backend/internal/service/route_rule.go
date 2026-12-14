@@ -74,6 +74,7 @@ func IsSystemRouteRuleName(name string) bool {
 }
 
 type RouteRuleService struct {
+	reconciler         *ConfigReconcileService
 	store              *store.Store
 	paths              *paths.Paths
 	realtime           *RealtimeService
@@ -99,6 +100,10 @@ func NewRouteRuleService(s *store.Store, p *paths.Paths, rt *RealtimeService) *R
 		geoEntries:  make(map[int64]cron.EntryID),
 		cacheLocks:  make(map[string]*sync.RWMutex),
 	}
+}
+
+func (svc *RouteRuleService) SetConfigReconciler(reconciler *ConfigReconcileService) {
+	svc.reconciler = reconciler
 }
 
 func (svc *RouteRuleService) StartScheduler() {
@@ -1228,6 +1233,9 @@ func (svc *RouteRuleService) runGeoAssetSync(id int64) {
 		logging.Info("geo.sync", "Geo source or download settings changed to ignore old download results: %d", id)
 		return
 	}
+	if svc.reconciler != nil {
+		svc.reconciler.Trigger("geo.sync")
+	}
 	svc.broadcastGeoSync(id, "updated", 100, "")
 }
 
@@ -1423,6 +1431,9 @@ func (svc *RouteRuleService) executeRuleSubscriptionSync(item *model.RouteRuleSu
 	}
 	if item.CachedPath != "" && updated != nil && item.CachedPath != updated.CachedPath {
 		_ = os.Remove(item.CachedPath)
+	}
+	if svc.reconciler != nil {
+		svc.reconciler.Trigger("route_rule_subscription.sync")
 	}
 	svc.broadcastRuleSubscriptionSync(id, "updated", 100, "")
 }

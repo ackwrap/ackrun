@@ -195,7 +195,7 @@ class _RoutingTable extends StatelessWidget {
           : AlignmentDirectional.centerStart,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: t.buttonFill,
+          color: t.glass ? t.panelInset(context, strong: true) : t.buttonFill,
           borderRadius: BorderRadius.circular(4),
         ),
         child: Padding(
@@ -517,7 +517,7 @@ class _RoutingRuleCard extends StatelessWidget {
         Text(text, style: TextStyle(fontSize: 10, color: t.tertiary));
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: t.inset,
+        color: t.panelInset(context),
         borderRadius: BorderRadius.circular(t.radiusLarge),
         border: Border.all(color: t.line),
       ),

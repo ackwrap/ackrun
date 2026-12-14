@@ -3,7 +3,9 @@
 The app uses the Ackwrap API, SQLite database and embedded sing-box on the
 same phone. The management view loads from an authenticated loopback service.
 The native **Connect VPN** button asks the OS to establish the tunnel. A fresh
-installation generates a TUN configuration when first connected.
+installation requires an enabled node from a subscription or manual import.
+On first connection, Ackwrap generates and validates the full TUN configuration
+with the saved DNS and routing settings.
 
 ## Android
 
@@ -72,7 +74,7 @@ Leave **Include Android beta APKs** selected to analyze and test the mobile app 
 CI passes the workflow run number as `-PackwrapVersionCode` (local default: `1`).
 
 For local release-mode testing, stage the four unsigned APKs using the workflow's
-`unsigned/` names and run `VERSION=1.6.0 bash packaging/sign-android.sh test` from
+`unsigned/` names and run `VERSION=1.6.1 bash packaging/sign-android.sh test` from
 the repository root. The signed APKs go to `dist/`. Both shells reuse the local
 `mobile/android/.test-signing/ackwrap-test.p12`, created only when missing.
 Keep that ignored directory private and outside build cleanup. Use the same

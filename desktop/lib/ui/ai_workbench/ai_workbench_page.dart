@@ -147,9 +147,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       spacing: 12,
       runSpacing: 8,
       children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
+        AckwrapTabStrip(
+          selected: _tab.index,
           children: [
             AckwrapChoice(
               key: const ValueKey('ai-tab-usage'),

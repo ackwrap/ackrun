@@ -191,8 +191,7 @@ class _ProbeCardState extends State<_ProbeCard> {
   Widget _buildCard(BuildContext context, {double scale = 1}) {
     final addresses = widget.addresses;
     final mobile = SystemVpnScope.maybeOf(context) != null;
-    return Card(
-      margin: EdgeInsets.zero,
+    return AckwrapCard(
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -232,8 +231,9 @@ class _ProbeCardState extends State<_ProbeCard> {
                                   : strings.connectivityChecks,
                             ),
                           ),
-                          if (size.maxWidth >=
-                              MediaQuery.textScalerOf(context).scale(175))
+                          if (!AckwrapTokens.of(context).glass &&
+                              size.maxWidth >=
+                                  MediaQuery.textScalerOf(context).scale(175))
                             if (addresses)
                               const AckwrapCreamSticker(
                                 CreamSticker.paw,
@@ -401,11 +401,14 @@ class _ProbeCardState extends State<_ProbeCard> {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            t.inset,
-            t.dark
-                ? Color.alphaBlend(t.accent.withValues(alpha: .06), t.inset)
+            t.panelInset(context),
+            t.dark || t.glass
+                ? Color.alphaBlend(
+                    t.accent.withValues(alpha: .06),
+                    t.panelInset(context),
+                  )
                 : const Color(0xfffbf6e7),
-            t.rowHover,
+            t.glass ? t.panelInset(context, strong: true) : t.rowHover,
           ],
         ),
       ),
@@ -648,15 +651,18 @@ class _ProbeCardState extends State<_ProbeCard> {
                 ),
                 child: label,
               ),
-              Expanded(
-                child: _AccessRaceTrack(
-                  key: ValueKey(('dashboard-access-race', target)),
-                  tone: tone,
-                  latencyMs: result?.milliseconds,
-                  round: _resultRounds[target],
-                  scale: scale,
+              if (t.glass)
+                const Spacer()
+              else
+                Expanded(
+                  child: _AccessRaceTrack(
+                    key: ValueKey(('dashboard-access-race', target)),
+                    tone: tone,
+                    latencyMs: result?.milliseconds,
+                    round: _resultRounds[target],
+                    scale: scale,
+                  ),
                 ),
-              ),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: size.maxWidth * .55),
                 child: _resultBadge(target, _targets.indexOf(target), badge),

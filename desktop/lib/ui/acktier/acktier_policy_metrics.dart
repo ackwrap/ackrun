@@ -45,7 +45,7 @@ class _AckTierPolicyMetrics extends StatelessWidget {
         key: key,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
-          color: t.inset,
+          color: t.panelInset(context),
           borderRadius: BorderRadius.circular(t.radiusMedium),
           border: Border.all(color: t.border),
         ),

@@ -84,22 +84,15 @@ class AckwrapMobile extends StatefulWidget {
 class _AckwrapMobileState extends State<AckwrapMobile>
     with WidgetsBindingObserver {
   final _toast = GlobalKey<AckwrapToastHostState>();
-  late final _lightTheme = ackwrapTheme(
-    Brightness.light,
-    density: AckwrapDensity.mobile,
-  );
-  late final _darkTheme = ackwrapTheme(
-    Brightness.dark,
-    density: AckwrapDensity.mobile,
-  );
+  final _themes = AckwrapThemes(density: AckwrapDensity.mobile);
   late final VpnController vpn;
   late DesktopLanguagePreference _languagePreference =
       widget.languagePreference ?? _MemoryLanguagePreference();
   late DesktopMotionPreference _motionPreference =
       widget.motionPreference ?? _MemoryMotionPreference();
   late bool _simplifiedMotion = _motionPreference.simplified;
-  ThemeMode _mode = ThemeMode.dark;
-  File? _themeFile;
+  AckwrapAppearance _appearance = AckwrapAppearance.dark;
+  DesktopThemePreference? _themePreference;
   String? _loadedFilesDir;
   DesktopSession? _observedSession;
   Object? _toastOwner;
@@ -199,23 +192,14 @@ class _AckwrapMobileState extends State<AckwrapMobile>
     final motion =
         widget.motionPreference ??
         DesktopMotionPreference(File('$dir${separator}motion'));
-    final themeFile = File('$dir${separator}theme');
+    final theme = DesktopThemePreference(File('$dir${separator}theme'));
     if (widget.languagePreference == null) {
       await language.load();
     }
     if (widget.motionPreference == null) {
       await motion.load();
     }
-    ThemeMode? loadedTheme;
-    try {
-      loadedTheme = switch ((await themeFile.readAsString()).trim()) {
-        'light' => ThemeMode.light,
-        'dark' => ThemeMode.dark,
-        _ => null,
-      };
-    } on FileSystemException {
-      loadedTheme = null;
-    }
+    await theme.load();
     if (!mounted || _loadedFilesDir != dir) return;
     final currentLanguage = _languagePreference;
     final userChangedLanguage =
@@ -227,7 +211,7 @@ class _AckwrapMobileState extends State<AckwrapMobile>
         widget.motionPreference == null && _userChangedMotion;
     final userMotion = _simplifiedMotion;
     final userChangedTheme = _userChangedTheme;
-    final userTheme = _mode;
+    final userTheme = _appearance;
 
     if (widget.languagePreference == null) {
       if (userChangedLanguage) {
@@ -245,14 +229,15 @@ class _AckwrapMobileState extends State<AckwrapMobile>
     setState(() {
       _languagePreference = language;
       _motionPreference = motion;
-      _themeFile = themeFile;
+      _themePreference = theme;
       if (widget.motionPreference == null && !userChangedMotion) {
         _simplifiedMotion = motion.simplified;
       }
-      if (!userChangedTheme && loadedTheme != null) {
-        _mode = loadedTheme;
+      if (!userChangedTheme && theme.value != null) {
+        _appearance = theme.value!;
       }
     });
+    if (userChangedTheme) await theme.save(userTheme);
     if (userChangedLanguage) {
       try {
         await language.save(userLocale);
@@ -266,9 +251,6 @@ class _AckwrapMobileState extends State<AckwrapMobile>
       } on FileSystemException {
         // Keep the active in-session motion setting if disk persistence fails.
       }
-    }
-    if (userChangedTheme) {
-      await _saveThemeMode(themeFile, userTheme);
     }
   }
 
@@ -284,25 +266,10 @@ class _AckwrapMobileState extends State<AckwrapMobile>
     }
   }
 
-  void _setThemeMode(ThemeMode next) {
+  void _setAppearance(AckwrapAppearance next) {
     _userChangedTheme = true;
-    if (_mode == next) return;
-    setState(() => _mode = next);
-    final file = _themeFile;
-    if (file != null) {
-      unawaited(_saveThemeMode(file, next));
-    }
-  }
-
-  Future<void> _saveThemeMode(File file, ThemeMode value) async {
-    try {
-      await writeDesktopPreference(
-        file,
-        value == ThemeMode.light ? 'light' : 'dark',
-      );
-    } on FileSystemException {
-      // Keep the active in-memory theme if disk persistence fails.
-    }
+    setState(() => _appearance = next);
+    unawaited(_themePreference?.save(next));
   }
 
   @override
@@ -319,9 +286,9 @@ class _AckwrapMobileState extends State<AckwrapMobile>
   Widget build(BuildContext context) => MaterialApp(
     title: 'Ackwrap',
     debugShowCheckedModeBanner: false,
-    theme: _lightTheme,
-    darkTheme: _darkTheme,
-    themeMode: _mode,
+    theme: _themes.resolve(_appearance, Brightness.light),
+    darkTheme: _themes.resolve(_appearance, Brightness.dark),
+    themeMode: _appearance.mode,
     themeAnimationDuration:
         !_foreground ||
             _simplifiedMotion ||
@@ -396,11 +363,8 @@ class _AckwrapMobileState extends State<AckwrapMobile>
               languagePreference: _languagePreference,
               simplifiedMotion: _simplifiedMotion,
               onSimplifiedMotionChanged: _setSimplifiedMotion,
-              changeTheme: (brightness) => _setThemeMode(
-                brightness == Brightness.dark
-                    ? ThemeMode.light
-                    : ThemeMode.dark,
-              ),
+              appearance: _appearance,
+              changeTheme: _setAppearance,
               notice: failure == null
                   ? null
                   : AckwrapNotice(

@@ -30,6 +30,9 @@ func (h *ConfigGeneratorHandler) Generate(c *gin.Context) {
 
 	result, err := h.service.Generate(&req)
 	if err != nil {
+		if respondMissingNodes(c, err) {
+			return
+		}
 		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "GENERATE_FAILED", Message: err.Error()}})
 		return
 	}

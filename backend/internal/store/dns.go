@@ -655,9 +655,7 @@ func (s *Store) GetDNSGlobalSettings() (*model.DNSGlobalSettings, error) {
 		case "dns_global.proxy_final":
 			r.ProxyFinal = value
 		case "dns_global.strategy":
-			if value != "" {
-				r.Strategy = value
-			}
+			r.Strategy = value
 		case "dns_global.disable_cache":
 			r.DisableCache = value == "true"
 		case "dns_global.disable_expire":
@@ -750,6 +748,55 @@ func (s *Store) setDNSGlobalSettings(req *model.DNSGlobalSettings, independentCa
 		return err
 	}
 	defer tx.Rollback()
+	if err := writeDNSGlobalSettings(tx, req, independentCacheSupported); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) initializeDNSDefaults() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`DELETE FROM app_settings WHERE key = 'dns.defaults.pending'`)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	servers := []model.DNSServerRequest{
+		{Tag: "dns_ali_udp", Enabled: true, ServerType: "udp", Address: "223.5.5.5"},
+		{Tag: "dns_114", Enabled: true, ServerType: "udp", Address: "114.114.114.114"},
+		{Tag: "dns_cloudflare", Enabled: true, ServerType: "https", Address: "https://cloudflare-dns.com/dns-query", Detour: "proxy"},
+		{Tag: "dns_google", Enabled: true, ServerType: "https", Address: "https://dns.google/dns-query", Detour: "proxy"},
+		{Tag: "dns_tencent", Enabled: true, ServerType: "https", Address: "https://doh.pub/dns-query"},
+	}
+	for i := range servers {
+		if _, err := createDNSServer(tx, &servers[i]); err != nil {
+			return err
+		}
+	}
+	if err := writeDNSGlobalSettings(tx, &model.DNSGlobalSettings{
+		Enabled: true, Final: "dns_ali_udp", ProxyFinal: "dns_google",
+		CacheCapacity: 4096, ReverseMapping: true, FakeIPEnabled: true,
+		FakeIPInet4Range: "198.18.0.1/16", FakeIPInet6Range: "fc00::/18",
+	}, false); err != nil {
+		return err
+	}
+	if _, _, err := ensureDefaultLocalDNSRuleTx(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	logging.Info("dns.defaults", "Initialized five DNS servers and FakeIP for first launch")
+	return nil
+}
+
+func writeDNSGlobalSettings(tx *sql.Tx, req *model.DNSGlobalSettings, independentCacheSupported bool) error {
 	now := time.Now().Unix()
 	settings := map[string]string{
 		"dns.enabled":                   fmt.Sprintf("%t", req.Enabled),
@@ -786,7 +833,7 @@ func (s *Store) setDNSGlobalSettings(req *model.DNSGlobalSettings, independentCa
 	}
 
 	for key, value := range settings {
-		if value == "" {
+		if value == "" && key != "dns_global.strategy" && key != "dns.strategy" {
 			_, err := tx.Exec(`DELETE FROM app_settings WHERE key = ?`, key)
 			if err != nil {
 				return err
@@ -798,7 +845,7 @@ func (s *Store) setDNSGlobalSettings(req *model.DNSGlobalSettings, independentCa
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) MigrateDNSIndependentCache(supported bool) (bool, error) {

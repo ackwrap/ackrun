@@ -341,6 +341,23 @@ void main() {
     },
   );
 
+  test('missing nodes use a local message for initial configuration', () async {
+    var code = 'NO_ENABLED_NODES';
+    final base = await _serve(
+      (request) => _json(request, {
+        'error': {'code': code, 'message': 'Bearer $_token'},
+      }, status: HttpStatus.conflict),
+    );
+    final api = _api(base, token: _token);
+    final missing = isA<ApiException>()
+        .having((e) => e.code, 'code', 'NO_ENABLED_NODES')
+        .having((e) => e.message, 'message', isNot(contains(_token)));
+    await expectLater(api.generateDefaultConfig(), throwsA(missing));
+    await expectLater(api.runCoreAction(CoreAction.start), throwsA(missing));
+    code = 'OTHER_CONFLICT';
+    await expectLater(api.generateDefaultConfig(), throwsA(_httpFailure(409)));
+  });
+
   test('does not report success for unconfirmed action responses', () async {
     final base = await _serve(
       (request) =>

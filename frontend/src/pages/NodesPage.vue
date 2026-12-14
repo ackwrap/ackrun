@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { displayLocale, translate } from "@/services/i18n";
 import { mobilePickerLabel } from "@/components/ui/mobilePickers";
 import {
@@ -470,6 +471,7 @@ onMounted(async () => {
       >
         <component :is="tab.icon" :size="16" />{{ tab.label }}
       </button>
+      <GlassSelection :active="activeTab" />
     </div>
     <Toast :message="message" :type="toastType" @dismiss="message = ''" />
     <section

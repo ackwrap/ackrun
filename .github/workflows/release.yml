@@ -9,7 +9,7 @@ on:
         description: "Release version without the v prefix"
         required: true
         type: string
-        default: "1.6.0"
+        default: "1.6.1"
       publish:
         description: "Publish all packages to GitHub Releases (main only)"
         type: boolean
@@ -138,7 +138,9 @@ jobs:
         with:
           flutter-version: "3.50.1"
           channel: stable
-          cache: true
+          # Per-platform SDKs crowd out build dependencies in the shared cache.
+          cache: false
+          pub-cache: true
       - name: Install Linux packaging dependencies
         if: runner.os == 'Linux'
         run: |
@@ -257,7 +259,8 @@ jobs:
         with:
           flutter-version: "3.50.1"
           channel: stable
-          cache: true
+          cache: false
+          pub-cache: true
       - name: Prepare Linux Flutter test dependencies
         run: bash .github/scripts/flutter-test-deps.sh
       - name: Check mobile app

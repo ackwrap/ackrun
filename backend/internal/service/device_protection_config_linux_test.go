@@ -14,7 +14,8 @@ import (
 )
 
 func TestAdoptLegacyProtectedConfigKeepsAppliedBytes(t *testing.T) {
-	core, generator, firewall, _, _ := protectedPublicationFixture(t)
+	core, generator, firewall, _, devices := protectedPublicationFixture(t)
+	setDeviceDirectDomains(t, generator.store, devices[0], "allowed.example")
 	generator.paths.BinaryPath = filepath.Join(t.TempDir(), "sing-box")
 	if err := generator.store.SetTrafficBypassSettings(&model.TrafficBypassSettings{
 		Rules: []model.TrafficBypassRule{{Type: "process_name", Value: "manual-fixture"}},

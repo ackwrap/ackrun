@@ -538,9 +538,8 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Card(
+          AckwrapCard(
             key: const ValueKey('subscription-sources-card'),
-            margin: EdgeInsets.zero,
             child: Padding(
               padding: EdgeInsets.all(mobile ? 12 : 21),
               child: Column(

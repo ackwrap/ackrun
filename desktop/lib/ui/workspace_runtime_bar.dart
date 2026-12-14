@@ -20,6 +20,7 @@ class WorkspaceRuntimeBar extends StatefulWidget {
     required this.session,
     required this.title,
     required this.changeTheme,
+    required this.appearance,
     this.openNavigation,
     this.goBack,
     this.refreshLabel,
@@ -28,7 +29,8 @@ class WorkspaceRuntimeBar extends StatefulWidget {
 
   final DesktopSession session;
   final String title;
-  final ValueChanged<Brightness> changeTheme;
+  final AckwrapAppearance appearance;
+  final ValueChanged<AckwrapAppearance> changeTheme;
   final VoidCallback? openNavigation;
   final VoidCallback? goBack;
   final String? refreshLabel;
@@ -138,13 +140,17 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
               child,
             ],
           );
-    return ConstrainedBox(
+    final bar = ConstrainedBox(
       constraints: BoxConstraints(
         minHeight: wide ? 48 : (vpn != null ? 48 : 62),
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: wide ? 22 : (vpn != null && width < 640 ? 10 : 20),
+          horizontal: t.glass
+              ? (wide ? 16 : 8)
+              : wide
+              ? 22
+              : (vpn != null && width < 640 ? 10 : 20),
           vertical: wide ? 0 : (vpn != null ? 4 : 6),
         ),
         child: LayoutBuilder(
@@ -193,7 +199,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                   ),
                 Expanded(
                   child: Padding(
-                    padding: EdgeInsets.only(bottom: wide ? 12 : 0),
+                    padding: EdgeInsets.only(bottom: wide && !t.glass ? 12 : 0),
                     child: Semantics(
                       header: true,
                       child: Text(
@@ -242,40 +248,15 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                         ),
                       ),
                     ),
-                if (vpn != null && width < 430)
-                  AckwrapIconAction(
-                    icon: t.dark
-                        ? Icons.light_mode_outlined
-                        : Icons.dark_mode_outlined,
-                    label: t.dark
-                        ? strings.toggleLightInterface
-                        : strings.toggleDarkInterface,
-                    size: AckwrapButtonSize.small,
-                    width: 30,
-                    onPressed: () => widget.changeTheme(t.brightness),
-                  )
-                else
-                  separated(
-                    show: showTimes,
-                    Tooltip(
-                      message: t.dark
-                          ? strings.toggleLightInterface
-                          : strings.toggleDarkInterface,
-                      child: OutlinedButton.icon(
-                        style: style,
-                        onPressed: () => widget.changeTheme(t.brightness),
-                        icon: wide
-                            ? Icon(
-                                t.dark
-                                    ? Icons.light_mode_outlined
-                                    : Icons.dark_mode_outlined,
-                                size: 14,
-                              )
-                            : null,
-                        label: Text(t.dark ? strings.day : strings.night),
-                      ),
-                    ),
+                separated(
+                  show: showTimes,
+                  _AppearanceMenu(
+                    choice: widget.appearance,
+                    onChanged: widget.changeTheme,
+                    compact: !wide,
+                    style: style,
                   ),
+                ),
                 if (widget.refreshLabel case final label?)
                   DesktopRefreshAction(
                     label: label,
@@ -316,10 +297,12 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                   SizedBox(width: titleWidth, child: titleRow),
                   if (wide) ...[
                     Expanded(
-                      child: _WorkspaceSky(
-                        coreRunning: runtime?.isRunning == true,
-                        coreStopped: session.coreStopped,
-                      ),
+                      child: t.glass
+                          ? const SizedBox(height: 54)
+                          : _WorkspaceSky(
+                              coreRunning: runtime?.isRunning == true,
+                              coreStopped: session.coreStopped,
+                            ),
                     ),
                     ConstrainedBox(
                       constraints: BoxConstraints(
@@ -333,6 +316,112 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
               ],
             );
           },
+        ),
+      ),
+    );
+    return AckwrapGlass(
+      margin: EdgeInsets.fromLTRB(
+        wide ? 22 : 10,
+        wide ? 10 : 6,
+        wide ? 22 : 10,
+        wide ? 8 : 2,
+      ),
+      child: bar,
+    );
+  }
+}
+
+class _AppearanceMenu extends StatelessWidget {
+  const _AppearanceMenu({
+    required this.choice,
+    required this.onChanged,
+    required this.compact,
+    required this.style,
+  });
+  final AckwrapAppearance choice;
+  final ValueChanged<AckwrapAppearance> onChanged;
+  final bool compact;
+  final ButtonStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final options = {
+      if (!t.mobile || choice == AckwrapAppearance.system)
+        AckwrapAppearance.system: (
+          Icons.brightness_auto_outlined,
+          strings.languageSystem,
+        ),
+      AckwrapAppearance.dark: (Icons.dark_mode_outlined, strings.night),
+      AckwrapAppearance.light: (Icons.light_mode_outlined, strings.day),
+      AckwrapAppearance.glass: (Icons.water_drop_outlined, strings.liquidGlass),
+    };
+    final current = options[choice]!;
+    return MenuAnchor(
+      consumeOutsideTap: true,
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(t.elevated),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      menuChildren: [
+        for (final item in options.entries)
+          Semantics(
+            selected: choice == item.key,
+            child: MenuItemButton(
+              key: ValueKey('theme-${item.key.name}'),
+              style: ButtonStyle(
+                minimumSize: WidgetStatePropertyAll(
+                  Size(0, t.mobile ? 44 : 32),
+                ),
+                foregroundColor: WidgetStatePropertyAll(
+                  choice == item.key ? t.accent : t.text,
+                ),
+                textStyle: WidgetStatePropertyAll(
+                  Theme.of(context).textTheme.bodySmall,
+                ),
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 10),
+                ),
+              ),
+              onPressed: () => onChanged(item.key),
+              leadingIcon: Icon(item.value.$1, size: 15),
+              trailingIcon: choice == item.key
+                  ? const Icon(Icons.check, size: 14)
+                  : null,
+              child: Text(item.value.$2),
+            ),
+          ),
+      ],
+      builder: (context, menu, _) => Tooltip(
+        message: strings.themePicker,
+        child: Semantics(
+          expanded: menu.isOpen,
+          label: compact ? current.$2 : null,
+          child: OutlinedButton(
+            key: const ValueKey('theme-picker'),
+            style: style.copyWith(
+              minimumSize: WidgetStatePropertyAll(Size(30, t.mobile ? 36 : 32)),
+            ),
+            onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                Icon(current.$1, size: 15),
+                if (!compact) ...[
+                  Text(current.$2),
+                  Icon(
+                    menu.isOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 13,
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -365,9 +454,7 @@ class _WorkspaceVpnToggle extends StatelessWidget {
             EdgeInsets.symmetric(horizontal: 10),
           ),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          backgroundColor: WidgetStatePropertyAll(
-            color.withValues(alpha: .12),
-          ),
+          backgroundColor: WidgetStatePropertyAll(color.withValues(alpha: .12)),
           side: WidgetStateProperty.resolveWith(
             (states) => BorderSide(
               color: states.contains(WidgetState.focused)
@@ -455,9 +542,8 @@ class _WorkspaceConnection extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: ink),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: ink),
               ),
             ),
           ],

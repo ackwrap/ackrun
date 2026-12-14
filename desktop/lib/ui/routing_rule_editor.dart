@@ -450,19 +450,42 @@ class _RuleEditorState extends State<_RuleEditor> {
 
 /// Only previews the currently supported local draft, not the full config,
 /// and never calls the backend while the user types.
-class _RulePreview extends StatelessWidget {
+class _RulePreview extends StatefulWidget {
   const _RulePreview({super.key, required this.draft, this.mixedValues});
 
   final RouteRuleDraft draft;
   final Iterable<String>? mixedValues;
 
   @override
+  State<_RulePreview> createState() => _RulePreviewState();
+}
+
+class _RulePreviewState extends State<_RulePreview> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final type = Theme.of(context).textTheme;
-    final json = const JsonEncoder.withIndent(
-      '  ',
-    ).convert(previewRouteRuleDraft(draft, mixedValues: mixedValues));
+    final visible = !t.mobile || _expanded;
+    final header = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        spacing: 8,
+        children: [
+          Icon(Icons.data_object, size: 16, color: t.text),
+          Expanded(
+            child: Text(strings.sendBoxRulePreview, style: type.titleSmall),
+          ),
+          if (t.mobile)
+            Icon(
+              _expanded ? Icons.expand_less : Icons.expand_more,
+              size: 18,
+              color: t.secondary,
+            ),
+        ],
+      ),
+    );
     return Container(
       decoration: BoxDecoration(
         color: t.base,
@@ -473,39 +496,43 @@ class _RulePreview extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              spacing: 8,
-              children: [
-                Icon(Icons.data_object, size: 16, color: t.text),
-                Expanded(
-                  child: Text(
-                    strings.sendBoxRulePreview,
-                    style: type.titleSmall,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: t.line),
-          Flexible(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 480),
-              child: SingleChildScrollView(
-                primary: false,
-                padding: const EdgeInsets.all(16),
-                child: SelectableText(
-                  json,
-                  style: type.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
-                    color: t.secondary,
-                    height: 2,
+          if (t.mobile)
+            Semantics(
+              button: true,
+              expanded: _expanded,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(t.radiusLarge),
+                onTap: () => setState(() => _expanded = !_expanded),
+                child: header,
+              ),
+            )
+          else
+            header,
+          if (visible) ...[
+            Divider(height: 1, color: t.line),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 480),
+                child: SingleChildScrollView(
+                  primary: false,
+                  padding: const EdgeInsets.all(16),
+                  child: SelectableText(
+                    const JsonEncoder.withIndent('  ').convert(
+                      previewRouteRuleDraft(
+                        widget.draft,
+                        mixedValues: widget.mixedValues,
+                      ),
+                    ),
+                    style: type.bodySmall?.copyWith(
+                      fontFamily: 'monospace',
+                      color: t.secondary,
+                      height: 2,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

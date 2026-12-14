@@ -292,7 +292,7 @@ class _AckTierP2PPolicyPanelState extends State<_AckTierP2PPolicyPanel> {
             vertical: compact ? 8 : 10,
           ),
           decoration: BoxDecoration(
-            color: t.inset,
+            color: t.panelInset(context),
             borderRadius: BorderRadius.circular(t.radiusMedium),
             border: Border.all(color: t.border),
           ),
@@ -364,9 +364,10 @@ class _AckTierP2PPolicyPanelState extends State<_AckTierP2PPolicyPanel> {
         ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: Row(
+          child: AckwrapTabStrip(
             key: const ValueKey('acktier-p2p-policy-tabs'),
-            spacing: 6,
+            selected: _subTab.index,
+            wrap: false,
             children: [
               AckwrapChoice(
                 key: const ValueKey('acktier-p2p-tab-acl'),
@@ -470,8 +471,7 @@ class _AckTierP2PPolicyPanelState extends State<_AckTierP2PPolicyPanel> {
     final t = AckwrapTokens.of(context);
     final selfKey = _ackTierText(widget.nodeStatus?['selfNodePublicKey'])
         .trim();
-    return Card(
-      margin: EdgeInsets.zero,
+    return AckwrapCard(
       child: Padding(
         padding: EdgeInsets.all(compact ? 10 : 16),
         child: Column(

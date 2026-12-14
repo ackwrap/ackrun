@@ -267,19 +267,25 @@ func (svc *NodeService) TCPing(uids []string) ([]model.NodeTCPingResult, error) 
 	for _, node := range nodes {
 		var result model.NodeTCPingResult
 		if usesUDPTransport(node.Type) || nodeHasChain(node.RawJSON) {
-			result = svc.urlTestNode(node, nodeTags[node.UID])
+			result, err = svc.urlTestNode(node, nodeTags[node.UID])
+			if err != nil {
+				return nil, err
+			}
 		} else {
 			result = svc.tcpingNode(node)
 		}
 		results = append(results, result)
+	}
+	// An interrupted batch must not mark a subset of the nodes as tested.
+	for _, result := range results {
 		status := "unavailable"
 		latency := 0
 		if result.Success {
 			status = "available"
 			latency = result.LatencyMS
 		}
-		if err := svc.store.UpdateNodeTCPing(node.UID, latency, status); err != nil {
-			logging.Error("node.tcping", "update tcping result failed for %s: %v", node.UID, err)
+		if err := svc.store.UpdateNodeTCPing(result.UID, latency, status); err != nil {
+			logging.Error("node.tcping", "update tcping result failed for %s: %v", result.UID, err)
 		}
 	}
 	return results, nil
@@ -460,12 +466,15 @@ func usesUDPTransport(nodeType string) bool {
 	}
 }
 
-func (svc *NodeService) urlTestNode(node model.Node, outboundTag string) model.NodeTCPingResult {
+func (svc *NodeService) urlTestNode(node model.Node, outboundTag string) (model.NodeTCPingResult, error) {
 	delay, err := svc.probeDelay.test(outboundTag, coreDefaultProbeURL)
 	if err != nil {
-		return model.NodeTCPingResult{UID: node.UID, Error: err.Error()}
+		if errors.Is(err, ErrCoreNotReady) {
+			return model.NodeTCPingResult{}, err
+		}
+		return model.NodeTCPingResult{UID: node.UID, Error: err.Error()}, nil
 	}
-	return model.NodeTCPingResult{UID: node.UID, Success: true, LatencyMS: delay}
+	return model.NodeTCPingResult{UID: node.UID, Success: true, LatencyMS: delay}, nil
 }
 
 func (svc *NodeService) tcpingNode(node model.Node) model.NodeTCPingResult {

@@ -163,8 +163,16 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 
 	busy := reserveEmbeddedTestPort(t)
 	writeConfig(busy.Addr().(*net.TCPAddr).Port, "")
-	body := request(http.MethodPost, "/core/reload-config", http.StatusInternalServerError)
-	if !strings.Contains(body, "The previous core instance was restored") {
+	request(http.MethodPost, "/core/reload-config", http.StatusConflict)
+	assertRunning()
+	var review service.ConfigReconcileState
+	if err := json.Unmarshal([]byte(request(http.MethodGet, "/config/reconcile", http.StatusOK)), &review); err != nil || review.Changes == nil || !review.Changes.Restart || review.Revision == "" {
+		t.Fatal("missing port conflict restart review")
+	}
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/config/reconcile", strings.NewReader(fmt.Sprintf(`{"revision":%q}`, review.Revision))))
+	var failed service.ConfigReconcileState
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &failed) != nil || failed.Status != "failed" || failed.Applied != "" {
 		t.Fatal("port-conflict reload did not restore the running snapshot")
 	}
 	assertRunning()
@@ -198,14 +206,9 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 }
 
 func TestEmbeddedGeneratedInboundModes(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("ACKWRAP_DATA_DIR", dir)
-	t.Setenv("ACKWRAP_BINARY_DIR", filepath.Join(dir, "empty-bin"))
-	app, err := New(Options{Paths: paths.Default()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = app.Close() })
+	f := newEmbeddedBridgeFixture(t)
+	f.node(1080)
+	app := f.app
 	for _, mode := range []string{"mixed", "tun", "tun_mixed"} {
 		t.Run(mode, func(t *testing.T) {
 			if err := app.store.SetInboundMode(mode); err != nil {
@@ -214,6 +217,7 @@ func TestEmbeddedGeneratedInboundModes(t *testing.T) {
 			body := `{"default_outbound":"direct","inbound_listen":"127.0.0.1","inbound_port":17890}`
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/config/generate", strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+bridgeAdminToken)
 			rec := httptest.NewRecorder()
 			app.Handler().ServeHTTP(rec, req)
 			var response struct {

@@ -213,18 +213,16 @@ async function saveRule() {
       : await api.createRouteRule(body);
     show(
       isFinalStrategyRule(editing.value)
-        ? translate("最终策略草稿已更新，尚未生效")
+        ? translate("最终策略已更新，将自动应用")
         : editing.value
-          ? translate("规则草稿已更新，尚未生效")
-          : translate("规则草稿已添加，尚未生效"),
+          ? translate("规则已更新，将自动应用")
+          : translate("规则已添加，将自动应用"),
     );
     formOpen.value = false;
     resetRule();
     await load();
     if (isDevice) {
-      show(
-        translate("设备规则草稿已保存，请完成固定节点绑定；当前核心不受影响"),
-      );
+      show(translate("设备规则已保存，请核对固定出口。变更需确认后应用。"));
       await openRuleStrategy(saved, requestedEnabled);
     }
   } catch (e: any) {
@@ -252,7 +250,7 @@ function cancelNewRuleStrategy() {
 async function finishNewRule() {
   newRuleDraft.value = null;
   resetRule();
-  show(translate("规则与代理策略已保存为草稿，尚未生效"));
+  show(translate("规则与代理策略已保存，将自动应用"));
   await load();
 }
 async function openRuleStrategy(
@@ -313,7 +311,7 @@ async function saveRuleStrategy(payload: StrategyCollectionRequest) {
       });
     }
     closeRuleStrategy();
-    show(translate("代理策略已保存为草稿，尚未生效"));
+    show(translate("代理策略已保存，将自动应用"));
     await load();
   } catch (e) {
     strategyError.value = translate(
@@ -353,7 +351,7 @@ async function removeRule() {
   if (!pending.value) return;
   try {
     await api.deleteRouteRule(pending.value.id);
-    show(translate("规则已从草稿中删除，当前核心不受影响"));
+    show(translate("规则已删除，将自动应用"));
     pending.value = null;
     await load();
   } catch (e: any) {

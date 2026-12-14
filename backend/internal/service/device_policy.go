@@ -63,7 +63,7 @@ func validateDeviceCollection(req *model.ProxyCollectionRequest) error {
 }
 
 func (s *ConfigGeneratorService) deviceRules() ([]model.RouteRule, error) {
-	if s.store.GetProxyMode() != "rule" {
+	if s.proxyMode() != "rule" {
 		return nil, nil
 	}
 	rules, err := s.routeRules()

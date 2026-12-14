@@ -4,7 +4,7 @@
 
 # 6. Configuration Generation & Logs
 
-Use **Config generation** to convert drafts into a validated active configuration, and use **Logs** to inspect live core and backend execution records.
+Rule, strategy, DNS and node changes are validated and applied automatically. Changes to fixed device exits, direct allowlists or protection scope require confirmation. A stopped core stays stopped and uses the approved configuration on its next start. Use **Config generation** for manual previews and file management.
 
 ---
 

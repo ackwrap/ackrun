@@ -37,7 +37,7 @@ func TestListConfigFilesIgnoresRootBackups(t *testing.T) {
 	}
 }
 
-func TestGenerateDefaultUsesOnlyBackendMixedPort(t *testing.T) {
+func TestGenerateDefaultUsesManagedMixedPort(t *testing.T) {
 	dir := t.TempDir()
 	configDir := filepath.Join(dir, "config")
 	p := &paths.Paths{
@@ -51,7 +51,23 @@ func TestGenerateDefaultUsesOnlyBackendMixedPort(t *testing.T) {
 	}
 	defer db.Close()
 	svc := NewConfigService(p, db, NewRealtimeService())
-	svc.configValidator = func(string) error { return nil }
+	svc.SetDefaultGenerator(NewConfigGeneratorService(db, p))
+	if err := svc.GenerateDefault(); !errors.Is(err, ErrNoEnabledNodes) || p.HasActiveConfigFile() {
+		t.Fatalf("default without nodes: %v", err)
+	}
+	if err := db.SetInboundMode("mixed"); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := db.CreateSubscription(&model.SubscriptionRequest{Name: "Manual", URL: "manual://local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSubscriptionNodes(sub.ID, []model.ParsedNode{{
+		UID: "test-node", Name: "TestNode", Type: "socks", Server: "192.0.2.1", ServerPort: 1080,
+		RawJSON: `{"type":"socks","server":"192.0.2.1","server_port":1080}`,
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	if err := svc.GenerateDefault(); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +76,13 @@ func TestGenerateDefaultUsesOnlyBackendMixedPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var config MinimalConfig
+	var config struct {
+		Inbounds []struct {
+			Tag        string `json:"tag"`
+			Listen     string `json:"listen"`
+			ListenPort int    `json:"listen_port"`
+		} `json:"inbounds"`
+	}
 	if err := json.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
@@ -70,14 +92,11 @@ func TestGenerateDefaultUsesOnlyBackendMixedPort(t *testing.T) {
 		ports[inbound.Tag] = inbound.ListenPort
 		listens[inbound.Tag] = inbound.Listen
 	}
-	if len(config.Inbounds) != 1 || ports["mixed-in"] != model.DefaultMixedInboundPort {
+	if ports["mixed-in"] != model.DefaultMixedInboundPort {
 		t.Fatalf("generated ports = %+v", ports)
 	}
 	if listens["mixed-in"] != "0.0.0.0" {
 		t.Fatalf("generated listen addresses = %+v", listens)
-	}
-	if len(config.Route.Rules) != 0 {
-		t.Fatalf("default config contains unexpected route rules: %+v", config.Route.Rules)
 	}
 }
 

@@ -192,6 +192,7 @@ class RealtimeEvent {
     required this.type,
     this.log,
     this.trace,
+    this.reconcile,
     this.subscriptionStatus,
     this.runtimeStatus,
     this.geoSync,
@@ -201,6 +202,7 @@ class RealtimeEvent {
   final String type;
   final LogEntry? log;
   final NodeTraceEvent? trace;
+  final Map<String, dynamic>? reconcile;
   final String? subscriptionStatus;
   final String? runtimeStatus;
   final ({int id, String status, double progress})? geoSync;
@@ -886,7 +888,10 @@ class AckwrapApi
         timeout: _configValidationTimeout,
       );
     } on ApiException catch (error) {
-      if (error.statusCode != HttpStatus.conflict) rethrow;
+      if (error.statusCode != HttpStatus.conflict ||
+          error.code == 'DEVICE_MODE_CONFIRMATION_REQUIRED') {
+        rethrow;
+      }
       throw ApiException(
         strings.stopCoreAndSwitchMode,
         statusCode: HttpStatus.conflict,
@@ -1490,6 +1495,44 @@ class AckwrapApi
   }) async {
     final response = await request.close();
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (path case ['settings', 'proxy-mode'] || ['settings', 'traffic-bypass']
+          when response.statusCode == HttpStatus.conflict) {
+        Object? data;
+        try {
+          data = _decodeJson(await _readResponseBytes(response, 8192));
+        } catch (_) {
+          throw _httpError(response.statusCode);
+        }
+        if (data case {'error': {'code': final String code}}) {
+          if (code == 'DEVICE_MODE_CONFIRMATION_REQUIRED' ||
+              code == 'DEVICE_PROTECTION_CONFIRMATION_REQUIRED') {
+            throw ApiException(
+              code == 'DEVICE_MODE_CONFIRMATION_REQUIRED'
+                  ? strings.configPending
+                  : strings.configGuardReview,
+              statusCode: response.statusCode,
+              code: code,
+            );
+          }
+        }
+      }
+      if (path case ['config', 'default' || 'generate'] || ['core', 'start']
+          when response.statusCode == HttpStatus.conflict &&
+              response.headers.contentType?.mimeType == 'application/json') {
+        Object? data;
+        try {
+          data = _decodeJson(await _readResponseBytes(response, 8192));
+        } catch (_) {
+          throw _httpError(response.statusCode);
+        }
+        if (data case {'error': {'code': 'NO_ENABLED_NODES'}}) {
+          throw ApiException(
+            strings.enableNodeFirst,
+            statusCode: response.statusCode,
+            code: 'NO_ENABLED_NODES',
+          );
+        }
+      }
       if (path case ['acktier', ...] when response.statusCode >= 400) {
         throw await _ackTierHttpError(response);
       }
@@ -1828,6 +1871,13 @@ class AckwrapApi
   RealtimeEvent? _parseEvent(Object? data) {
     if (data case {'type': final String type}) {
       return switch (type) {
+        'config.reconcile' => switch (data['data']) {
+          final Map<String, dynamic> state => RealtimeEvent(
+            type: type,
+            reconcile: state,
+          ),
+          _ => null,
+        },
         'runtime.status' || 'core.status' => RealtimeEvent(
           type: type,
           runtimeStatus: switch (data['data']) {

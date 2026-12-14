@@ -194,8 +194,7 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
         ),
       ),
     );
-    return Card(
-      margin: EdgeInsets.zero,
+    return AckwrapCard(
       child: Padding(
         padding: EdgeInsets.all(mobile ? 12 : 21),
         child: Column(

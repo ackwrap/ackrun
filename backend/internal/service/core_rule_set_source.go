@@ -27,6 +27,7 @@ const (
 type embeddedRuleSetRef struct {
 	subscriptionID  int64
 	processPolicy   string
+	contentDigest   string
 	tag             string
 	source, version string
 	format          string
@@ -121,6 +122,10 @@ func parseEmbeddedRuleSetRef(tag, rawURL string, options option.RemoteRuleSet, l
 		}
 		if key == "access_token" && !internal {
 			continue // No HTTP request or token forwarding for legacy managed URLs.
+		}
+		if internal && ref.subscriptionID > 0 && key == "content" && validGeoAssetVersion(values[0]) {
+			ref.contentDigest = values[0]
+			continue
 		}
 		if internal && ref.subscriptionID > 0 && key == "process" && (values[0] == processFilter || values[0] == processGuard) {
 			ref.processPolicy = values[0]

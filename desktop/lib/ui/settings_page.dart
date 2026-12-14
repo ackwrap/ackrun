@@ -138,13 +138,14 @@ class _SettingsPageState extends State<SettingsPage> {
       container: true,
       explicitChildNodes: true,
       label: strings.setCategories,
-      child: mobile && narrow
+      child: t.glass || (mobile && narrow)
           ? SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               primary: false,
-              child: Row(
+              child: AckwrapTabStrip(
                 key: const ValueKey('settings-categories'),
-                spacing: 6,
+                selected: _category.index,
+                wrap: false,
                 children: categoryTabs,
               ),
             )

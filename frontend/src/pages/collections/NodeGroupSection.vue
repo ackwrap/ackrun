@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import CompactRow from "@/components/ui/CompactRow.vue";
-import { reactive } from "vue";
+import RegionEmoji from "@/components/ui/RegionEmoji.vue";
 import { translate } from "@/services/i18n";
-import { hasNativeMobileShell } from "@/services/mobileBridge";
 import { Edit, Eye, Globe, Plus, Trash2, Zap } from "lucide-vue-next";
 import Pagination from "@/components/ui/Pagination.vue";
-import { defaultFlag, getFlagImageURL } from "@/utils/nodeFlags";
+import { defaultFlag } from "@/utils/nodeFlags";
 import { subscriptionFilterLabel } from "./nodeGroupLabels";
 import type { FacetItem, NodeGroup } from "./collectionTypes";
 import { directNodeGroup } from "./collectionSources";
@@ -31,9 +30,6 @@ const emit = defineEmits<{
   edit: [NodeGroup];
   remove: [NodeGroup];
 }>();
-
-const useNativeEmoji = hasNativeMobileShell();
-const failedFlags = reactive<Record<string, boolean>>({});
 
 function toggleSelected(id: number) {
   emit(
@@ -175,23 +171,9 @@ function togglePage() {
               />
             </td>
             <td class="aw-mobile-name">
-              <span
-                v-if="
-                  useNativeEmoji ||
-                  failedFlags[flags[String(group.id)] || defaultFlag]
-                "
-                class="mr-2 inline-flex h-4 w-4 items-center justify-center text-[15px] leading-none"
-                aria-hidden="true"
-                >{{ flags[String(group.id)] || defaultFlag }}</span
-              >
-              <img
-                v-else
-                :src="getFlagImageURL(flags[String(group.id)] || defaultFlag)"
-                :alt="flags[String(group.id)] || defaultFlag"
-                class="mr-2 inline h-4 w-4"
-                @error="
-                  failedFlags[flags[String(group.id)] || defaultFlag] = true
-                "
+              <RegionEmoji
+                :emoji="flags[String(group.id)] || defaultFlag"
+                class="mr-2 size-4"
               />{{ group.name }}
             </td>
             <td :data-label="translate('类型')">

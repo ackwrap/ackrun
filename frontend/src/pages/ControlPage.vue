@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref } from "vue";
 import {
   Clock3,
   LockKeyhole,
@@ -341,6 +342,15 @@ useRealtimeSocket((event: WSEvent) => {
       );
   }
 });
+function appliedProxyMode(event: Event) {
+  proxyMode.value = (event as CustomEvent<string>).detail;
+}
+onMounted(() =>
+  window.addEventListener("ackwrap:proxy-mode", appliedProxyMode),
+);
+onUnmounted(() =>
+  window.removeEventListener("ackwrap:proxy-mode", appliedProxyMode),
+);
 onMounted(refresh);
 onBeforeUnmount(() => {
   cancelled = true;
@@ -583,6 +593,9 @@ onBeforeUnmount(() => {
                 @change="changeMode(group.key, value, $event)"
               />{{ label }}
             </label>
+            <GlassSelection
+              :active="group.key === 'proxy' ? proxyMode : inboundMode"
+            />
           </div>
         </fieldset>
       </div>

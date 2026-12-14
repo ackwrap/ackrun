@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSpotlight } from "@/directives/spotlight";
 import { translate } from "@/services/i18n";
 import { computed, nextTick, ref } from "vue";
 import { ChevronRight, Layers, Maximize2, Search, X } from "lucide-vue-next";
@@ -83,7 +84,8 @@ function openWorkbench(initialGroup = "") {
 
 <template>
   <section
-    class="aw-card aw-cream-card flex h-[320px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
+    v-spotlight
+    class="aw-card aw-cream-card flex min-h-0 min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
     :aria-label="translate('策略组')"
   >
     <div

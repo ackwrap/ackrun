@@ -1268,6 +1268,7 @@ class _Fixture {
         'platform': 'windows',
         'status': 'stopped',
       },
+      ('GET', '/api/v1/config/reconcile') => {'status': 'idle'},
       ('GET', '/api/v1/config/status') => {'has_config': true},
       ('GET', '/api/v1/settings/inbound-mode') => {'mode': 'mixed'},
       ('GET', '/api/v1/settings/proxy-mode') => {'mode': 'rule'},

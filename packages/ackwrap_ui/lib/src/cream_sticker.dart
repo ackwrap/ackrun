@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'tokens.dart';
+
 enum CreamSticker {
   sleepingCat(0, 192, 72),
   puppy(192, 98, 80),
@@ -38,6 +40,7 @@ class AckwrapCreamSticker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (AckwrapTokens.of(context).glass) return const SizedBox.shrink();
     final scaleX = width / sticker.width;
     final stickerHeight = height ?? sticker.height * scaleX;
     final scaleY = stickerHeight / sticker.height;

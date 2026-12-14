@@ -449,6 +449,18 @@ class _Api extends Fake
                   },
                 ]
               : <Object?>[],
+        'rules/geo' => <Object?>[
+          if (populateTables)
+            for (final (id, type) in [(1, 'geoip'), (2, 'geosite')])
+              <String, Object?>{
+                'id': id,
+                'name': 'SagerNet',
+                'type': type,
+                'available': true,
+                'sync_status': 'idle',
+                'local_path': '$type.db',
+              },
+        ],
         'rules' =>
           populateTables
               ? <Object?>[
@@ -676,6 +688,34 @@ void main() {
     },
   );
 
+  testWidgets('VPN errors follow the panel language, not Android', (
+    tester,
+  ) async {
+    initializeDesktopLanguage([const Locale('en')]);
+    addTearDown(() => initializeDesktopLanguage([const Locale('zh')]));
+    final api = _Api();
+    messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+    await tester.pumpWidget(
+      AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+    );
+    await tester.pumpAndSettle();
+    const zh = '没有可用节点，请先添加订阅或手动添加节点，并确保节点已启用。';
+    const en =
+        'Add a subscription or a node manually, then enable at least one node.';
+    await publish({..._ready, 'error': zh, 'errorZh': zh, 'errorEn': en});
+    await tester.pumpAndSettle();
+    expect(find.text(en), findsOneWidget);
+    expect(find.text(zh), findsNothing);
+    initializeDesktopLanguage([const Locale('zh')]);
+    await tester.pumpAndSettle();
+    expect(find.text(zh), findsOneWidget);
+    expect(find.text(en), findsNothing);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text(zh), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'permission rejection, retry, native connect and disconnect on a fresh install',
     (tester) async {
@@ -839,6 +879,184 @@ void main() {
     },
   );
 
+  testWidgets('glass panels cover configuration, logs and both Geo queries', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(380, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    initializeDesktopLanguage([const Locale('zh')]);
+    messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+    final api = _Api()..populateTables = true;
+    await tester.pumpWidget(
+      AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+    );
+    await tester.pumpAndSettle();
+    Finder keyed(String name) => find.byKey(ValueKey(name));
+    Future<void> tap(String name) async {
+      await tester.ensureVisible(keyed(name));
+      await tester.tap(keyed(name));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> open(String page) async {
+      await tap('mobile-tab-4');
+      await tap('desktop-nav-$page');
+    }
+
+    void expectGlass(String key) {
+      expect(
+        find.descendant(of: keyed(key), matching: find.byType(AckwrapGlass)),
+        findsWidgets,
+      );
+    }
+
+    void expectGlassField(String key) {
+      final field = find
+          .descendant(of: keyed(key), matching: find.byType(InputDecorator))
+          .first;
+      expect(
+        tester.widget<InputDecorator>(field).decoration.fillColor!.a,
+        lessThan(1),
+      );
+    }
+
+    await tap('theme-picker');
+    await tap('theme-glass');
+    await open('configuration');
+    expectGlass('config-parameters');
+    expectGlass('config-module-section');
+    expectGlassField('generation-mixed-port');
+    expect(
+      tester.getSize(keyed('config-module-section')).height,
+      lessThan(240),
+    );
+    await tap('config-local-tools');
+    expect(tester.takeException(), isNull);
+    await open('logs');
+    expectGlass('logs-card');
+    final viewport = tester.widget<Container>(keyed('logs-viewport'));
+    expect((viewport.decoration! as BoxDecoration).color!.a, lessThan(1));
+    await tap('logs-source-app');
+    expect(
+      tester.widget<AckwrapChoice>(keyed('logs-source-app')).selected,
+      isTrue,
+    );
+    await tap('mobile-tab-2');
+    await tap('routing-geo-disclosure');
+    expectGlass('routing-geo-section');
+    for (final (id, key) in [
+      (1, 'geo-lookup-target'),
+      (2, 'geosite-lookup-tag'),
+    ]) {
+      final surface = find
+          .descendant(
+            of: keyed('geo-asset:$id'),
+            matching: find.byType(DecoratedBox),
+          )
+          .first;
+      final box = tester.widget<DecoratedBox>(surface);
+      expect((box.decoration as BoxDecoration).color!.a, lessThan(1));
+      expectGlassField(key);
+    }
+    tester.view.physicalSize = const Size(1180, 820);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await tester.pumpAndSettle();
+    expectGlass('routing-geo-section');
+    expectGlassField('geo-lookup-target');
+    expectGlassField('geosite-lookup-tag');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('glass slides and stretches between mobile and node tabs', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(380, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    initializeDesktopLanguage([const Locale('zh')]);
+    messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+    final api = _Api()..populateTables = true;
+    await tester.pumpWidget(
+      AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-glass')));
+    await tester.pumpAndSettle();
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pump();
+    final indicators = find.byKey(const ValueKey('glass-indicator'));
+    Rect bottom() => tester.getRect(indicators.last);
+    Rect header() => tester.getRect(indicators.first);
+    expect(find.byKey(const ValueKey('glass-dock-ink')), findsOneWidget);
+    final origin = bottom();
+    await tester.tap(find.byKey(const ValueKey('mobile-tab-1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final moving = bottom();
+    expect(moving.width, greaterThan(origin.width * 1.2));
+    expect(moving.height, greaterThan(origin.height));
+    expect(moving.center.dx, greaterThan(origin.center.dx));
+    await tester.pump(const Duration(milliseconds: 440));
+    await tester.pump();
+    expect(bottom().center.dx, greaterThan(moving.center.dx));
+    expect(bottom().width, closeTo(origin.width, .1));
+    expect(bottom().height, closeTo(origin.height, .1));
+
+    for (final label in [strings.groupNodes, strings.nodeList]) {
+      final from = header();
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(header().width, greaterThan(from.width * 1.2));
+      await tester.pump(const Duration(milliseconds: 440));
+      await tester.pump();
+      expect(header().width, closeTo(from.width, .1));
+      expect(
+        header().center.dx,
+        closeTo(
+          tester.getCenter(find.widgetWithText(AckwrapChoice, label)).dx,
+          .1,
+        ),
+      );
+    }
+    Offset tab(int index) =>
+        tester.getCenter(find.byKey(ValueKey('mobile-tab-$index')));
+    final cancel = await tester.startGesture(tab(1));
+    await cancel.moveTo(tab(2));
+    await tester.pump();
+    await cancel.moveTo(tab(3));
+    await tester.pump();
+    expect(bottom().center.dx, closeTo(tab(3).dx, 1));
+    expect(find.byKey(const ValueKey('node-list-card')), findsOneWidget);
+    await cancel.cancel();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 480));
+    expect(bottom().center.dx, closeTo(tab(1).dx, 1));
+    final swipe = await tester.startGesture(tab(1));
+    await swipe.moveTo(tab(2));
+    await tester.pump();
+    await swipe.moveTo(tab(3));
+    await tester.pump();
+    await swipe.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 480));
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(bottom().center.dx, closeTo(tab(3).dx, 1));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'early in-session theme, language and motion changes win over delayed filesDir load and persist',
     (tester) async {
@@ -866,7 +1084,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip(strings.toggleLightInterface));
+      await tester.tap(find.byKey(const ValueKey('theme-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('theme-glass')));
+      await tester.pumpAndSettle();
+      expect(
+        AckwrapTokens.of(
+          tester.element(find.byKey(const ValueKey('mobile-tab-3'))),
+        ).glass,
+        isTrue,
+      );
+      await tester.tap(find.byKey(const ValueKey('theme-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('theme-light')));
       await tester.pumpAndSettle();
       expect(
         tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,

@@ -40,8 +40,7 @@
   border-bottom-color: transparent;
 }
 
-:root[data-theme] .aw-header-pill,
-:root[data-theme] .aw-theme-toggle {
+:root[data-theme] .aw-header-pill {
   border-color: transparent;
   background: color-mix(in srgb, var(--bg-surface) 65%, transparent);
 }
@@ -333,14 +332,14 @@
   position: relative;
 }
 
-:root[data-theme] :is(.aw-header-pill, .aw-theme-toggle) {
+:root[data-theme] :is(.aw-header-pill, .aw-theme-picker) {
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
   padding-inline: 0;
 }
 
-:root[data-theme] :is(.aw-header-pill, .aw-theme-toggle) > svg {
+:root[data-theme] .aw-header-pill > svg {
   display: none;
 }
 
@@ -509,7 +508,7 @@
       aspect-ratio: 192 / 72;
     }
 
-    :is(.aw-header-pill, .aw-theme-toggle) > svg {
+    :is(.aw-header-pill, .aw-theme-picker) > svg {
       display: block;
       inline-size: 12px;
     }
@@ -545,24 +544,17 @@
       gap: 8px;
     }
 
-    .aw-theme-toggle {
+    .aw-theme-picker {
       inline-size: 38px;
       block-size: 38px;
       justify-content: center;
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-full);
-      background: var(--button-secondary-bg);
-      padding-inline: 0;
+      gap: 2px;
     }
 
-    .aw-theme-toggle > svg {
+    .aw-theme-picker > svg:first-child {
       display: block;
       inline-size: 16px;
       block-size: 16px;
-    }
-
-    .aw-theme-toggle-label {
-      display: none;
     }
 
     .aw-header-info > .aw-header-connection::before {

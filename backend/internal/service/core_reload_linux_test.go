@@ -189,3 +189,51 @@ func TestFailedCoreReloadRestoresRetainedDNSMasqWithoutCore(t *testing.T) {
 		t.Fatal("failed reload left dnsmasq forwarding to a closed listener")
 	}
 }
+
+func TestLivePolicyDNSMasqCacheRetry(t *testing.T) {
+	live := &deviceLiveFixture{}
+	core, fake, _, signals := reloadDNSMasqFixture(t, func([]byte) (EmbeddedCoreInstance, error) { return live, nil })
+	defer core.Stop()
+	fake.usedDeltaDir = false
+	run := core.embeddedRun
+	data := strings.Replace(reloadDNSMasqConfig("info"), `"dns":{}`, `"dns":{"servers":[{"type":"local","tag":"local"}]}`, 1)
+	bin := filepath.Join(os.Getenv("PATH"), "ubus")
+	original, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	retryState := &ConfigReconcileState{}
+	attempt := func() error {
+		_, err := core.reloadConfig(func() (*coreLaunchConfig, error) {
+			plan, err := core.checkCoreLaunch(&coreConfigSnapshot{Data: []byte(data), BaseDigest: run.snapshot.BaseDigest})
+			if err != nil {
+				return nil, err
+			}
+			var diff DeviceConfigChanges
+			if err = core.planPublication(plan, run.snapshot, &diff, retryState); err != nil {
+				return nil, err
+			}
+			if diff.Restart {
+				t.Fatal("unexpected restart")
+			}
+			return plan, nil
+		})
+		return err
+	}
+	if err := attempt(); !errors.Is(err, errLiveDNSFlush) || !run.pendingDNSFlush || len(live.revocations) != 1 {
+		t.Fatalf("lost post-publication cache failure: %v", err)
+	}
+	if err = os.WriteFile(bin, original, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := attempt(); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := os.ReadFile(signals)
+	if err != nil || strings.Count(string(sent), "\n") != 1 || core.embeddedRun != run || fake.restartCalls != 1 || fake.usedDeltaDir || retryState.Applied != "hot" || run.pendingDNSFlush || len(live.revocations) != 1 {
+		t.Fatal("retry replaced policy or rewrote dnsmasq instead of flushing cache")
+	}
+}

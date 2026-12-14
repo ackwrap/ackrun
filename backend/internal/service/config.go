@@ -1,7 +1,6 @@
 package service
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,13 +18,13 @@ import (
 )
 
 type ConfigService struct {
-	paths           *paths.Paths
-	store           *store.Store
-	realtime        *RealtimeService
-	configValidator func(string) error
-	vpnDefault      bool
-	validationMu    sync.Mutex
-	validationCache map[string]configValidationCacheEntry
+	paths            *paths.Paths
+	store            *store.Store
+	realtime         *RealtimeService
+	configValidator  func(string) error
+	defaultGenerator *ConfigGeneratorService
+	validationMu     sync.Mutex
+	validationCache  map[string]configValidationCacheEntry
 }
 
 type configValidationCacheEntry struct {
@@ -45,34 +44,8 @@ func NewConfigService(p *paths.Paths, s *store.Store, rt *RealtimeService) *Conf
 	return &ConfigService{paths: p, store: s, realtime: rt}
 }
 
-func (svc *ConfigService) UseVPNDefaultConfig() { svc.vpnDefault = true }
-
-type MinimalConfig struct {
-	Log       MinimalLog        `json:"log"`
-	Inbounds  []MinimalInbound  `json:"inbounds"`
-	Outbounds []MinimalOutbound `json:"outbounds"`
-	Route     MinimalRoute      `json:"route"`
-}
-
-type MinimalLog struct {
-	Level string `json:"level"`
-}
-
-type MinimalInbound struct {
-	Type       string `json:"type"`
-	Tag        string `json:"tag"`
-	Listen     string `json:"listen"`
-	ListenPort int    `json:"listen_port"`
-}
-
-type MinimalOutbound struct {
-	Type      string   `json:"type"`
-	Tag       string   `json:"tag"`
-	Outbounds []string `json:"outbounds,omitempty"`
-}
-
-type MinimalRoute struct {
-	Rules []map[string]interface{} `json:"rules"`
+func (svc *ConfigService) SetDefaultGenerator(generator *ConfigGeneratorService) {
+	svc.defaultGenerator = generator
 }
 
 func (svc *ConfigService) HasConfig() (bool, error) {
@@ -221,145 +194,20 @@ func (svc *ConfigService) SetActiveConfig(fileName string) (*model.ConfigStatusR
 }
 
 func (svc *ConfigService) GenerateDefault() error {
-	configFileMu.Lock()
-	defer configFileMu.Unlock()
-	if svc.vpnDefault {
-		if _, found, err := svc.paths.ActiveConfigPath(); found || err != nil {
-			return err
-		}
+	if svc.defaultGenerator == nil {
+		return errors.New("default configuration generator is unavailable")
 	}
-
-	logging.Info("config.generate", "generating minimal config")
-	if err := os.MkdirAll(svc.paths.ConfigDir, 0755); err != nil {
-		return fmt.Errorf("create config dir: %w", err)
+	if err := svc.defaultGenerator.EnsureInitialConfig(); err != nil {
+		return err
 	}
-
-	cfg := MinimalConfig{
-		Log: MinimalLog{Level: "info"},
-		Inbounds: []MinimalInbound{
-			{
-				Type:       "mixed",
-				Tag:        "mixed-in",
-				Listen:     defaultMixedListenAddress(),
-				ListenPort: model.DefaultMixedInboundPort,
-			},
-		},
-		Outbounds: []MinimalOutbound{
-			{Type: "direct", Tag: "direct"},
-			{Type: "selector", Tag: "proxy", Outbounds: []string{"direct"}},
-		},
-		Route: MinimalRoute{Rules: []map[string]interface{}{}},
-	}
-
-	var profile any = cfg
-	if svc.vpnDefault {
-		profile = svc.initialVPNConfig(cfg)
-	}
-	data, err := json.MarshalIndent(profile, "", "  ")
+	status, err := svc.GetConfigStatusMetadata()
 	if err != nil {
-		return fmt.Errorf("marshal config: %w", err)
+		return err
 	}
-
-	tmpPath := svc.paths.ConfigPath + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
-		return fmt.Errorf("write temp config: %w", err)
+	if svc.realtime != nil {
+		svc.realtime.Broadcast("config.status", status)
 	}
-	defer os.Remove(tmpPath)
-
-	if err := svc.validateFile(tmpPath); err != nil {
-		return fmt.Errorf("config validation failed: %w", err)
-	}
-	if _, err := os.Stat(svc.paths.ConfigPath); err == nil {
-		if _, _, err := ensureDailyConfigBackup(svc.paths, svc.store, svc.paths.ConfigPath, time.Now()); err != nil {
-			return fmt.Errorf("backup current config: %w", err)
-		}
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("check current config: %w", err)
-	}
-
-	if err := atomicReplaceFile(tmpPath, svc.paths.ConfigPath); err != nil {
-		return fmt.Errorf("rename config: %w", err)
-	}
-	if err := writeActiveConfigMarker(svc.paths, svc.paths.ConfigPath); err != nil {
-		return fmt.Errorf("config generated but activation failed: %w", err)
-	}
-
-	logging.Info("config.generate", "config generated successfully")
-
-	svc.realtime.Broadcast("config.status", model.ConfigStatusResponse{
-		HasConfig: true,
-		Validated: true,
-		Valid:     true,
-		FileName:  filepath.Base(svc.paths.ConfigPath),
-		UpdatedAt: time.Now().UnixMilli(),
-	})
-	svc.realtime.Broadcast("runtime.status", model.RuntimeResponse{
-		Status: model.RuntimeStopped, Version: linkedCoreVersion(), CoreMode: "embedded",
-	})
 	return nil
-}
-
-func (svc *ConfigService) initialVPNConfig(base MinimalConfig) map[string]any {
-	inboundMode := "tun"
-	proxyMode := "rule"
-	if svc.store != nil {
-		if m := svc.store.GetInboundMode(); m == "tun" || m == "tun_mixed" {
-			inboundMode = m
-		}
-		switch m := svc.store.GetProxyMode(); m {
-		case "rule", "global", "direct":
-			proxyMode = m
-		}
-	}
-	inbounds := []map[string]any{
-		generatedTUNInbound(runtime.GOOS, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil),
-	}
-	if inboundMode == "tun_mixed" {
-		mixedInbound := map[string]any{
-			"type":        "mixed",
-			"tag":         "mixed-in",
-			"listen":      defaultMixedListenAddress(),
-			"listen_port": model.DefaultMixedInboundPort,
-		}
-		if svc.store != nil {
-			if auth, err := svc.store.GetMixedInboundSettings(); err == nil && auth != nil && auth.Username != "" && auth.Password != "" {
-				mixedInbound["users"] = []map[string]string{{
-					"username": auth.Username,
-					"password": auth.Password,
-				}}
-			}
-		}
-		inbounds = append(inbounds, mixedInbound)
-	}
-	finalOutbound := "proxy"
-	if proxyMode == "direct" {
-		finalOutbound = "direct"
-	}
-	cfg := map[string]any{
-		"log":       base.Log,
-		"inbounds":  inbounds,
-		"outbounds": base.Outbounds,
-		"dns": map[string]any{
-			"servers": []map[string]any{{"type": "udp", "tag": "bootstrap", "server": "1.1.1.1"}},
-			"final":   "bootstrap",
-		},
-		"route": map[string]any{
-			"auto_detect_interface":   true,
-			"default_domain_resolver": "bootstrap",
-			"rules": []map[string]any{
-				{"port": 53, "action": "hijack-dns"},
-			},
-			"final": finalOutbound,
-		},
-	}
-	if svc.store != nil {
-		cfg["experimental"] = map[string]any{
-			"clash_api": map[string]any{
-				"default_mode": proxyMode,
-			},
-		}
-	}
-	return cfg
 }
 
 func defaultMixedListenAddress() string {

@@ -1,4 +1,72 @@
 const english: Record<string, string> = {
+  "配置已生效，dnsmasq 缓存清理和节点暴露同步均失败，请重试":
+    "Configuration applied. Retry clearing the dnsmasq cache and syncing node exposures.",
+  "配置已生效，节点暴露同步失败，请重试":
+    "Configuration applied. Retry syncing node exposures.",
+  "配置已生效，dnsmasq 缓存清理失败，请重试":
+    "Configuration applied. Retry clearing the dnsmasq cache.",
+  "配置已生效，核心未重启": "Configuration applied without restarting the core",
+  "配置已生效，核心已重启": "Configuration applied and core restarted",
+  "配置需重启核心，等待确认": "Core restart awaiting approval",
+  "确认后将重启核心，现有连接会中断。":
+    "Confirming will restart the core and interrupt current connections.",
+  确认并重启核心: "Apply and restart core",
+  "受影响设备的旧连接将断开，重新连接后使用新策略。":
+    "Affected devices will reconnect using the new policy.",
+  "缺少可用节点，请添加或启用节点后重试": "Add or enable a node, then retry",
+  "当前配置没有可核对的受管记录，应用将替换现有配置。":
+    "This configuration has no verifiable managed record. Applying will replace it.",
+  "新增 {0} 个设备来源。": "Adding {0} device sources.",
+  "移除 {0} 个设备来源，这些来源将失去原有的固定出口和对应保护。":
+    "Removing {0} device sources and their fixed exits and associated protection.",
+  "{0} 个设备来源将更换固定出口。":
+    "Changing fixed exits for {0} device sources.",
+  "{0} 个设备来源的直连白名单将改变。":
+    "Changing direct allowlists for {0} device sources.",
+  "防泄漏使用的 FakeIP 地址池将改变。":
+    "Changing the FakeIP pool covered by leak protection.",
+  "确认后应用本次全部变更，核心已停止时将在下次启动生效。":
+    "Confirm to apply all changes. A stopped core will use them on its next start.",
+  "提交未完成，请核对最新配置后重试":
+    "Review the latest configuration and try again",
+  "配置变更待确认，尚未应用": "Changes awaiting approval",
+  "即将切换代理模式至 {0}。": "Proxy mode will switch to {0}.",
+  "已应用快照丢失或损坏。确认后将使用所选文件恢复，原设备策略无法完整核对。":
+    "The applied snapshot is missing or damaged. Confirm to restore the selected file. The previous device policy cannot be fully verified.",
+  "专用设备规则优先级将改变，匹配多个来源的设备可能更换出口或直连白名单。":
+    "Device rule priority will change. Devices matching multiple sources may use a different exit or direct allowlist.",
+  "另一项操作已改变生效配置，请重新核对本次替换。":
+    "Another operation changed the active configuration. Review this replacement again.",
+  "配置未能自动应用，请检查规则、节点和 DNS":
+    "Unable to apply configuration. Check rules, nodes and DNS.",
+  查看变更: "Review changes",
+  确认应用配置变更: "Apply configuration changes?",
+  确认应用: "Confirm and apply",
+  稍后处理: "Later",
+  确认修改排除接口: "Change excluded interfaces?",
+  "排除接口会改变设备防泄漏覆盖范围，请确认后保存。":
+    "Excluding interfaces changes the scope of device leak protection. Confirm before saving.",
+  "规则「{0}」已保存，将自动应用":
+    "Rule “{0}” saved. Changes will apply automatically.",
+  "设备规则已保存，请核对固定出口。变更需确认后应用。":
+    "Device rule saved. Verify the fixed exit and confirm changes to apply.",
+  "规则已更新，将自动应用": "Rule updated. Changes will apply automatically.",
+  "规则已添加，将自动应用": "Rule added. Changes will apply automatically.",
+  "最终策略已更新，将自动应用":
+    "Final strategy updated. Changes will apply automatically.",
+  "规则与代理策略已保存，将自动应用":
+    "Rule and proxy strategy saved. Changes will apply automatically.",
+  "代理策略已保存，将自动应用":
+    "Proxy strategy saved. Changes will apply automatically.",
+  "规则已删除，将自动应用": "Rule removed. Changes will apply automatically.",
+  "DNS 设置已保存，将自动应用":
+    "DNS settings saved. Changes will apply automatically.",
+  "NTP 设置已保存，将自动应用":
+    "NTP settings saved. Changes will apply automatically.",
+  "DNS 模式与 TUN / Mixed 入站独立，切换入站不会改变此选择。 两种模式均保留显式 DNS 规则、设备固定出口和代理 DNS Final；真实 IP 不代表直连。 保存后将自动校验并应用。":
+    "DNS mode and inbound mode are independent. Both DNS modes keep DNS rules, fixed exits and the proxy DNS final. Real IP does not imply direct routing. Changes are validated and applied automatically.",
+  "设备规则需要 OpenWrt 的 TUN（或 TUN + Mixed）和 DNS 管理。 MAC 绑定须开启设备常驻防泄漏才能启动核心。涉及设备范围、固定出口或直连白名单的变更需确认后应用。":
+    "Device rules require OpenWrt TUN and managed DNS. MAC bindings require persistent leak protection. Confirm changes to device coverage, fixed exits or direct allowlists before applying.",
   打开策略组面板: "Open Policy Group Panel",
   策略组分类: "Policy group category",
   节点组: "Node Groups",
@@ -79,8 +147,8 @@ const english: Record<string, string> = {
   "Geo 数据库更新完成，{0} 项失败": "Geo database update completed, {0} failed",
   "Geo 数据来源": "Geo Data Sources",
   "Geo 数据来源切换失败：{0}": "Geo source transition failed:{0}",
-  "Geo 来源已切换，配置将自动重新生成；请按现有流程应用到核心":
-    "Geo source has been switched and configuration will automatically recreate; please apply to the core according to existing processes",
+  "Geo 来源已切换，配置将自动校验并应用":
+    "Geo source changed. The configuration will be validated and applied automatically.",
   "Geo 查询结果 · {0}": "Geo Query Results . {0}",
   "Geo 自动更新设置保存失败: {0}": "Geo Auto-update settings saved failed: {0}",
   "GeoIP Provider 加载失败": "GeoIP Projecter Load failed",
@@ -1634,6 +1702,8 @@ const english: Record<string, string> = {
   "留空自动生成，或输入至少 32 位 Token":
     "Leave empty for automatic generation, or enter at least 32 bits Token",
   登录用户和会话数: "Login users and sessions",
+  主题: "Theme",
+  液态玻璃: "Liquid Glass",
   白天: "Light",
   "百度 DNS UDP": "100 DNS UDP",
   百度搜索: "Baidu Search",
@@ -2424,8 +2494,8 @@ const english: Record<string, string> = {
   完整管理: "Full Management",
   "仅开放状态查询与一键诊断，拦截所有写操作":
     "Allows status queries and one-call diagnostics only; blocks all mutations.",
-  "允许开关核心、切节点与改草稿规则，屏蔽删订阅与导出密钥":
-    "Allows core actions, node switching, and rule drafts; hides subscription deletion and credential export.",
+  "允许开关核心、切节点与修改规则并自动应用，屏蔽删订阅与导出密钥":
+    "Allows core actions, node switching and automatic application of rule edits. Blocks subscription deletion and credential export.",
   "开放全部 MCP 管理与导出工具": "Exposes all MCP management and export tools.",
   工具视图: "Tool Profile",
   "精简高内聚（推荐）": "Compact High-Cohesion (Recommended)",
@@ -2446,6 +2516,9 @@ const english: Record<string, string> = {
   "查看当前策略组与可用节点延迟，帮我把主要代理组切换到延迟最低的可用节点。":
     "Inspect active strategy groups and node latencies, then switch the primary proxy group to the lowest-latency available node.",
   "连接 VPN": "Connect VPN",
+  "系统 VPN 服务不可用": "System VPN service is unavailable",
+  "VPN 操作失败": "VPN operation failed",
+  "VPN 操作超时": "VPN operation timed out",
   "VPN 已连接": "VPN Connected",
   "点击断开 VPN": "Tap to disconnect VPN",
   "点击连接 VPN": "Tap to connect VPN",

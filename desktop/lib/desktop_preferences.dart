@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:ackwrap_ui/ackwrap_ui.dart';
+
 File? desktopPreferenceFile(String name) {
   final env = Platform.environment;
   final home = env['HOME'];
@@ -49,5 +51,39 @@ class DesktopMotionPreference {
   Future<void> save(bool value) async {
     await writeDesktopPreference(_file, '$value');
     _simplified = value;
+  }
+}
+
+class DesktopThemePreference {
+  DesktopThemePreference(this._file);
+  DesktopThemePreference.local() : _file = desktopPreferenceFile('theme');
+
+  final File? _file;
+  AckwrapAppearance? value;
+  Future<void> _pending = Future.value();
+
+  Future<void> load() async {
+    try {
+      final name = (await _file?.readAsString())?.trim();
+      value = AckwrapAppearance.values
+          .where((item) => item.name == name)
+          .firstOrNull;
+    } on FileSystemException {
+      value = null;
+    } on FormatException {
+      value = null;
+    }
+  }
+
+  // Keep a later selection from being overwritten by a slow previous write.
+  Future<void> save(AckwrapAppearance next) {
+    value = next;
+    return _pending = _pending.then((_) async {
+      try {
+        await writeDesktopPreference(_file, next.name);
+      } on FileSystemException {
+        // The current session can still use the selected appearance.
+      }
+    });
   }
 }

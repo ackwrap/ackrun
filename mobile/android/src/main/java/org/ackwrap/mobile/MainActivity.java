@@ -653,8 +653,8 @@ public final class MainActivity extends Activity {
                 splashStatus.setText(R.string.splash_loading);
             }
             loadManagement();
-        } else if (!vpn.error.isEmpty()) {
-            showSplashError(vpn.error);
+        } else if (!vpn.error().isEmpty()) {
+            showSplashError(vpn.error());
         }
 
         pushVpnStateToWeb();
@@ -683,7 +683,9 @@ public final class MainActivity extends Activity {
             payload.put("connecting", vpn.pending);
             payload.put("ready", vpn.endpoint != null);
             payload.put("message", vpn.message);
-            payload.put("error", vpn.error);
+            payload.put("error", vpn.error());
+            payload.put("errorEn", vpn.errorFor("en"));
+            payload.put("errorZh", vpn.errorFor("zh"));
         } catch (JSONException ignored) {
         }
         return payload.toString();

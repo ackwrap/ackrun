@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sea" x2=".97" y2=".68">
+      <stop stop-color="#8da9c6"/><stop offset=".22" stop-color="#c8dbea"/><stop offset=".52" stop-color="#dae5ed"/><stop offset=".8" stop-color="#eee1d3"/><stop offset="1" stop-color="#7e9fbf"/>
+    </linearGradient>
+    <linearGradient id="swell" x1=".15" x2=".54" y1=".16" y2=".79">
+      <stop stop-color="#7899be"/><stop offset=".37" stop-color="#9dbad3"/><stop offset=".62" stop-color="#d6e6e8"/><stop offset="1" stop-color="#88a2c5"/>
+    </linearGradient>
+    <linearGradient id="ice" x1=".2" x2=".98" y1=".9" y2=".13">
+      <stop stop-color="#92acbf"/><stop offset=".55" stop-color="#acbed2"/><stop offset=".83" stop-color="#dacdc4"/><stop offset="1" stop-color="#f5e6d6"/>
+    </linearGradient>
+    <linearGradient id="foam" x2=".04" y2="1">
+      <stop stop-color="white" stop-opacity=".86"/><stop offset=".65" stop-color="#f4f7fa" stop-opacity=".05"/><stop offset="1" stop-color="#f1f5fa" stop-opacity=".6"/>
+    </linearGradient>
+  </defs>
+  <rect width="1440" height="940" fill="url(#sea)"/>
+  <path fill="url(#swell)" d="M-40 550C160 480 94 195 331 95S784 150 828-70H-40Z"/>
+  <path fill="url(#foam)" d="M-50 610C184 515 92 184 364 88S756 121 835-60C692 123 601-45 298 61S111 409-50 449Z"/>
+  <path fill="url(#ice)" d="M868-85C838 226 1340 160 1226 444S670 699 656 980H1490V-85Z"/>
+  <path fill="url(#foam)" d="M894-85C866 200 1424 122 1268 430S704 726 736 980H626C612 620 1123 715 1215 419S777 172 811-85Z"/>
+  <path fill="url(#swell)" d="M-40 825C170 780 115 498 421 553S939 1144 1520 386V990H-40Z"/>
+  <path fill="url(#foam)" d="M-40 880C190 770 187 539 389 577S1077 1090 1490 394C1082 994 676 518 354 524S191 723-40 736Z"/>
+</svg>

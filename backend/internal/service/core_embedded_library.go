@@ -134,7 +134,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 	// cache and traffic tracker even if neither is configured.
 	options.Log.Output = os.DevNull
 	options.Log.DisableColor = true
-	instance, err := box.New(box.Options{Context: ctx, Options: options})
+	instance, err := box.New(box.Options{Context: ctx, Options: options, LivePolicy: true})
 	if err != nil {
 		return nil, err
 	}

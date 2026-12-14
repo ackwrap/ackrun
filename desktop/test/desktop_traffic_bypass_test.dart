@@ -195,6 +195,9 @@ void main() {
     expect(find.text('请先停止核心，再保存接口排除。'), findsOneWidget);
     fixture.status = 'stopped';
     await _tap(tester, _key('traffic-bypass-save'));
+    expect(fixture.writes, isEmpty);
+    await _tap(tester, find.text('应用'));
+    expect(fixture.writes.single['confirm_device_protection'], true);
     expect(fixture.writes.single['rules'], [
       ..._initial,
       {'type': 'interface', 'value': 'fixture-tun', 'remark': ''},
