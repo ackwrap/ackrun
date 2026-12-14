@@ -1,6 +1,7 @@
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../l10n/desktop_language.dart';
 
 const ackwrapWindowChannel = OptionalMethodChannel('ackwrap/window');
@@ -39,27 +40,36 @@ class WindowsFramedContent extends StatelessWidget {
   final String? title;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      Padding(
-        padding: const EdgeInsets.only(top: windowsCaptionHeight),
-        child: child,
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final glass = t.glass && !MediaQuery.highContrastOf(context);
+    return CustomPaint(
+      // One continuous backdrop, including the native drag region.
+      painter: glass ? AckwrapTide(t.dark) : null,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: windowsCaptionHeight),
+            child: child,
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _WindowTitleBar(title: title, glass: glass),
+          ),
+        ],
       ),
-      Positioned(
-        top: 0,
-        left: 0,
-        right: 0,
-        child: _WindowTitleBar(title: title),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 class _WindowTitleBar extends StatefulWidget {
-  const _WindowTitleBar({this.title});
+  const _WindowTitleBar({this.title, required this.glass});
 
   final String? title;
+  final bool glass;
 
   @override
   State<_WindowTitleBar> createState() => _WindowTitleBarState();
@@ -86,11 +96,27 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
   Widget build(BuildContext context) {
     // Keep these bounds aligned with window_chrome.cpp. The rest of this
     // strip is hit-tested by Win32, so dragging works through modal dialogs.
+    final theme = Theme.of(context);
     return Material(
-      color: Theme.of(context).scaffoldBackgroundColor,
-      child: SizedBox(
+      type: widget.glass ? MaterialType.transparency : MaterialType.canvas,
+      color: widget.glass ? null : theme.scaffoldBackgroundColor,
+      child: Container(
         height: windowsCaptionHeight,
         width: double.infinity,
+        decoration: widget.glass
+            ? BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    theme.brightness == Brightness.dark
+                        ? const Color(0x14ffffff)
+                        : const Color(0x26ffffff),
+                    const Color(0x00ffffff),
+                  ],
+                ),
+              )
+            : null,
         child: Row(
           children: [
             Expanded(

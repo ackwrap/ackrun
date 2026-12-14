@@ -201,6 +201,10 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
             : child!,
       ),
       home: Scaffold(
+        backgroundColor:
+            _customCaption && _glass && !MediaQuery.highContrastOf(context)
+            ? Colors.transparent
+            : null,
         body: !_closing && hostId != null
             ? SshSessionView(
                 key: _session,

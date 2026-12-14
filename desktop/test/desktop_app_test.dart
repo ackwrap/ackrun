@@ -168,6 +168,73 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('glass spans the Windows caption and workspace once', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1158, 758);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      ackwrapWindowChannel,
+      (call) async => call.method == 'enableCustomCaption',
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(ackwrapWindowChannel, null),
+    );
+    final platform = tester.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    addTearDown(() {
+      platform.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures();
+    });
+    await tester.pumpWidget(
+      AckwrapDesktopApp(
+        initialEndpoint: 'http://127.0.0.1:8080',
+        apiFactory: (_, _) => _DashboardFakeApi(),
+        probe: _offlineProbe,
+        requestCustomCaption: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tide = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is AckwrapTide,
+    );
+    Material caption() => tester.widget<Material>(
+      find
+          .ancestor(
+            of: find.bySemanticsLabel(strings.closeWindow),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(tide, findsNothing);
+    expect(caption().type, MaterialType.canvas);
+    await _pickTheme(tester, 'glass');
+    for (final brightness in Brightness.values) {
+      platform.platformBrightnessTestValue = brightness;
+      await tester.pumpAndSettle();
+      expect(tide, findsOneWidget);
+      expect(
+        tester.getRect(tide),
+        tester.getRect(find.byType(WindowsFramedContent)),
+      );
+      expect(caption().type, MaterialType.transparency);
+      expect(
+        tester.getTopLeft(find.byType(AckwrapWorkspace)).dy,
+        windowsCaptionHeight,
+      );
+    }
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      highContrast: true,
+    );
+    await tester.pumpAndSettle();
+    expect(tide, findsNothing);
+    expect(caption().type, MaterialType.canvas);
+  });
+
   test(
     'theme file accepts old values, ignores invalid data and saves in order',
     () async {
