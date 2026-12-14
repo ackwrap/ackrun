@@ -20,6 +20,8 @@ The apps have separate data directories, settings, subscriptions and local
 management sessions. Android allows one active VPN per user/profile. Granting
 permission to the other app can disconnect the first one.
 
+With Android VPN permission, AckTier can resume its own routes while sing-box starts. If the proxy fails, an active mesh-only tunnel keeps working and the panel still reports the proxy failure. Disconnecting the VPN explicitly suspends both services and cancels pending mesh retries.
+
 Both shells use the same [VPN service and activity binding](android/src/vpn/java/org/ackwrap/mobile/),
 Android resources and Go library (built once per selected ABI). Keep the Java
 namespace `org.ackwrap.mobile` in both modules for JNI. The Flutter shell uses
@@ -110,4 +112,7 @@ Open `mobile/ios/Ackwrap.xcodeproj` and sign both the `Ackwrap` app and
 Packet Tunnel and the same App Group. Set `ACKWRAP_BUNDLE_ID` and
 `ACKWRAP_APP_GROUP` if your registered identifiers differ. Build and run
 the `Ackwrap` scheme on an iPhone running iOS 15 or later. The extension
-owns the backend while connected; the app hosts it while disconnected.
+owns the backend while connected. The app hosts it while disconnected.
+If proxy startup fails, the extension allows up to 20 seconds for saved
+AckTier routes to come up. It stays active only with an established tunnel.
+The app reports a mesh-only connection separately from a connected proxy.

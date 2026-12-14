@@ -5,6 +5,7 @@
     <string name="splash_loading">Loading workspace…</string>
     <string name="splash_retry">Retry</string>
     <string name="vpn_connected">VPN connected</string>
+    <string name="vpn_mesh_only">Mesh only · AckTier connected</string>
     <string name="vpn_connecting">Connecting VPN…</string>
     <string name="vpn_disconnected">VPN disconnected</string>
     <string name="vpn_permission_denied">VPN permission was denied</string>

@@ -74,7 +74,7 @@ The OpenWrt package installs `kmod-tun` and `ip-full`. On other Linux installati
 }
 ```
 
-Use `GET /api/v1/acktier` to view status and the adapter, and `POST /api/v1/acktier/stop` to stop mesh networking. Mode switches reconnect with the identity in `.acktier-state.json`. Call the start endpoint again after restarting Ackwrap. Optional start fields include `hostname`, `udp_listen`, and `owner_trust_file`.
+Use `GET /api/v1/acktier` to view status and the adapter, and `POST /api/v1/acktier/stop` to stop mesh networking. Mode switches reconnect with the identity in `.acktier-state.json`. After a restart, Ackwrap restores a previously active center or P2P profile independently of sing-box. A missing proxy node, rejected configuration or slow core startup does not gate the mesh. Manual mesh stop clears the saved intent. Backend shutdown preserves it. Both services still require a running Ackwrap process. Optional start fields include `hostname`, `udp_listen`, and `owner_trust_file`.
 
 - AckTier reports `standalone` and uses its own OS adapter in every proxy mode. Linux and Windows name it `acktier` and macOS assigns a separate `utunN`.
 - Restarting, stopping, or switching modes in sing-box leaves the AckTier session and adapter running. Stop the mesh through the AckTier API. Shutting down Ackwrap closes both services.

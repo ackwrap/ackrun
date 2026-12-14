@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -79,14 +80,13 @@ func StartWithVPN(dataDir string, vpn service.MobileVPN) (*Backend, error) {
 			logging.Error("mobile.backend", "local management server stopped: %v", err)
 		}
 	}()
+	app.ResumeAckTierAsync()
 	if vpn == nil {
 		go func() {
 			if err := app.StartCoreIfConfigured(); err != nil && !errors.Is(err, application.ErrClosed) {
 				logging.Error("mobile.backend", "embedded core startup failed: %v", err)
 			}
 		}()
-	} else {
-		app.ResumeAckTierAsync()
 	}
 	logging.Info("mobile.backend", "local management server started")
 	return backend, nil
@@ -96,7 +96,15 @@ func (backend *Backend) ConnectVPN() error {
 	if !backend.hasVPN {
 		return errors.New("No system VPN host is attached to this backend")
 	}
-	return backend.app.ConnectVPN()
+	err := backend.app.ConnectVPN()
+	if err != nil && runtime.GOOS == "ios" {
+		// Returning a startup error tears down the Packet Tunnel extension.
+		// Give a saved mesh up to one join timeout to establish its own routes.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		backend.app.WaitForAckTierResume(ctx)
+	}
+	return err
 }
 
 func (backend *Backend) DisconnectVPN() error {

@@ -33,8 +33,8 @@ func (svc *SingboxService) AckTierStatus() acktier.Status {
 }
 
 func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config) (acktier.Status, error) {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	if svc.AckTierStatus().Status == "unsupported" {
 		return svc.AckTierStatus(), acktier.ErrUnsupported
 	}
@@ -76,8 +76,8 @@ func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config)
 }
 
 func (svc *SingboxService) RestartAckTier(ctx context.Context) (acktier.Status, error) {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	if svc.AckTierStatus().Status == "unsupported" {
 		return svc.AckTierStatus(), acktier.ErrUnsupported
 	}
@@ -172,8 +172,8 @@ func (svc *SingboxService) prepareAckTierConfig(cfg *acktier.Config, preferences
 }
 
 func (svc *SingboxService) StopAckTier() error {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	if err := svc.clearAckTierResume(); err != nil {
 		return err
 	}

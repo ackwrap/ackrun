@@ -8,7 +8,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let log = Logger(subsystem: "org.ackwrap.mobile", category: "vpn")
     private lazy var reader = PacketFlowReader(flow: packetFlow)
     private var bridge: PacketFlowBridge?
+    private var meshOnly = false
     private var session: LocalSession?
+
+    private var hasMeshTunnelOnly: Bool {
+        tunnelLock.lock()
+        defer { tunnelLock.unlock() }
+        return bridge != nil && meshOnly
+    }
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         lifecycle.async {
@@ -26,7 +33,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         return provider.closeTunnel()
                     }
                 )
-                try NativeBackend.check(AckwrapConnectVPN())
+                do {
+                    try NativeBackend.check(AckwrapConnectVPN())
+                } catch {
+                    guard self.hasMeshTunnelOnly else { throw error }
+                    self.log.error("Proxy startup failed. Keeping the AckTier tunnel active.")
+                }
                 completionHandler(nil)
             } catch {
                 self.shutdown()
@@ -44,10 +56,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
         lifecycle.async {
-            guard messageData == Data("local-session".utf8), let session = self.session else {
+            guard messageData == Data("local-session".utf8), var session = self.session else {
                 completionHandler?(nil)
                 return
             }
+            session.meshOnly = self.hasMeshTunnelOnly
             completionHandler?(try? JSONEncoder().encode(session))
         }
     }
@@ -62,18 +75,26 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func openTunnel(_ json: UnsafePointer<CChar>) -> Int32 {
         tunnelLock.lock()
         defer { tunnelLock.unlock() }
-        guard bridge == nil else { return -1 }
         do {
             let settings = try JSONDecoder().decode(TunnelSettings.self, from: Data(String(cString: json).utf8))
-            try apply(try settings.networkSettings())
-            let packetBridge = try PacketFlowBridge(flow: packetFlow, mtu: settings.mtu)
-            bridge = packetBridge
-            let descriptor = packetBridge.start()
-            reader.attach(packetBridge)
+            let network = try settings.networkSettings()
+            let next = try PacketFlowBridge(flow: packetFlow, mtu: settings.mtu)
+            let descriptor = next.start()
+            do {
+                try apply(network)
+            } catch {
+                next.stop()
+                throw error
+            }
+            // Keep the previous bridge until the OS accepts the new routes.
+            let previous = bridge
+            bridge = next
+            meshOnly = settings.splitOnly == true
+            reader.attach(next)
+            previous?.stop()
             return descriptor
         } catch {
             log.error("System refused to configure Packet Tunnel")
-            setTunnelNetworkSettings(nil)
             return -1
         }
     }
@@ -85,6 +106,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         reader.attach(nil)
         bridge.stop()
         self.bridge = nil
+        meshOnly = false
         do {
             try apply(nil)
             return 0

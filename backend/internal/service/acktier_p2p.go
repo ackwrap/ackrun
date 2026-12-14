@@ -38,8 +38,8 @@ func (svc *SingboxService) savedAckTierP2P() (bool, string, error) {
 }
 
 func (svc *SingboxService) StartAckTierP2P(ctx context.Context, req acktier.P2PStart, hostname string, replace bool) (acktier.Status, error) {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	if svc.ackTier == nil || svc.ackTier.Status().Status == "unsupported" {
 		return acktier.Status{}, acktier.ErrUnsupported
 	}
@@ -100,8 +100,8 @@ func (svc *SingboxService) startAckTierP2PLocked(ctx context.Context, req acktie
 }
 
 func (svc *SingboxService) DeleteAckTierP2P() error {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	if svc.closing.Load() {
 		return ErrAckTierShuttingDown
 	}
@@ -126,8 +126,8 @@ func (svc *SingboxService) DeleteAckTierP2P() error {
 }
 
 func (svc *SingboxService) ackTierAdminAction(action string, run func(*client.Node) error) error {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	if svc.closing.Load() {
 		return ErrAckTierShuttingDown
 	}
@@ -197,8 +197,8 @@ func (svc *SingboxService) ExportAckTierP2P(passphrase string) (json.RawMessage,
 }
 
 func (svc *SingboxService) AckTierP2PPolicy() (*acktier.P2PPolicySnapshot, error) {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	if svc.closing.Load() {
 		return nil, ErrAckTierShuttingDown
 	}
@@ -209,8 +209,8 @@ func (svc *SingboxService) AckTierP2PPolicy() (*acktier.P2PPolicySnapshot, error
 }
 
 func (svc *SingboxService) PublishAckTierP2PPolicy(rawPolicy []byte, expectedNetworkID string, expectedVersion uint64) (*acktier.P2PStatus, error) {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	if svc.closing.Load() {
 		return nil, ErrAckTierShuttingDown
 	}

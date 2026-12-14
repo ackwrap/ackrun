@@ -7,6 +7,12 @@ struct TunnelSettings: Decodable {
     let routes: [String]
     let dns: [String]?
     let mtu: Int
+    let splitOnly: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case addresses, routes, dns, mtu
+        case splitOnly = "split_only"
+    }
 
     private struct Prefix {
         let address: String

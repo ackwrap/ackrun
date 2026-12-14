@@ -185,8 +185,13 @@ func AckwrapConnectVPN() *C.char {
 	}
 	if err := host.current.ConnectVPN(); err != nil {
 		logging.Error("mobile.vpn", "connect failed: %v", err)
-		if runtime.GOOS == "android" && errors.Is(err, service.ErrNoEnabledNodes) {
-			return C.CString("NO_ENABLED_NODES")
+		if runtime.GOOS == "android" {
+			switch {
+			case errors.Is(err, service.ErrNoEnabledNodes):
+				return C.CString("NO_ENABLED_NODES")
+			case errors.Is(err, service.ErrVPNNoTunnel):
+				return C.CString("VPN_NO_TUNNEL")
+			}
 		}
 		return C.CString(err.Error())
 	}

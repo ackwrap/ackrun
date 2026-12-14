@@ -123,6 +123,8 @@ public final class AckwrapVpnService extends VpnService {
     private volatile int readyGeneration = -1;
     private volatile ParcelFileDescriptor tunnel;
     private String tunnelSettings;
+    // Guarded by this. A mesh-only tunnel does not mean the proxy VPN started.
+    private boolean meshOnlyTunnel;
     private volatile Network defaultPhysicalNetwork;
     private Network appliedUnderlyingNetwork;
     private boolean underlyingApplied;
@@ -508,7 +510,7 @@ public final class AckwrapVpnService extends VpnService {
             main.post(() -> {
                 endpoint = address;
                 token = credential;
-                if (!isTunnelOpen() && !enabled) {
+                if (!enabled && (!isTunnelOpen() || hasMeshOnlyTunnel())) {
                     message = "VPN disconnected";
                 }
                 publish();
@@ -521,7 +523,7 @@ public final class AckwrapVpnService extends VpnService {
     }
 
     synchronized boolean consumeAutoConnect() {
-        if (autoConnectHandled || destroyed || disconnecting || enabled || isTunnelOpen() || !backendStarted) {
+        if (autoConnectHandled || destroyed || disconnecting || enabled || (isTunnelOpen() && !meshOnlyTunnel) || !backendStarted) {
             return false;
         }
         autoConnectHandled = true;
@@ -591,11 +593,11 @@ public final class AckwrapVpnService extends VpnService {
             permRequest = prepare(this);
         } catch (RuntimeException e) {
             Log.w(TAG, "Could not verify VPN permission", e);
-            finishDisconnect(startId, gen, "VPN_PERMISSION_REQUIRED");
+            disconnect(startId, gen, "VPN_PERMISSION_REQUIRED");
             return;
         }
         if (permRequest != null) {
-            finishDisconnect(startId, gen, "VPN_PERMISSION_REQUIRED");
+            disconnect(startId, gen, "VPN_PERMISSION_REQUIRED");
             return;
         }
         readyGeneration = -1;
@@ -604,7 +606,7 @@ public final class AckwrapVpnService extends VpnService {
         String failure = connectVPN();
         synchronized (this) {
             if (generation.get() != gen) return;
-            if (failure == null && isTunnelOpen()) {
+            if (failure == null && isTunnelOpen() && !meshOnlyTunnel) {
                 readyGeneration = gen;
                 recordVpnConnected(autoResume);
                 setMessage("VPN connected", gen);
@@ -612,11 +614,8 @@ public final class AckwrapVpnService extends VpnService {
             }
             enabled = false;
         }
-        if (failure == null) {
-            disconnectVPN();
-            failure = "VPN_NO_TUNNEL";
-        }
-        finishDisconnect(startId, gen, failure);
+        // The backend rolls back only the proxy if its TUN did not open.
+        finishDisconnect(startId, gen, failure == null ? "VPN_NO_TUNNEL" : failure);
     }
 
     private void disconnect(int startId, int gen, String reason) {
@@ -635,14 +634,25 @@ public final class AckwrapVpnService extends VpnService {
         });
     }
 
-    private void finishDisconnect(int startId, int gen, String text) {
+    private synchronized boolean hasMeshOnlyTunnel() {
+        return meshOnlyTunnel && isTunnelOpen();
+    }
+
+    private synchronized void finishDisconnect(int startId, int gen, String text) {
         if (generation.get() != gen) return;
         clearDesiredVpn();
         enabled = false;
-        closeTunnel();
+        // A failed core start can leave the independent AckTier routes live.
+        // Explicit disconnect and permission revocation still close both.
+        if (disconnecting || !hasMeshOnlyTunnel()) closeTunnel();
         main.post(() -> {
             if (generation.get() != gen) return;
             message = text;
+            if (hasMeshOnlyTunnel()) {
+                updateNotification(text);
+                publish();
+                return;
+            }
             try {
                 if (startId == 0 || stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE);
                 if (startId == 0) stopSelf();
@@ -657,16 +667,20 @@ public final class AckwrapVpnService extends VpnService {
         main.post(() -> {
             if (generation.get() != gen) return;
             message = text;
-            if (isTunnelOpen()) {
-                try {
-                    NotificationManager nm = getSystemService(NotificationManager.class);
-                    if (nm != null) nm.notify(NOTIFICATION, notification(text));
-                } catch (RuntimeException e) {
-                    Log.w(TAG, "Could not update VPN notification", e);
-                }
-            }
+            updateNotification(text);
             publish();
         });
+    }
+
+    private void updateNotification(String text) {
+        if (!isTunnelOpen()) return;
+        try {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (hasMeshOnlyTunnel()) text = getString(R.string.vpn_mesh_only);
+            if (nm != null) nm.notify(NOTIFICATION, notification(text));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not update VPN notification", e);
+        }
     }
 
     private void publish() {
@@ -751,6 +765,7 @@ public final class AckwrapVpnService extends VpnService {
                 ParcelFileDescriptor previous = tunnel;
                 tunnel = next;
                 tunnelSettings = settings;
+                meshOnlyTunnel = splitOnly;
                 appliedUnderlyingNetwork = underlying;
                 underlyingApplied = true;
                 if (previous != null) {
@@ -761,23 +776,20 @@ public final class AckwrapVpnService extends VpnService {
                     }
                 }
                 if (splitOnly) {
-                    if (enabled) {
+                    // During startup the mesh may finish first. Leave the pending
+                    // connect enabled so the full tunnel can still replace it.
+                    if (enabled && readyGeneration != -1) {
                         clearDesiredVpn();
                         enabled = false;
                         int owner = readyGeneration;
                         readyGeneration = -1;
-                        if (owner != -1 && generation.compareAndSet(owner, owner + 1)) {
-                            int nextGen = owner + 1;
-                            main.post(() -> {
-                                if (generation.get() != nextGen) return;
-                                message = "VPN disconnected";
-                                publish();
-                            });
+                        if (generation.compareAndSet(owner, owner + 1)) {
+                            setMessage("VPN disconnected", owner + 1);
                         }
-                    } else {
+                    } else if (!enabled) {
                         try {
                             startForegroundService(new Intent(this, AckwrapVpnService.class));
-                            startForeground(NOTIFICATION, notification("VPN connected"));
+                            startForeground(NOTIFICATION, notification(getString(R.string.vpn_mesh_only)));
                         } catch (RuntimeException e) {
                             Log.w(TAG, "Could not promote VPN service for split tunnel", e);
                         }
@@ -916,6 +928,7 @@ public final class AckwrapVpnService extends VpnService {
     }
 
     private synchronized boolean closeTunnel() {
+        meshOnlyTunnel = false;
         tunnelSettings = null;
         appliedUnderlyingNetwork = null;
         underlyingApplied = false;

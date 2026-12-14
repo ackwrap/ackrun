@@ -127,22 +127,18 @@ func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, publishAdd
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	defer server.Close()
-	startupCtx, cancelStartup := context.WithCancel(ctx)
-	defer cancelStartup()
 	serverErrors, err := startHTTPServerAndCore(
 		server,
 		serverCfg.listenPanel,
 		publishAddress,
 		app.RestoreCoreAfterUpdate,
-		func() error {
-			err := app.StartCoreIfConfigured()
-			go app.ResumeAckTier(startupCtx)
-			return err
-		},
+		app.StartCoreIfConfigured,
 	)
 	if err != nil {
 		return fmt.Errorf("listen server: %w", err)
 	}
+	// The listener is ready. Neither core recovery nor its result gates mesh startup.
+	app.ResumeAckTierAsync()
 	select {
 	case err := <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {
@@ -152,7 +148,6 @@ func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, publishAdd
 	case <-ctx.Done():
 		logging.Info("main", "shutdown requested")
 	}
-	cancelStartup()
 	app.PrepareShutdown()
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)

@@ -38,9 +38,13 @@ func (svc *SingboxService) clearAckTierResume() error {
 	return nil
 }
 
-// ResumeAckTier runs after the core startup attempt. A short retry window
+// ResumeAckTier runs independently of sing-box. A short retry window
 // tolerates WAN and DNS coming up later than the management service.
 func (svc *SingboxService) ResumeAckTier(ctx context.Context) {
+	if mobileOS() && svc.mobileSession == nil {
+		// The management-only host has no OS permission to open a tunnel.
+		return
+	}
 	const attempts = 5
 	for attempt := 1; attempt <= attempts; attempt++ {
 		resumed, err := svc.resumeAckTierOnce(ctx)
@@ -66,8 +70,8 @@ func (svc *SingboxService) ResumeAckTier(ctx context.Context) {
 }
 
 func (svc *SingboxService) resumeAckTierOnce(ctx context.Context) (bool, error) {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	status := svc.AckTierStatus()
 	if ctx.Err() != nil || svc.closing.Load() || status.Status == "unsupported" || status.Mode != "" {
 		return false, nil

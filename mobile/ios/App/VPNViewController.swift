@@ -97,16 +97,19 @@ final class VPNViewController: UIViewController, WKNavigationDelegate {
         case .connected:
             toggle.setTitle("Disconnect VPN", for: .normal)
             toggle.isEnabled = true
-            status.text = "VPN connected"
+            status.text = "Checking VPN status"
             if let session = manager.connection as? NETunnelProviderSession {
                 do {
                     try session.sendProviderMessage(Data("local-session".utf8)) { data in
                         DispatchQueue.main.async {
                             guard session.status == .connected else { return }
                             if let data, let credentials = try? JSONDecoder().decode(LocalSession.self, from: data) {
+                                self.status.text = credentials.meshOnly == true
+                                    ? "AckTier mesh only. Proxy disconnected."
+                                    : "VPN connected"
                                 self.showManagement(credentials)
                             } else {
-                                self.status.text = "VPN connected; local management is unavailable"
+                                self.status.text = "VPN status unavailable. Could not reach local management."
                             }
                         }
                     }
