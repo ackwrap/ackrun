@@ -21,6 +21,7 @@ class DesktopTray {
   void AddIcon() noexcept;
   void ShowWindowFromTray() noexcept;
   void ShowMenu() noexcept;
+  void Quit() noexcept;
 
   HWND window_ = nullptr;
   UINT taskbar_created_ = 0;

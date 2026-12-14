@@ -87,7 +87,9 @@ Run the newer installer over the existing installation. It stops the old service
 
 ## Uninstall
 
-Use **Settings > Apps > Installed apps > Ackwrap > Uninstall**, or **Control Panel > Programs and Features**. The uninstaller stops and removes the `Ackwrap` service.
+Use **Settings > Apps > Installed apps > Ackwrap > Uninstall**, or **Control Panel > Programs and Features**. Save any work in SSH sessions before confirming.
+
+After confirmation, the uninstaller asks the installed desktop panel to quit, including its tray icon and SSH windows. It allows 20 seconds for each panel to exit before ending a remaining process from the same installation. It then stops and removes the Windows service before deleting application files. If shutdown fails, the uninstaller reports the error and leaves the application files in place for a retry.
 
 The service data directory is kept so an upgrade or reinstall retains your data. Remove `%SystemRoot%\System32\config\systemprofile\Ackwrap` manually only if you want to delete subscriptions, nodes, rules, and logs.
 

@@ -8,6 +8,8 @@
 namespace {
 
 constexpr UINT kTrayCallback = WM_APP + 1;
+// Sent by the installed backend's service-remove command, even when hidden.
+constexpr UINT kQuitPanelMessage = WM_APP + 6;
 constexpr UINT kIconId = 1;
 constexpr UINT kShowPanel = 1;
 constexpr UINT kQuitClient = 2;
@@ -67,6 +69,10 @@ std::optional<LRESULT> DesktopTray::HandleMessage(UINT message,
   }
   if (message == kShowPanelMessage) {
     ShowWindowFromTray();
+    return 0;
+  }
+  if (message == kQuitPanelMessage) {
+    Quit();
     return 0;
   }
   if (taskbar_created_ != 0 && message == taskbar_created_) {
@@ -136,7 +142,11 @@ void DesktopTray::ShowMenu() noexcept {
     ShowWindowFromTray();
     PostMessageW(window, kStopCoreMessage, 0, 0);
   } else if (command == kQuitClient && window_) {
-    quitting_ = true;
-    PostMessageW(window, WM_CLOSE, 0, 0);
+    Quit();
   }
+}
+
+void DesktopTray::Quit() noexcept {
+  quitting_ = true;
+  PostMessageW(window_, WM_CLOSE, 0, 0);
 }

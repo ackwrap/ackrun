@@ -19,6 +19,13 @@ func manageSystemService(action string) error {
 		return err
 	}
 	defer manager.Disconnect()
+	// The panel may still be in the tray even if the service was removed
+	// separately. Keep the backend available until the workbenches close.
+	if action == "service-remove" {
+		if err := stopInstalledWindowsPanels(); err != nil {
+			return fmt.Errorf("stop installed Ackwrap desktop panels: %w", err)
+		}
+	}
 	service, err := manager.OpenService(windowsServiceName)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		if action != "service-install" {
@@ -76,18 +83,9 @@ func manageSystemService(action string) error {
 			!errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 			return err
 		}
-		return waitServiceState(service, svc.Running)
+		return waitServiceRunning(service)
 	case "service-stop", "service-remove":
-		status, err := service.Query()
-		if err != nil {
-			return err
-		}
-		if status.State != svc.Stopped && status.State != svc.StopPending {
-			if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-				return err
-			}
-		}
-		if err := waitServiceState(service, svc.Stopped); err != nil {
+		if err := stopWindowsService(service); err != nil {
 			return err
 		}
 		if action == "service-remove" {
@@ -97,17 +95,80 @@ func manageSystemService(action string) error {
 	return nil
 }
 
-func waitServiceState(service *mgr.Service, desired svc.State) error {
+type windowsServiceController interface {
+	Query() (svc.Status, error)
+	Control(svc.Cmd) (svc.Status, error)
+}
+
+func stopWindowsService(service windowsServiceController) error {
+	var process windows.Handle
+	var pid uint32
+	var requested bool
+	defer func() {
+		if process != 0 {
+			windows.CloseHandle(process)
+		}
+	}()
 	deadline := time.Now().Add(45 * time.Second)
 	for time.Now().Before(deadline) {
 		status, err := service.Query()
 		if err != nil {
 			return err
 		}
-		if status.State == desired {
+		switch status.State {
+		case svc.Stopped:
+			if process == 0 {
+				return nil
+			}
+			// The SCM can report Stopped just before the executable is released.
+			state, err := windows.WaitForSingleObject(process, 5000)
+			if err != nil {
+				return err
+			}
+			if state != windows.WAIT_OBJECT_0 {
+				return errors.New("Ackwrap service process has not exited")
+			}
+			return nil
+		case svc.Running, svc.Paused:
+			if status.ProcessId != 0 && status.ProcessId != pid {
+				if process != 0 {
+					windows.CloseHandle(process)
+				}
+				pid, requested = status.ProcessId, false
+				process, err = windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
+				// SCM stop rights do not imply process access. Rely on SCM
+				// status if the process is inaccessible or has already exited.
+				if err != nil && !errors.Is(err, windows.ERROR_INVALID_PARAMETER) &&
+					!errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+					return fmt.Errorf("open Ackwrap service process for shutdown: %w", err)
+				}
+			}
+			if !requested {
+				_, err = service.Control(svc.Stop)
+				if err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) &&
+					!errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) {
+					return err
+				}
+				requested = err == nil
+			}
+		}
+		// Pending states cannot reliably accept a stop control or supply a PID.
+		time.Sleep(250 * time.Millisecond)
+	}
+	return errors.New("Ackwrap service did not stop within 45 seconds")
+}
+
+func waitServiceRunning(service *mgr.Service) error {
+	deadline := time.Now().Add(45 * time.Second)
+	for time.Now().Before(deadline) {
+		status, err := service.Query()
+		if err != nil {
+			return err
+		}
+		if status.State == svc.Running {
 			return nil
 		}
-		if desired == svc.Running && status.State == svc.Stopped {
+		if status.State == svc.Stopped {
 			if status.ServiceSpecificExitCode == managedAddressInUseExitCode {
 				return errManagedAddressInUse
 			}
@@ -115,5 +176,5 @@ func waitServiceState(service *mgr.Service, desired svc.State) error {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	return fmt.Errorf("Ackwrap service did not enter state %d", desired)
+	return errors.New("Ackwrap service did not start within 45 seconds")
 }
