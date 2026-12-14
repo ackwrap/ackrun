@@ -20,7 +20,8 @@ function lens(width: number, height: number, rawRadius: number) {
     const dy = y - Math.max(radius, Math.min(y, height - radius));
     for (let x = 0; x < width; x++) {
       const dx = x - Math.max(radius, Math.min(x, width - radius));
-      const length = Math.hypot(dx, dy);
+      // Only the rounded corners need a two-axis distance calculation.
+      const length = dx && dy ? Math.hypot(dx, dy) : Math.abs(dx || dy);
       const depth = Math.max(0, radius - length);
       const bend = length && depth < 10 ? (1 - depth / 10) ** 2 / length : 0;
       const i = 4 * (y * width + x);
@@ -78,6 +79,48 @@ onMounted(() => {
     ),
   );
   const updaters: ((immediate?: boolean) => void)[] = [];
+
+  // Only the card displacement map needs to pause while the entire page
+  // moves. Keep the blur, highlights and navigation lenses in place.
+  const scroll = root.querySelector<HTMLElement>(".aw-page-scroll");
+  const sidebar = root.querySelector<HTMLElement>(".aw-sidebar");
+  if (canLens && scroll) {
+    let idle: number | undefined;
+    let resizing = false;
+    const sync = () => {
+      scroll.toggleAttribute(
+        "data-glass-moving",
+        resizing || idle !== undefined,
+      );
+    };
+    const onScroll = () => {
+      if (isOpticsDisabled()) return;
+      if (idle !== undefined) window.clearTimeout(idle);
+      idle = window.setTimeout(() => {
+        idle = undefined;
+        sync();
+      }, 120);
+      sync();
+    };
+    const onWidth = (event: TransitionEvent) => {
+      if (event.target !== sidebar || event.propertyName !== "width") return;
+      resizing = event.type === "transitionrun";
+      sync();
+    };
+    scroll.addEventListener("scroll", onScroll, { passive: true });
+    const events = [
+      "transitionrun",
+      "transitionend",
+      "transitioncancel",
+    ] as const;
+    for (const type of events) sidebar?.addEventListener(type, onWidth);
+    cleanup.push(() => {
+      window.clearTimeout(idle);
+      scroll.removeEventListener("scroll", onScroll);
+      for (const type of events) sidebar?.removeEventListener(type, onWidth);
+      scroll.removeAttribute("data-glass-moving");
+    });
+  }
 
   elements.forEach((element, i) => {
     const id = "aw-lens-" + i;
@@ -140,8 +183,6 @@ onMounted(() => {
       debounceTimer = window.setTimeout(computeLens, 90);
     };
 
-    updaters.push(scheduleLens);
-
     const observer = new ResizeObserver(() => scheduleLens(false));
     if (canLens) observer.observe(element);
 
@@ -157,17 +198,35 @@ onMounted(() => {
     };
     if (canLens) element.addEventListener("transitionend", onTransitionEnd);
 
-    function light(e: PointerEvent) {
-      if (isOpticsDisabled() || e.pointerType !== "mouse") return;
+    let frame: number | undefined;
+    let clientX = 0;
+    let clientY = 0;
+    function paintLight() {
+      frame = undefined;
       const box = element.getBoundingClientRect();
       element.style.setProperty(
         "--light",
-        `${e.clientX - box.left}px ${e.clientY - box.top}px`,
+        `${clientX - box.left}px ${clientY - box.top}px`,
       );
     }
-    const clearLight = () => element.style.removeProperty("--light");
-    element.addEventListener("pointermove", light);
+    function light(e: PointerEvent) {
+      if (isOpticsDisabled() || e.pointerType !== "mouse") return;
+      clientX = e.clientX;
+      clientY = e.clientY;
+      frame ??= window.requestAnimationFrame(paintLight);
+    }
+    const clearLight = () => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      frame = undefined;
+      element.style.removeProperty("--light");
+    };
+    element.addEventListener("pointermove", light, { passive: true });
     element.addEventListener("pointerleave", clearLight);
+    element.addEventListener("pointercancel", clearLight);
+    updaters.push((immediate) => {
+      if (isOpticsDisabled()) clearLight();
+      scheduleLens(immediate);
+    });
 
     cleanup.push(() => {
       observer.disconnect();
@@ -175,6 +234,7 @@ onMounted(() => {
         element.removeEventListener("transitionend", onTransitionEnd);
       element.removeEventListener("pointermove", light);
       element.removeEventListener("pointerleave", clearLight);
+      element.removeEventListener("pointercancel", clearLight);
       clearLens();
       clearLight();
     });
@@ -204,9 +264,6 @@ onMounted(() => {
       }
     } else {
       clearCards();
-    }
-    if (isOpticsDisabled()) {
-      elements.forEach((element) => element.style.removeProperty("--light"));
     }
     updaters.forEach((update) => update(true));
   };

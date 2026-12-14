@@ -218,6 +218,10 @@
     margin-block: 0 8px;
   }
   .aw-page-scroll {
+    &[data-glass-moving] {
+      /* Use the blur-only fallback until scrolling and resizing both stop. */
+      --card-lens: initial;
+    }
     margin-top: -76px;
     padding-top: 76px;
     scroll-padding-top: 76px;
