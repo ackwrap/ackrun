@@ -23,6 +23,88 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'node policy tab shares live selections and stops reading when hidden',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1280, 820);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _PolicyLibraryApi()
+        ..runtime = _runtime('running')
+        ..groups = [
+          ProxyGroup(
+            name: 'Pool',
+            type: 'Selector',
+            members: ['Alpha', 'Beta'],
+            selected: 'Alpha',
+          ),
+        ];
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      await _navigate(tester, '节点管理');
+      expect(api.groupReads, 0);
+      await tester.tap(find.text('策略面板'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProxyGroupsWorkbench), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      expect(api.groupReads, 1);
+      await tester.tap(find.text('Pool'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey(('Pool', 'Beta'))));
+      await tester.pumpAndSettle();
+      expect(api.proxyWrites, [(group: 'Pool', member: 'Beta')]);
+      expect(api.coreWrites, isEmpty);
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('测速').first);
+      await tester.pumpAndSettle();
+      expect(api.groupDelayTests, ['Pool']);
+      await tester.tap(find.text('节点列表'));
+      await tester.pumpAndSettle();
+      final reads = api.groupReads;
+      api.emit(const RealtimeEvent(type: 'config.status'));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(api.groupReads, reads);
+      expect(find.byType(ProxyGroupsWorkbench), findsNothing);
+      await tester.tap(find.text('策略面板'));
+      await tester.pumpAndSettle();
+      expect(api.groupReads, greaterThan(reads));
+      expect(find.text('Beta'), findsWidgets);
+    },
+  );
+
+  testWidgets('node policy panel handles stopped core and failed refresh', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _PolicyLibraryApi();
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    await _navigate(tester, '节点管理');
+    await tester.tap(find.text('策略面板'));
+    await tester.pumpAndSettle();
+    expect(find.text('启动核心后可查看和切换策略组。'), findsOneWidget);
+    expect(api.groupReads, 0);
+    api.runtime = _runtime('running');
+    api.failGroups = true;
+    await tester.tap(find.byTooltip('刷新').hitTestable().first);
+    await tester.pumpAndSettle();
+    expect(find.text('读取策略组失败，请刷新重试。'), findsOneWidget);
+    api.failGroups = false;
+    await tester.tap(find.byTooltip('刷新').hitTestable().first);
+    await tester.pumpAndSettle();
+    expect(find.text('全部测速'), findsOneWidget);
+    expect(api.coreWrites, isEmpty);
+  });
+
   testWidgets('Restart-only review omits unrelated device counts', (
     tester,
   ) async {
@@ -2895,6 +2977,26 @@ LogEntry _log(int id, String message) => LogEntry(
   level: 'info',
   message: message,
 );
+
+class _PolicyLibraryApi extends _FakeApi implements LibraryApi {
+  bool failGroups = false;
+
+  @override
+  Future<DesktopNodePage> listNodes({
+    String keyword = '',
+    int offset = 0,
+    int limit = 50,
+  }) async => const DesktopNodePage(items: [], total: 0);
+
+  @override
+  Future<List<ProxyGroup>> getGroups() async {
+    if (failGroups) throw StateError('fixture failure');
+    return super.getGroups();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FakeApi implements DesktopApi {
   RuntimeInfo runtime = _runtime('stopped');

@@ -10,6 +10,8 @@ import '../library_node_actions.dart';
 import '../library_options_api.dart';
 import '../management_api.dart';
 import '../node_inspections_api.dart';
+import 'desktop_session.dart';
+import 'proxy_groups_page.dart';
 import 'source_node_filters.dart';
 import 'source_node_groups.dart';
 import 'source_node_inspections.dart';
@@ -22,6 +24,8 @@ part 'source_node_commands.dart';
 part 'source_node_dialogs.dart';
 part 'source_node_rows.dart';
 
+enum _NodeTab { list, groups, policy }
+
 class SourceNodes extends StatefulWidget {
   const SourceNodes({
     super.key,
@@ -31,11 +35,13 @@ class SourceNodes extends StatefulWidget {
     this.groupRevision = 0,
     this.realtimeEvents,
     this.realtimeReady,
+    this.session,
     this.optionsApi,
     this.initialSubscriptionId,
   });
 
   final LibraryApi api;
+  final DesktopSession? session;
   final LibraryOptionsApi? optionsApi;
   final bool active;
   final int refreshRevision;
@@ -53,10 +59,11 @@ class _SourceNodesState extends State<SourceNodes> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
   final _groupsScroll = ScrollController();
-  // Keep one moving indicator as the two independently scrolled headers swap.
+  // Keep one moving indicator as the independently scrolled headers swap.
   final _activeIndicator = GlobalKey();
   final _listTabFocus = FocusNode();
   final _groupsTabFocus = FocusNode();
+  final _policyTabFocus = FocusNode();
   final _selected = <String>{};
   final _filters = <SourceNodeFilter, String>{};
   final _dialogs = SourceDialogScope();
@@ -76,11 +83,22 @@ class _SourceNodesState extends State<SourceNodes> {
   bool _readFailed = false;
   bool _facetsFailed = false;
   String? _action;
-  bool _showGroups = false;
+  _NodeTab _tab = _NodeTab.list;
+  DesktopSession? _workbench;
   bool _visitedGroups = false;
   int _manualGroupRefresh = 0;
 
-  bool get _listActive => widget.active && !_showGroups;
+  bool get _listActive => widget.active && _tab == _NodeTab.list;
+
+  void _syncWorkbench() {
+    final next = widget.active && _tab == _NodeTab.policy
+        ? widget.session
+        : null;
+    if (identical(next, _workbench)) return;
+    _workbench?.exitGroupWorkbench();
+    _workbench = next;
+    next?.enterGroupWorkbench();
+  }
 
   @override
   void initState() {
@@ -108,8 +126,12 @@ class _SourceNodesState extends State<SourceNodes> {
       _facetsFailed = false;
       _page = null;
       _selected.clear();
-      if (widget.optionsApi == null) _showGroups = false;
     }
+    if ((_tab == _NodeTab.groups && widget.optionsApi == null) ||
+        (_tab == _NodeTab.policy && widget.session == null)) {
+      _tab = _NodeTab.list;
+    }
+    _syncWorkbench();
     if (!widget.active) _searchDelay?.cancel();
     if (apiChanged || (oldWidget.active && !widget.active)) _dialogs.dispose();
     if (_listActive &&
@@ -129,6 +151,8 @@ class _SourceNodesState extends State<SourceNodes> {
     _groupsScroll.dispose();
     _listTabFocus.dispose();
     _groupsTabFocus.dispose();
+    _policyTabFocus.dispose();
+    _workbench?.exitGroupWorkbench();
     super.dispose();
   }
 
@@ -402,61 +426,68 @@ class _SourceNodesState extends State<SourceNodes> {
   @override
   Widget build(BuildContext context) {
     final options = widget.optionsApi;
-    final list = _pageView(
-      context,
-      groups: false,
-      content: _buildListCard(context),
+    Widget pane(_NodeTab tab, Widget child) => ExcludeFocus(
+      excluding: _tab != tab,
+      child: TickerMode(
+        enabled: _tab == tab,
+        child: _pageView(context, tab: tab, content: child),
+      ),
     );
-    if (!_visitedGroups || options == null) return list;
+
     return IndexedStack(
-      index: _showGroups ? 1 : 0,
+      index: _tab.index,
       sizing: StackFit.expand,
       children: [
-        ExcludeFocus(
-          excluding: _showGroups,
-          child: TickerMode(enabled: !_showGroups, child: list),
-        ),
-        ExcludeFocus(
-          excluding: !_showGroups,
-          child: TickerMode(
-            enabled: _showGroups,
-            child: _pageView(
-              context,
-              groups: true,
-              content: SourceNodeGroups(
-                options: options,
-                active: widget.active && _showGroups,
-                revision:
-                    widget.refreshRevision +
-                    widget.groupRevision +
-                    _manualGroupRefresh,
-              ),
+        pane(_NodeTab.list, _buildListCard(context)),
+        if (_visitedGroups && options != null)
+          pane(
+            _NodeTab.groups,
+            SourceNodeGroups(
+              options: options,
+              active: widget.active && _tab == _NodeTab.groups,
+              revision:
+                  widget.refreshRevision +
+                  widget.groupRevision +
+                  _manualGroupRefresh,
             ),
-          ),
-        ),
+          )
+        else
+          const SizedBox.shrink(),
+        if (_workbench case final session?)
+          pane(_NodeTab.policy, ProxyGroupsWorkbench(session: session))
+        else
+          const SizedBox.shrink(),
       ],
     );
   }
 
-  void _selectGroups(bool selected) {
-    if (!widget.active || _showGroups == selected || _dialogs.isOpen) return;
+  void _selectTab(_NodeTab tab) {
+    if (!widget.active || _tab == tab || _dialogs.isOpen) return;
     _searchDelay?.cancel();
     setState(() {
-      _showGroups = selected;
-      _visitedGroups |= selected;
+      _tab = tab;
+      _visitedGroups |= tab == _NodeTab.groups;
     });
+    _syncWorkbench();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.active || _showGroups != selected) return;
-      (selected ? _groupsTabFocus : _listTabFocus).requestFocus();
+      if (!mounted || !widget.active || _tab != tab) return;
+      final focus = switch (tab) {
+        _NodeTab.list => _listTabFocus,
+        _NodeTab.groups => _groupsTabFocus,
+        _NodeTab.policy => _policyTabFocus,
+      };
+      focus.requestFocus();
     });
-    if (!selected) unawaited(_refresh());
+    if (tab == _NodeTab.list) unawaited(_refresh());
   }
 
   Widget _pageView(
     BuildContext context, {
-    required bool groups,
+    required _NodeTab tab,
     required Widget content,
   }) {
+    final groups = tab == _NodeTab.groups;
+    final policy = tab == _NodeTab.policy;
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
     final mobile = SystemVpnScope.maybeOf(context) != null;
@@ -465,72 +496,93 @@ class _SourceNodesState extends State<SourceNodes> {
         : narrow
         ? 16.0
         : 24.0;
+    final padding =
+        WorkspacePageInsets.maybeOf(context) ??
+        EdgeInsets.fromLTRB(
+          inset,
+          narrow ? 16 : 20,
+          inset + (!policy && (groups ? narrow : width < 1200) ? 15 : 0),
+          24,
+        );
+    final header = Row(
+      spacing: 8,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: AckwrapTabStrip(
+              selected: tab.index,
+              indicatorKey: tab == _tab ? _activeIndicator : null,
+              children: [
+                for (final (id, label, icon, focus) in [
+                  (_NodeTab.list, strings.nodeList, Icons.list, _listTabFocus),
+                  (
+                    _NodeTab.groups,
+                    strings.groupNodes,
+                    Icons.layers_outlined,
+                    _groupsTabFocus,
+                  ),
+                  if (widget.session != null)
+                    (
+                      _NodeTab.policy,
+                      strings.policyPanel,
+                      Icons.folder_special_outlined,
+                      _policyTabFocus,
+                    ),
+                ])
+                  AckwrapChoice(
+                    label: label,
+                    selected: tab == id,
+                    tab: true,
+                    icon: icon,
+                    focusNode: tab == id ? focus : null,
+                    onPressed:
+                        widget.active &&
+                            (id != _NodeTab.groups || widget.optionsApi != null)
+                        ? () => _selectTab(id)
+                        : null,
+                  ),
+              ],
+            ),
+          ),
+        ),
+        AckwrapIconAction(
+          label: policy
+              ? strings.refresh
+              : groups
+              ? strings.refreshNodeGroup
+              : strings.refreshNode,
+          icon: Icons.refresh,
+          size: narrow ? AckwrapButtonSize.row : AckwrapButtonSize.regular,
+          variant: AckwrapButtonVariant.ghost,
+          onPressed: switch (tab) {
+            _NodeTab.policy => _workbench?.refresh,
+            _NodeTab.groups =>
+              widget.active
+                  ? () => setState(() => _manualGroupRefresh++)
+                  : null,
+            _NodeTab.list => _loading || !_canFilter ? null : _refresh,
+          },
+        ),
+      ],
+    );
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        SizedBox(height: mobile ? 10 : 24),
+        if (policy) Expanded(child: content) else content,
+      ],
+    );
+    // The workbench scrolls its own columns below the search controls.
+    if (policy) return Padding(padding: padding, child: body);
     final controller = groups ? _groupsScroll : _scroll;
     final view = SingleChildScrollView(
       key: PageStorageKey(groups ? 'node-groups-scroll' : 'nodes-scroll'),
       controller: controller,
       primary: false,
-      padding:
-          WorkspacePageInsets.maybeOf(context) ??
-          EdgeInsets.fromLTRB(
-            inset,
-            narrow ? 16 : 20,
-            inset + ((groups ? narrow : width < 1200) ? 15 : 0),
-            24,
-          ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            spacing: 8,
-            children: [
-              Expanded(
-                child: AckwrapTabStrip(
-                  selected: groups ? 1 : 0,
-                  indicatorKey: groups == _showGroups ? _activeIndicator : null,
-                  children: [
-                    AckwrapChoice(
-                      label: strings.nodeList,
-                      selected: !groups,
-                      tab: true,
-                      icon: Icons.list,
-                      focusNode: groups ? null : _listTabFocus,
-                      onPressed: widget.active
-                          ? () => _selectGroups(false)
-                          : null,
-                    ),
-                    AckwrapChoice(
-                      label: strings.groupNodes,
-                      selected: groups,
-                      tab: true,
-                      icon: Icons.layers_outlined,
-                      focusNode: groups ? _groupsTabFocus : null,
-                      onPressed: widget.active && widget.optionsApi != null
-                          ? () => _selectGroups(true)
-                          : null,
-                    ),
-                  ],
-                ),
-              ),
-              AckwrapIconAction(
-                label: groups ? strings.refreshNodeGroup : strings.refreshNode,
-                icon: Icons.refresh,
-                size: narrow
-                    ? AckwrapButtonSize.row
-                    : AckwrapButtonSize.regular,
-                variant: AckwrapButtonVariant.ghost,
-                onPressed: groups
-                    ? (widget.active
-                          ? () => setState(() => _manualGroupRefresh++)
-                          : null)
-                    : (_loading || !_canFilter ? null : _refresh),
-              ),
-            ],
-          ),
-          SizedBox(height: mobile ? 10 : 24),
-          content,
-        ],
-      ),
+      padding: padding,
+      child: body,
     );
     return AckwrapScrollbar(controller: controller, child: view);
   }

@@ -15,6 +15,7 @@ import {
   ChevronDown,
   Edit3,
   Eye,
+  FolderKanban,
   Globe2,
   Layers,
   List,
@@ -58,9 +59,12 @@ const isNarrowViewport = useNarrowViewport();
 const MobileNodeTable = defineAsyncComponent(
   () => import("./nodes/MobileNodeTable.vue"),
 );
+const NodePolicyPanel = defineAsyncComponent(
+  () => import("./nodes/NodePolicyPanel.vue"),
+);
 const filtersOpen = ref(false);
 const { activeTab, selectTab } = useHashTab(
-  ["nodes", "node-groups"] as const,
+  ["nodes", "node-groups", "policy"] as const,
   "nodes",
 );
 
@@ -118,7 +122,7 @@ const detail = ref<NodeItem | null>(null),
   findText = ref(""),
   replaceText = ref(""),
   deleteOpen = ref(false);
-const toastType = ref<"success" | "error">("success"),
+const toastType = ref<"success" | "error" | "info">("success"),
   selectedNodes = computed(() =>
     nodes.value.filter((n) => selected.value.has(n.id)),
   ),
@@ -126,7 +130,7 @@ const toastType = ref<"success" | "error">("success"),
   totalPages = computed(() =>
     Math.max(1, Math.ceil(total.value / pageSize.value)),
   );
-function show(s: string, type: "success" | "error" = "success") {
+function show(s: string, type: "success" | "error" | "info" = "success") {
   toastType.value = type;
   message.value = s;
 }
@@ -443,7 +447,7 @@ onMounted(async () => {
   <div class="space-y-4">
     <PageHeader :title="translate('节点管理')" />
     <div
-      class="aw-nodes-tabs flex gap-2 border-b border-[var(--border-default)]"
+      class="aw-nodes-tabs flex gap-1 overflow-x-auto sm:gap-2 border-b border-[var(--border-default)]"
       role="tablist"
       :aria-label="translate('节点管理')"
     >
@@ -455,13 +459,18 @@ onMounted(async () => {
             label: translate('节点分组'),
             icon: Layers,
           },
+          {
+            value: 'policy' as const,
+            label: translate('策略面板'),
+            icon: FolderKanban,
+          },
         ]"
         :id="`nodes-tab-${tab.value}`"
         :key="tab.value"
         role="tab"
         :aria-selected="activeTab === tab.value"
         :aria-controls="`nodes-panel-${tab.value}`"
-        class="inline-flex items-center gap-2 px-4 py-2 text-[var(--text-secondary)]"
+        class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 py-2 text-[var(--text-secondary)] sm:gap-2 sm:px-4"
         :class="
           activeTab === tab.value
             ? 'border-b-2 border-[var(--color-primary)] text-[var(--text-primary)]'
@@ -984,6 +993,14 @@ onMounted(async () => {
       aria-labelledby="nodes-tab-node-groups"
     >
       <NodeGroupsPanel />
+    </div>
+    <div
+      v-if="activeTab === 'policy'"
+      id="nodes-panel-policy"
+      role="tabpanel"
+      aria-labelledby="nodes-tab-policy"
+    >
+      <NodePolicyPanel @notify="show" />
     </div>
     <NodeBatchShareModal
       v-if="shareTargets.length"

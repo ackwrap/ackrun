@@ -434,6 +434,11 @@
     --glass-inner-hover: rgb(138 188 240 / 18%);
   }
 
+  :root[data-glass] .aw-proxy-inline {
+    --proxy-node-bg: var(--glass-inner);
+    --proxy-node-hover: var(--glass-inner-hover);
+  }
+
   :root[data-glass] .aw-dialog:has(.aw-proxy-workbench) {
     --glass-fill: color-mix(in srgb, var(--bg-elevated) 36%, transparent);
     --glass-card-filter: none;
@@ -458,7 +463,7 @@
     .acktier-workbench .cockpit-root :is(.topbar, .sheet, .panel-surface),
     main section[class*="bg-[var(--bg-surface)]"]
   ),
-:root[data-glass] .aw-dialog .aw-workbench-card {
+:root[data-glass] :is(.aw-dialog, .aw-proxy-inline) .aw-workbench-card {
   background:
     linear-gradient(
       132deg,
@@ -478,7 +483,7 @@
   backdrop-filter: var(--glass-card-filter) var(--card-lens,);
 }
 
-:root[data-glass] .aw-dialog .aw-workbench-card-expanded {
+:root[data-glass] :is(.aw-dialog, .aw-proxy-inline) .aw-workbench-card-expanded {
   border-color: var(--card-hover-border);
 }
 
