@@ -10,8 +10,128 @@ index c3dd2e1..1b4b05b 100644
 +	PolicyDefault          bool
  	Transport              DNSTransport
  	Strategy               C.DomainStrategy
+diff --git a/adapter/policy_activity.go b/adapter/policy_activity.go
+new file mode 100644
+index 0000000..ef8037c
+--- /dev/null
++++ b/adapter/policy_activity.go
+@@ -0,0 +1,114 @@
++package adapter
++
++import (
++	"context"
++	"sync"
++)
++
++// PolicyActivity controls work which belongs only to the published policy.
++// The policy's data plane has a longer lifetime when sessions are draining.
++// A nil activity preserves the normal standalone Box lifecycle.
++type PolicyActivity struct {
++	ctx             context.Context
++	cancel          context.CancelFunc
++	mu              sync.Mutex
++	active, retired bool
++	starts          []func()
++	stops           []func()
++	workers         sync.WaitGroup
++	commits         sync.WaitGroup
++}
++
++func NewPolicyActivity(ctx context.Context) *PolicyActivity {
++	ctx, cancel := context.WithCancel(ctx)
++	return &PolicyActivity{ctx: ctx, cancel: cancel}
++}
++
++// OnActivate is used during initialization. Rule sets load in parallel and
++// queue their cache writes before the later stages register background jobs.
++func (a *PolicyActivity) OnActivate(start, stop func()) {
++	if a == nil {
++		start()
++		return
++	}
++	a.mu.Lock()
++	defer a.mu.Unlock()
++	a.starts = append(a.starts, start)
++	if stop != nil {
++		a.stops = append(a.stops, stop)
++	}
++}
++
++// The Box serializes activation and retirement with publication.
++func (a *PolicyActivity) Activate() {
++	a.mu.Lock()
++	if a.active || a.retired {
++		a.mu.Unlock()
++		return
++	}
++	a.active = true
++	starts := a.starts
++	a.starts = nil
++	a.mu.Unlock()
++	for _, start := range starts {
++		start()
++	}
++}
++
++func (a *PolicyActivity) Retire() {
++	a.mu.Lock()
++	if a.retired {
++		a.mu.Unlock()
++		return
++	}
++	a.active = false
++	a.retired = true
++	stops := a.stops
++	a.starts = nil
++	a.stops = nil
++	a.mu.Unlock()
++	a.cancel()
++	a.commits.Wait()
++	for _, stop := range stops {
++		stop()
++	}
++}
++
++// Begin rejects late callbacks and cancels accepted work on either caller
++// cancellation or retirement. Wait is used only before data-plane teardown.
++func (a *PolicyActivity) Begin(parent context.Context) (context.Context, func(), bool) {
++	if a == nil {
++		return parent, func() {}, true
++	}
++	a.mu.Lock()
++	defer a.mu.Unlock()
++	if !a.active || a.ctx.Err() != nil || parent.Err() != nil {
++		return parent, nil, false
++	}
++	a.workers.Add(1)
++	ctx, cancel := context.WithCancel(parent)
++	stop := context.AfterFunc(a.ctx, cancel)
++	return ctx, func() { stop(); cancel(); a.workers.Done() }, true
++}
++func (a *PolicyActivity) Wait() { a.workers.Wait() }
++
++// Commit serializes the final local mutation with retirement. Never hold
++// this gate during a probe, a download, or a wait for workers.
++func (a *PolicyActivity) Commit(write func()) bool {
++	if a == nil {
++		write()
++		return true
++	}
++	a.mu.Lock()
++	if !a.active || a.ctx.Err() != nil {
++		a.mu.Unlock()
++		return false
++	}
++	a.commits.Add(1)
++	a.mu.Unlock()
++	// Rule-set and history callbacks can re-enter the policy. Do not
++	// invoke them while holding the admission lock.
++	defer a.commits.Done()
++	write()
++	return true
++}
 diff --git a/box.go b/box.go
-index 7d77557..50168f7 100644
+index 7d77557..fc59cdb 100644
 --- a/box.go
 +++ b/box.go
 @@ -41,4 +41,5 @@ var _ adapter.SimpleLifecycle = (*Box)(nil)
@@ -39,7 +159,7 @@ index 7d77557..50168f7 100644
 +	dnsRouter, err := dns.NewRouter(policyCtx, logFactory, dnsOptions)
  	if err != nil {
  		return nil, E.Cause(err, "initialize DNS router")
-@@ -235,10 +243,32 @@ func New(options Options) (*Box, error) {
+@@ -235,10 +243,33 @@ func New(options Options) (*Box, error) {
  	service.MustRegister[adapter.HTTPClientManager](ctx, httpClientManager)
  	httpClientService := adapter.LifecycleService(httpClientManager)
 -	router := route.NewRouter(ctx, logFactory, routeOptions, dnsOptions)
@@ -57,6 +177,7 @@ index 7d77557..50168f7 100644
 +	if options.LivePolicy {
 +		policy = newPolicyHost(ctx, logFactory, router, outboundManager, dnsRouter, dnsTransportManager)
 +		initial := policy.active.Load()
++		service.MustRegisterPtr(policyCtx, initial.activity)
 +		initial.clients = clients
 +		initial.defaults = networkManager.DefaultOptions()
 +		networkManager.LiveDefaults = func() adapter.NetworkOptions { return policy.active.Load().defaults }
@@ -74,61 +195,61 @@ index 7d77557..50168f7 100644
 +	}
  	if needClashAPI || needAPIService || options.PlatformLogWriter != nil {
  		trafficManager := trafficcontrol.NewManager()
-@@ -254,5 +284,4 @@ func New(options Options) (*Box, error) {
+@@ -254,5 +285,4 @@ func New(options Options) (*Box, error) {
  		internalServices = append(internalServices, clashMode)
  	}
 -	referenceManager := route.NewReferenceManager(ctx, logFactory.NewLogger("reference"), options.Options)
  	internalServices = append(internalServices, referenceManager)
  	ntpOptions := common.PtrValueOrDefault(options.NTP)
-@@ -270,5 +299,5 @@ func New(options Options) (*Box, error) {
+@@ -270,5 +300,5 @@ func New(options Options) (*Box, error) {
  		}
  		err = dnsTransportManager.Create(
 -			ctx,
 +			policyCtx,
  			logFactory.NewLogger(F.ToString("dns/", transportOptions.Type, "[", tag, "]")),
  			tag,
-@@ -296,5 +325,5 @@ func New(options Options) (*Box, error) {
+@@ -296,5 +326,5 @@ func New(options Options) (*Box, error) {
  		err = endpointManager.Create(
  			endpointCtx,
 -			router,
 +			entry,
  			logFactory.NewLogger(F.ToString("endpoint/", endpointOptions.Type, "[", tag, "]")),
  			tag,
-@@ -315,5 +344,5 @@ func New(options Options) (*Box, error) {
+@@ -315,5 +345,5 @@ func New(options Options) (*Box, error) {
  		err = inboundManager.Create(
  			ctx,
 -			router,
 +			entry,
  			logFactory.NewLogger(F.ToString("inbound/", inboundOptions.Type, "[", tag, "]")),
  			tag,
-@@ -350,5 +379,5 @@ func New(options Options) (*Box, error) {
+@@ -350,5 +380,5 @@ func New(options Options) (*Box, error) {
  			tag = F.ToString(i)
  		}
 -		outboundCtx := ctx
 +		outboundCtx := policyCtx
  		if tag != "" {
  			// TODO: remove this
-@@ -446,5 +475,5 @@ func New(options Options) (*Box, error) {
+@@ -446,5 +476,5 @@ func New(options Options) (*Box, error) {
  	err = outboundManager.Initialize(func() (adapter.Outbound, error) {
  		return direct.NewOutbound(
 -			ctx,
 +			policyCtx,
  			router,
  			logFactory.NewLogger("outbound/direct"),
-@@ -458,5 +487,5 @@ func New(options Options) (*Box, error) {
+@@ -458,5 +488,5 @@ func New(options Options) (*Box, error) {
  	err = dnsTransportManager.Initialize(func() (adapter.DNSTransport, error) {
  		return dnsTransportRegistry.CreateDNSTransport(
 -			ctx,
 +			policyCtx,
  			logFactory.NewLogger("dns/local"),
  			"local",
-@@ -477,4 +506,5 @@ func New(options Options) (*Box, error) {
+@@ -477,4 +507,5 @@ func New(options Options) (*Box, error) {
  	}
  	return &Box{
 +		policy:              policy,
  		network:             networkManager,
  		endpoint:            endpointManager,
-@@ -526,5 +556,17 @@ type boxComponent struct {
+@@ -526,5 +557,17 @@ type boxComponent struct {
  func (s *Box) startComponents(stage adapter.StartStage, components ...boxComponent) error {
  	for _, component := range components {
 -		err := s.scope.Start(component.name, component.lifecycle, stage)
@@ -147,7 +268,7 @@ index 7d77557..50168f7 100644
 +		err := scope.Start(component.name, component.lifecycle, stage)
  		if err != nil {
  			return err
-@@ -565,4 +607,7 @@ func (s *Box) preStart() error {
+@@ -565,4 +608,7 @@ func (s *Box) preStart() error {
  		return err
  	}
 +	if s.policy != nil {
@@ -155,7 +276,15 @@ index 7d77557..50168f7 100644
 +	}
  	err = s.startComponents(adapter.StartStateInitialize,
  		boxComponent{s.httpClientService.Name(), s.httpClientService},
-@@ -673,4 +718,7 @@ func (s *Box) Network() adapter.NetworkManager {
+@@ -661,4 +707,7 @@ func (s *Box) start() error {
+ 		return err
+ 	}
++	if s.policy != nil {
++		s.policy.active.Load().activity.Activate()
++	}
+ 	return nil
+ }
+@@ -673,4 +722,7 @@ func (s *Box) Network() adapter.NetworkManager {
  
  func (s *Box) Router() adapter.Router {
 +	if s.policy != nil {
@@ -163,7 +292,7 @@ index 7d77557..50168f7 100644
 +	}
  	return s.router
  }
-@@ -681,4 +729,7 @@ func (s *Box) Inbound() adapter.InboundManager {
+@@ -681,4 +733,7 @@ func (s *Box) Inbound() adapter.InboundManager {
  
  func (s *Box) Outbound() adapter.OutboundManager {
 +	if s.policy != nil {
@@ -488,10 +617,10 @@ index ae6fd91..08ccc6a 100644
  		hook.Emit(struct{}{})
 diff --git a/live_policy.go b/live_policy.go
 new file mode 100644
-index 0000000..c5207ef
+index 0000000..ac06806
 --- /dev/null
 +++ b/live_policy.go
-@@ -0,0 +1,687 @@
+@@ -0,0 +1,712 @@
 +package box
 +
 +import (
@@ -535,6 +664,7 @@ index 0000000..c5207ef
 +// A listener pins one complete policy for the life of each flow. Replacement
 +// never starts a second inbound or changes the network manager's ownership.
 +type policyVersion struct {
++	activity   *adapter.PolicyActivity
 +	defaults   adapter.NetworkOptions
 +	clients    *httpclient.Manager
 +	references *route.ReferenceManager
@@ -568,7 +698,7 @@ index 0000000..c5207ef
 +}
 +
 +func newPolicyHost(ctx context.Context, factory log.Factory, r *route.Router, out *outbound.Manager, d *dns.Router, transports *dns.TransportManager) *policyHost {
-+	initial := &policyVersion{router: r, out: out, dns: d, transports: transports, scope: adapter.NewScope(ctx, factory.Logger())}
++	initial := &policyVersion{activity: adapter.NewPolicyActivity(ctx), router: r, out: out, dns: d, transports: transports, scope: adapter.NewScope(ctx, factory.Logger())}
 +	h := &policyHost{Router: r, ctx: ctx, flows: make(map[*policyFlow]struct{}), versions: map[*policyVersion]struct{}{initial: {}}, fakeScope: adapter.NewScope(ctx, factory.Logger())}
 +	var nonce [16]byte
 +	rand.Read(nonce[:])
@@ -583,6 +713,7 @@ index 0000000..c5207ef
 +	v := h.active.Load()
 +	v.references = m
 +	h.monitor = m
++	m.PermanentClients = service.FromContext[adapter.HTTPClientManager](h.ctx)
 +	m.CurrentPolicy = func() (*route.ReferenceManager, func()) {
 +		active, release := h.pin(nil)
 +		return active.references, release
@@ -592,6 +723,12 @@ index 0000000..c5207ef
 +	live := &liveDNS{v.dns, h}
 +	service.MustRegister[adapter.DNSRouter](h.ctx, live)
 +	v.router.SetInboundDNS(live)
++}
++
++func (v *policyVersion) close() error {
++	v.activity.Retire()
++	v.activity.Wait()
++	return v.scope.Close()
 +}
 +
 +func (h *policyHost) close() error {
@@ -604,7 +741,7 @@ index 0000000..c5207ef
 +	h.mu.Unlock()
 +	var err error
 +	for v := range versions {
-+		err = errors.Join(err, v.scope.Close())
++		err = errors.Join(err, v.close())
 +	}
 +	h.draining.Wait()
 +	return errors.Join(err, h.fakeScope.Close())
@@ -618,7 +755,7 @@ index 0000000..c5207ef
 +	h.draining.Add(1)
 +	go func() {
 +		defer h.draining.Done()
-+		if err := v.scope.Close(); err != nil {
++		if err := v.close(); err != nil {
 +			service.FromContext[log.Factory](h.ctx).Logger().Warn("close retired policy: ", err)
 +		}
 +	}()
@@ -817,9 +954,21 @@ index 0000000..c5207ef
 +func (h *policyHost) RuleSet(tag string) (adapter.RuleSet, bool) {
 +	return h.active.Load().router.RuleSet(tag)
 +}
-+func (h *policyHost) ResetNetwork() {
++func (h *policyHost) ResetNetwork()                          { h.resetNetwork(nil) }
++func (h *policyHost) ResetPolicyNetwork(ctx context.Context) { h.resetNetwork(ctx) }
++
++func (h *policyHost) resetNetwork(ctx context.Context) {
 +	v, release := h.pin(nil)
 +	defer release()
++	// Interface changes notify and reset the same pinned generation. Manual
++	// selection only resets the two client pools and the active DNS router.
++	if ctx != nil {
++		for _, out := range v.out.Outbounds() {
++			if listener, ok := out.(adapter.InterfaceUpdateListener); ok {
++				listener.InterfaceUpdated(ctx)
++			}
++		}
++	}
 +	v.router.ResetNetwork()
 +	service.FromContext[adapter.HTTPClientManager](h.ctx).ResetNetwork()
 +}
@@ -987,13 +1136,16 @@ index 0000000..c5207ef
 +		return net.ErrClosed
 +	}
 +	previous := h.active.Load()
-+	next := &policyVersion{scope: adapter.NewScope(h.ctx, s.logger)}
++	next := &policyVersion{activity: adapter.NewPolicyActivity(h.ctx), scope: adapter.NewScope(h.ctx, s.logger)}
 +	if err := s.preparePolicy(previous, next, options); err != nil {
-+		return errors.Join(err, next.scope.Close())
++		return errors.Join(err, next.close())
 +	}
 +	if err := persist(); err != nil {
-+		return errors.Join(err, next.scope.Close())
++		return errors.Join(err, next.close())
 +	}
++	// No retiring job may publish a result after the swap. Retire does
++	// not wait for network I/O and never closes data-plane connections.
++	previous.activity.Retire()
 +	h.commits.Lock()
 +	h.mu.Lock()
 +	h.versions[next] = struct{}{}
@@ -1014,13 +1166,15 @@ index 0000000..c5207ef
 +	}
 +	// Invalidate pooled connections held by permanent services, too.
 +	service.FromContext[adapter.HTTPClientManager](h.ctx).ResetNetwork()
-+	h.monitor.PolicyChanged()
 +	next.dns.ClearCache()
++	next.activity.Activate()
++	h.monitor.PolicyChanged()
 +	return nil
 +}
 +
 +func (s *Box) preparePolicy(old, v *policyVersion, o option.Options) error {
 +	ctx := service.ExtendContext(v.scope.Context())
++	service.MustRegisterPtr(ctx, v.activity)
 +	factory := s.logFactory
 +	ro := common.PtrValueOrDefault(o.Route)
 +	d := common.PtrValueOrDefault(o.DNS)
@@ -1179,6 +1333,146 @@ index 0000000..c5207ef
 +		return true
 +	}
 +}
+diff --git a/protocol/group/urltest.go b/protocol/group/urltest.go
+index f4063a0..47ff67c 100644
+--- a/protocol/group/urltest.go
++++ b/protocol/group/urltest.go
+@@ -96,5 +96,5 @@ func (s *URLTest) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 		s.group = group
+ 	case adapter.StartStateStarted:
+-		s.group.PostStart()
++		s.group.activity.OnActivate(s.group.PostStart, func() { _ = s.group.Close() })
+ 		scope.Add(s.group.Close)
+ 	}
+@@ -149,8 +149,14 @@ func (s *URLTest) CheckOutbounds() {
+ }
+ 
++func (s *URLTest) DeleteURLTestHistory(tag string) {
++	s.group.activity.Commit(func() { s.group.history.DeleteURLTestHistory(tag) })
++}
++
+ func (s *URLTest) PerformUpdateCheck() {
+-	if s.group.performUpdateCheck() {
+-		s.group.history.NotifyUpdated()
+-	}
++	s.group.activity.Commit(func() {
++		if s.group.performUpdateCheck() {
++			s.group.history.NotifyUpdated()
++		}
++	})
+ }
+ 
+@@ -196,5 +202,5 @@ func (s *URLTest) DialContext(ctx context.Context, network string, destination M
+ 	s.logger.ErrorContext(ctx, err)
+ 	if !E.IsClosedOrCanceled(err) {
+-		s.group.history.DeleteURLTestHistory(RealTag(outbound, N.NetworkName(network)))
++		s.DeleteURLTestHistory(RealTag(outbound, N.NetworkName(network)))
+ 		s.PerformUpdateCheck()
+ 	}
+@@ -217,5 +223,5 @@ func (s *URLTest) ListenPacket(ctx context.Context, destination M.Socksaddr) (ne
+ 	s.logger.ErrorContext(ctx, err)
+ 	if !E.IsClosedOrCanceled(err) {
+-		s.group.history.DeleteURLTestHistory(RealTag(outbound, N.NetworkUDP))
++		s.DeleteURLTestHistory(RealTag(outbound, N.NetworkUDP))
+ 		s.PerformUpdateCheck()
+ 	}
+@@ -224,4 +230,5 @@ func (s *URLTest) ListenPacket(ctx context.Context, destination M.Socksaddr) (ne
+ 
+ type URLTestGroup struct {
++	activity                     *adapter.PolicyActivity
+ 	ctx                          context.Context
+ 	outbound                     adapter.OutboundManager
+@@ -267,4 +274,5 @@ func NewURLTestGroup(ctx context.Context, outboundManager adapter.OutboundManage
+ 	}
+ 	return &URLTestGroup{
++		activity:                     service.PtrFromContext[adapter.PolicyActivity](ctx),
+ 		ctx:                          ctx,
+ 		outbound:                     outboundManager,
+@@ -402,11 +410,20 @@ func (g *URLTestGroup) URLTest(ctx context.Context) (map[string]uint16, error) {
+ 
+ func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint16, error) {
++	ctx, finish, ok := g.activity.Begin(ctx)
++	if !ok {
++		return nil, context.Canceled
++	}
++	defer finish()
+ 	if g.checking.Swap(true) {
+ 		return make(map[string]uint16), nil
+ 	}
+ 	defer g.checking.Store(false)
+-	result := urlTestOutbounds(ctx, g.outbound, g.history, g.logger, g.outbounds, g.link, g.interval, force)
+-	g.performUpdateCheck()
+-	g.history.NotifyUpdated()
++	result := urlTestOutbounds(ctx, g.outbound, g.history, g.logger, g.outbounds, g.link, g.interval, force, g.activity)
++	if !g.activity.Commit(func() {
++		g.performUpdateCheck()
++		g.history.NotifyUpdated()
++	}) {
++		return nil, context.Canceled
++	}
+ 	return result, nil
+ }
+@@ -418,4 +435,5 @@ type urlTestResult struct {
+ 
+ type urlTestBatch struct {
++	activity *adapter.PolicyActivity
+ 	ctx      context.Context
+ 	outbound adapter.OutboundManager
+@@ -432,12 +450,13 @@ type urlTestBatch struct {
+ 
+ func URLTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManager, history *urltest.HistoryStorage, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, force bool) map[string]uint16 {
+-	result := urlTestOutbounds(ctx, outboundManager, history, logger, outbounds, link, interval, force)
++	result := urlTestOutbounds(ctx, outboundManager, history, logger, outbounds, link, interval, force, nil)
+ 	history.NotifyUpdated()
+ 	return result
+ }
+ 
+-func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManager, history *urltest.HistoryStorage, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, force bool) map[string]uint16 {
++func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManager, history *urltest.HistoryStorage, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, force bool, activity *adapter.PolicyActivity) map[string]uint16 {
+ 	b, _ := batch.New(ctx, batch.WithConcurrencyNum[any](10))
+ 	testBatch := &urlTestBatch{
++		activity: activity,
+ 		ctx:      ctx,
+ 		outbound: outboundManager,
+@@ -451,5 +470,7 @@ func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManag
+ 	testBatch.test(outbounds, link, interval, force)
+ 	b.Wait()
+-	history.UpdateURLTestHistory(testBatch.stored, testBatch.deleted)
++	if !activity.Commit(func() { history.UpdateURLTestHistory(testBatch.stored, testBatch.deleted) }) {
++		return nil
++	}
+ 	for _, outboundGroup := range testBatch.groups {
+ 		groupHistory := history.LoadURLTestHistory(RealTag(outboundGroup, N.NetworkTCP))
+@@ -495,6 +516,12 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
+ 				defer cancel()
+ 				testChan := make(chan urlTestResult, 1)
++				// The outer timeout may return before the transport finishes dialing.
++				probeCtx, finish, ok := b.activity.Begin(testCtx)
++				if !ok {
++					return nil, nil
++				}
+ 				go func() {
+-					delay, testErr := urltest.URLTest(testCtx, link, detour)
++					defer finish()
++					delay, testErr := urltest.URLTest(probeCtx, link, detour)
+ 					testChan <- urlTestResult{delay, testErr}
+ 				}()
+diff --git a/route/conn.go b/route/conn.go
+index 66bdcf0..ce4036c 100644
+--- a/route/conn.go
++++ b/route/conn.go
+@@ -299,5 +299,10 @@ func (m *ConnectionManager) deleteURLTestHistory(chain []adapter.Outbound, err e
+ 		return
+ 	}
+-	m.urlTestHistory.DeleteURLTestHistory(chain[len(chain)-1].Tag())
++	tag := chain[len(chain)-1].Tag()
++	if owner, ok := urlTestGroups[0].(interface{ DeleteURLTestHistory(string) }); ok {
++		owner.DeleteURLTestHistory(tag)
++	} else {
++		m.urlTestHistory.DeleteURLTestHistory(tag)
++	}
+ 	for _, group := range slices.Backward(urlTestGroups) {
+ 		group.PerformUpdateCheck()
 diff --git a/route/dns.go b/route/dns.go
 index c68809c..602aecc 100644
 --- a/route/dns.go
@@ -1217,7 +1511,7 @@ index c68809c..602aecc 100644
 +	return r.dns
 +}
 diff --git a/route/network.go b/route/network.go
-index 8a34756..52085ee 100644
+index 8a34756..b93bf7b 100644
 --- a/route/network.go
 +++ b/route/network.go
 @@ -41,4 +41,5 @@ type NetworkManager struct {
@@ -1240,19 +1534,29 @@ index 8a34756..52085ee 100644
 +	}
  	return r.defaultOptions
  }
+@@ -490,4 +495,8 @@ func (r *NetworkManager) ResetNetwork(ctx context.Context) {
+ 	}
+ 
++	if host, ok := r.router.(interface{ ResetPolicyNetwork(context.Context) }); ok {
++		host.ResetPolicyNetwork(ctx)
++		return
++	}
+ 	for _, outbound := range r.outbound.Outbounds() {
+ 		listener, isListener := outbound.(adapter.InterfaceUpdateListener)
 diff --git a/route/reference.go b/route/reference.go
-index 2c24dde..671c5de 100644
+index 2c24dde..b56872a 100644
 --- a/route/reference.go
 +++ b/route/reference.go
-@@ -17,4 +17,7 @@ var _ adapter.LifecycleService = (*ReferenceManager)(nil)
+@@ -17,4 +17,8 @@ var _ adapter.LifecycleService = (*ReferenceManager)(nil)
  
  type ReferenceManager struct {
 +	// One subscription loop serves every policy. Pin the same graph for
 +	// the complete reference walk, including idle-connection cleanup.
 +	CurrentPolicy          func() (*ReferenceManager, func())
++	PermanentClients       adapter.HTTPClientManager
  	ctx                    context.Context
  	logger                 log.ContextLogger
-@@ -114,5 +117,16 @@ func (m *ReferenceManager) loop() {
+@@ -114,5 +118,17 @@ func (m *ReferenceManager) loop() {
  }
  
 +func (m *ReferenceManager) PolicyChanged() {
@@ -1262,6 +1566,7 @@ index 2c24dde..671c5de 100644
 +}
 +
  func (m *ReferenceManager) update() {
++	permanent := m.PermanentClients
 +	if m.CurrentPolicy != nil {
 +		current, release := m.CurrentPolicy()
 +		defer release()
@@ -1269,7 +1574,15 @@ index 2c24dde..671c5de 100644
 +	}
  	var mode string
  	clashMode := service.PtrFromContext[clashmode.Manager](m.ctx)
-@@ -283,4 +297,9 @@ func (m *ReferenceManager) applyKeepIdle(keepIdle map[any]bool, target idleTarge
+@@ -148,4 +164,7 @@ func (m *ReferenceManager) update() {
+ 	}
+ 	referrers := []any{httpClientManager}
++	if permanent != nil {
++		referrers = append(referrers, permanent)
++	}
+ 	for _, inbound := range inboundManager.Inbounds() {
+ 		referrers = append(referrers, inbound)
+@@ -283,4 +302,9 @@ func (m *ReferenceManager) applyKeepIdle(keepIdle map[any]bool, target idleTarge
  
  func (m *ReferenceManager) CloseIdleConnections() {
 +	if m.CurrentPolicy != nil {
@@ -1322,6 +1635,198 @@ index 933b454..ec89739 100644
 +	r.trackers = previous.trackers
 +	r.runtimeState = previous.runtimeState
 +}
+diff --git a/route/rule/rule_set_remote.go b/route/rule/rule_set_remote.go
+index ca5ccc6..7f66c11 100644
+--- a/route/rule/rule_set_remote.go
++++ b/route/rule/rule_set_remote.go
+@@ -40,4 +40,5 @@ type RemoteRuleSetResolver func(tag, url string, options option.RemoteRuleSet) (
+ 
+ type RemoteRuleSet struct {
++	activity            *adapter.PolicyActivity
+ 	ctx                 context.Context
+ 	cancel              context.CancelFunc
+@@ -111,4 +112,5 @@ func (s *RemoteRuleSet) String() string {
+ 
+ func (s *RemoteRuleSet) StartContext(ctx context.Context, startContext *adapter.HTTPStartContext) error {
++	s.activity = service.PtrFromContext[adapter.PolicyActivity](s.ctx)
+ 	s.cacheFile = service.FromContext[adapter.CacheFile](s.ctx)
+ 	var err error
+@@ -247,6 +249,13 @@ func (s *RemoteRuleSet) loadBytes(content []byte) error {
+ }
+ 
+-func (s *RemoteRuleSet) updateOnce() {
+-	err := s.fetch(s.ctx, false)
++func (s *RemoteRuleSet) updateOnce(ctx context.Context) {
++	ctx, cancel := context.WithCancel(ctx)
++	defer cancel()
++	stop := context.AfterFunc(s.ctx, cancel)
++	defer stop()
++	err := s.fetch(ctx, false)
++	if ctx.Err() != nil {
++		return
++	}
+ 	if err != nil {
+ 		s.logger.Error("fetch rule-set ", s.tag, ": ", err)
+@@ -265,5 +274,5 @@ func (s *RemoteRuleSet) fetch(ctx context.Context, isStart bool) error {
+ 			return err
+ 		}
+-		return s.applyContent(content, "")
++		return s.applyContent(content, "", isStart)
+ 	}
+ 	s.logger.Debug("updating rule-set ", s.tag, " from URL: ", s.url)
+@@ -286,18 +295,20 @@ func (s *RemoteRuleSet) fetch(ctx context.Context, isStart bool) error {
+ 	case http.StatusOK:
+ 	case http.StatusNotModified:
+-		s.lastUpdated = time.Now()
+-		if s.cacheFile != nil {
+-			savedRuleSet := s.cacheFile.LoadRuleSet(s.tag)
+-			if savedRuleSet != nil {
+-				savedRuleSet.LastUpdated = s.lastUpdated
+-				savedRuleSet.URLHash = s.urlHash[:]
+-				err = s.cacheFile.SaveRuleSet(s.tag, savedRuleSet)
+-				if err != nil {
+-					s.logger.Error("save rule-set updated time: ", err)
+-					return nil
+-				}
++		// Do not update a same-tag entry that now belongs to another URL.
++		s.saveWhenPublished(isStart, func() {
++			s.lastUpdated = time.Now()
++			if s.cacheFile == nil {
++				return
+ 			}
+-		}
+-		s.logger.Info("update rule-set ", s.tag, ": not modified")
++			saved := s.cacheFile.LoadRuleSet(s.tag)
++			if saved == nil || (len(saved.URLHash) > 0 && !bytes.Equal(saved.URLHash, s.urlHash[:])) {
++				return
++			}
++			saved.LastUpdated = s.lastUpdated
++			saved.URLHash = s.urlHash[:]
++			if err := s.cacheFile.SaveRuleSet(s.tag, saved); err != nil {
++				s.logger.Error("save rule-set updated time: ", err)
++			}
++		})
+ 		return nil
+ 	default:
+@@ -308,23 +319,48 @@ func (s *RemoteRuleSet) fetch(ctx context.Context, isStart bool) error {
+ 		return err
+ 	}
+-	return s.applyContent(content, response.Header.Get("Etag"))
++	return s.applyContent(content, response.Header.Get("Etag"), isStart)
+ }
+ 
+-func (s *RemoteRuleSet) applyContent(content []byte, etag string) error {
+-	err := s.loadBytes(content)
+-	if err != nil {
+-		return err
++func (s *RemoteRuleSet) saveWhenPublished(initial bool, save func()) {
++	if initial {
++		s.activity.OnActivate(save, nil)
++	} else {
++		s.activity.Commit(save)
+ 	}
+-	if etag != "" {
++}
++
++func (s *RemoteRuleSet) applyContent(content []byte, etag string, initial bool) error {
++	// Startup needs the candidate's metadata to validate routing and WiFi
++	// dependencies, but must not replace the running policy's disk cache.
++	if initial {
++		if err := s.loadBytes(content); err != nil {
++			return err
++		}
++		s.lastUpdated = time.Now()
+ 		s.lastEtag = etag
++		if s.cacheFile != nil {
++			s.saveWhenPublished(true, func() { s.saveContent(content) })
++		}
++		return nil
+ 	}
+-	s.lastUpdated = time.Now()
++	var err error
++	if !s.activity.Commit(func() {
++		err = s.loadBytes(content)
++		if err != nil {
++			return
++		}
++		s.lastUpdated = time.Now()
++		if etag != "" {
++			s.lastEtag = etag
++		}
++		s.saveContent(content)
++	}) {
++		return context.Canceled
++	}
++	return err
++}
++func (s *RemoteRuleSet) saveContent(content []byte) {
+ 	if s.cacheFile != nil {
+-		err = s.cacheFile.SaveRuleSet(s.tag, &adapter.SavedBinary{
+-			LastUpdated: s.lastUpdated,
+-			Content:     content,
+-			LastEtag:    s.lastEtag,
+-			URLHash:     s.urlHash[:],
+-		})
++		err := s.cacheFile.SaveRuleSet(s.tag, &adapter.SavedBinary{LastUpdated: s.lastUpdated, Content: content, LastEtag: s.lastEtag, URLHash: s.urlHash[:]})
+ 		if err != nil {
+ 			s.logger.Error("save rule-set cache: ", err)
+@@ -332,5 +368,4 @@ func (s *RemoteRuleSet) applyContent(content []byte, etag string) error {
+ 	}
+ 	s.logger.Info("updated rule-set ", s.tag)
+-	return nil
+ }
+ 
+diff --git a/route/rule/rule_set_updater.go b/route/rule/rule_set_updater.go
+index 66148c6..f548470 100644
+--- a/route/rule/rule_set_updater.go
++++ b/route/rule/rule_set_updater.go
+@@ -7,4 +7,5 @@ import (
+ 
+ 	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing/service"
+ )
+ 
+@@ -35,5 +36,15 @@ func NewRuleSetUpdater(ctx context.Context, ruleSets []adapter.RuleSet) *RuleSet
+ 
+ func (u *RuleSetUpdater) Start() {
+-	go u.loopUpdate()
++	activity := service.PtrFromContext[adapter.PolicyActivity](u.ctx)
++	activity.OnActivate(func() {
++		ctx, finish, ok := activity.Begin(u.ctx)
++		if !ok {
++			return
++		}
++		go func() {
++			defer finish()
++			u.loopUpdate(ctx)
++		}()
++	}, u.cancel)
+ }
+ 
+@@ -43,5 +54,5 @@ func (u *RuleSetUpdater) Close() error {
+ }
+ 
+-func (u *RuleSetUpdater) loopUpdate() {
++func (u *RuleSetUpdater) loopUpdate(ctx context.Context) {
+ 	nextUpdates := make([]time.Time, len(u.ruleSets))
+ 	for i, ruleSet := range u.ruleSets {
+@@ -52,5 +63,5 @@ func (u *RuleSetUpdater) loopUpdate() {
+ 	for {
+ 		select {
+-		case <-u.ctx.Done():
++		case <-ctx.Done():
+ 			return
+ 		case <-timer.C:
+@@ -62,5 +73,8 @@ func (u *RuleSetUpdater) loopUpdate() {
+ 				continue
+ 			}
+-			ruleSet.updateOnce()
++			if ctx.Err() != nil {
++				return
++			}
++			ruleSet.updateOnce(ctx)
+ 			nextUpdates[i] = now.Add(ruleSet.updateInterval)
+ 			updated = true
 diff --git a/service/api/runtime_node_exposure.go b/service/api/runtime_node_exposure.go
 index bb6b0ef..538b212 100644
 --- a/service/api/runtime_node_exposure.go

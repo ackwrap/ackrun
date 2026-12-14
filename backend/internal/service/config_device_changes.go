@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -51,6 +52,7 @@ func deviceBindings(snapshot *coreConfigSnapshot) (map[string]deviceBinding, err
 		delete(out, "tag")
 		targets[tag] = out
 	}
+	digests := make(map[string]string)
 	devices, err := enabledDeviceRulesFrom(policy.Rules)
 	if err != nil {
 		return nil, err
@@ -66,14 +68,14 @@ func deviceBindings(snapshot *coreConfigSnapshot) (map[string]deviceBinding, err
 				return nil, errors.New("device policy needs one fixed exit")
 			}
 			tag, _ := tags[0].(string)
-			if targets[tag] == nil || tag == "direct" {
+			if tag == "" || tag == "direct" || targets[tag]["type"] == "direct" {
 				return nil, errors.New("device exit is missing")
 			}
-			data, err := json.Marshal(targets[tag])
+			digest, err := deviceExitDigest(tag, targets, digests)
 			if err != nil {
 				return nil, err
 			}
-			exit = group.NodeUIDs + ":" + coreConfigDigest(data)
+			exit = group.NodeUIDs + ":" + digest
 			break
 		}
 		if exit == "" {
@@ -93,6 +95,50 @@ func deviceBindings(snapshot *coreConfigSnapshot) (map[string]deviceBinding, err
 		}
 	}
 	return bindings, nil
+}
+
+// Resolve only the fixed node's dependency graph. Generated tags can be
+// renamed or reused, so compare the referenced configurations in their place.
+// An empty cached digest marks a node on the current path.
+func deviceExitDigest(tag string, targets map[string]map[string]any, digests map[string]string) (string, error) {
+	if digest, seen := digests[tag]; seen {
+		if digest == "" {
+			return "", errors.New("cyclic device exit dependency")
+		}
+		return digest, nil
+	}
+	target := maps.Clone(targets[tag])
+	if target == nil || tag == "" {
+		return "", errors.New("missing device exit dependency")
+	}
+	digests[tag] = ""
+	for _, key := range []string{"detour", "default"} {
+		if ref, _ := target[key].(string); ref != "" {
+			digest, err := deviceExitDigest(ref, targets, digests)
+			if err != nil {
+				return "", err
+			}
+			target[key] = digest
+		}
+	}
+	if members, ok := target["outbounds"].([]any); ok {
+		resolved := make([]string, len(members))
+		for i, member := range members {
+			ref, _ := member.(string)
+			digest, err := deviceExitDigest(ref, targets, digests)
+			if err != nil {
+				return "", err
+			}
+			resolved[i] = digest
+		}
+		target["outbounds"] = resolved
+	}
+	data, err := json.Marshal(target)
+	if err != nil {
+		return "", err
+	}
+	digests[tag] = coreConfigDigest(data)
+	return digests[tag], nil
 }
 
 func deviceConfigChanges(before, after *coreConfigSnapshot) (DeviceConfigChanges, error) {

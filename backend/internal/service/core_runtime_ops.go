@@ -179,7 +179,7 @@ func (core *embeddedLibraryInstance) selectProxy(tag, member string) error {
 		tag,
 		previousTag,
 	)
-	if router := core.Router(); router != nil {
+	if router := singservice.FromContext[adapter.Router](core.ctx); router != nil {
 		router.ResetNetwork()
 	}
 	dnsCleared := false

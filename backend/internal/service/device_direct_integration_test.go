@@ -2,13 +2,16 @@ package service
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -169,12 +172,14 @@ func TestDeviceDirectDomainsWithAvailableCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var live embeddedPolicyReloader
 	if core == "" {
 		instance, err := NewEmbeddedCore().New(t.Context(), data, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer instance.Close()
+		live = instance.(embeddedPolicyReloader)
 		if err := instance.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -291,6 +296,38 @@ func TestDeviceDirectDomainsWithAvailableCore(t *testing.T) {
 	}
 	if got, err := request("127.0.0.3", "127.0.0.1", "notallowed.example"); err != nil || got != "Device B" {
 		t.Fatalf("second exit after node failure: %q %v", got, err)
+	}
+
+	if live == nil {
+		return
+	}
+	// Replace the device's whitelist in both DNS and routing while its
+	// fixed node is still offline. Keep the existing listener and FakeIP.
+	updated := bytes.ReplaceAll(data, []byte(`"allowed.example"`), []byte(`"new.example"`))
+	revoke := func(source netip.Addr, _ string) bool { return source == netip.MustParseAddr("127.0.0.2") }
+	rejected := errors.New("snapshot write failed")
+	if err := live.replacePolicy(updated, func() error { return rejected }, revoke); !errors.Is(err, rejected) {
+		t.Fatalf("rejected whitelist: %v", err)
+	}
+	if got, err := request("127.0.0.2", fake, "allowed.example"); err != nil || got != "direct" {
+		t.Fatalf("failed publication lost approved whitelist: %q %v", got, err)
+	}
+	if got, err := request("127.0.0.2", "127.0.0.1", "new.example"); err == nil || os.IsTimeout(err) {
+		t.Fatalf("unpublished whitelist took effect: %q %v", got, err)
+	}
+	if err := live.replacePolicy(updated, func() error { return nil }, revoke); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"127.0.0.1", fake} {
+		if got, err := request("127.0.0.2", target, "allowed.example"); err == nil || os.IsTimeout(err) {
+			t.Fatalf("revoked whitelist allowed traffic through %s: %q %v", target, got, err)
+		}
+	}
+	if got, err := request("127.0.0.2", "127.0.0.1", "new.example"); err != nil || got != "direct" {
+		t.Fatalf("approved whitelist was not applied: %q %v", got, err)
+	}
+	if got, err := request("127.0.0.3", "127.0.0.1", "new.example"); err != nil || got != "Device B" {
+		t.Fatalf("updated whitelist affected second device: %q %v", got, err)
 	}
 }
 
