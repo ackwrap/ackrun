@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { dockFrames } from "@/utils/dockMotion";
 
 const props = defineProps<{ active: string | number }>();
 const thumb = ref<HTMLElement>();
@@ -24,15 +23,45 @@ function slideDock(
   el: HTMLElement,
   layer: HTMLElement,
   from: DOMRect,
-  width: number,
-  height: number,
   dx: number,
   dy: number,
 ) {
-  const { lens, ink } = dockFrames(from, width, height, dx, dy);
+  const { offsetLeft: x, offsetTop: y, offsetWidth: w, offsetHeight: h } = el;
+  const stretch = Math.min(w * 0.56, Math.abs(dx) * 0.56);
+  const frames = [
+    // time, travel, extra width, vertical lift
+    [0, 0, 0, 0],
+    [0.16, 0.38, 0.93, 1],
+    [0.32, 0.78, 1, 0.96],
+    [0.52, 1.018, 0.45, 0.66],
+    [0.73, 1.007, -0.035, -0.08],
+    [1, 1, 0, 0],
+  ].map(([offset, travel, pull, lift]) => {
+    const width = w + (from.width - w) * (1 - travel) + pull * stretch;
+    const height = h + (from.height - h) * (1 - travel) + lift * 5;
+    const left = x + dx * (1 - travel) + (w - width) / 2;
+    const top = y + dy * (1 - travel) + (h - height) / 2;
+    return { offset, left, top, width, height };
+  });
   el.setAttribute("data-moving", "");
-  motion = el.animate(lens, 350);
-  inkMotion = layer.animate(ink, 350);
+  motion = el.animate(
+    frames.map(({ offset, left, top, width, height }) => ({
+      offset,
+      left: left + "px",
+      top: top + "px",
+      width: width + "px",
+      height: height + "px",
+    })),
+    350,
+  );
+  inkMotion = layer.animate(
+    frames.map(({ offset, left, top }) => ({
+      offset,
+      left: -left + "px",
+      top: -top + "px",
+    })),
+    350,
+  );
   const running = motion;
   running.onfinish = () => {
     if (motion === running) cancel();
@@ -58,8 +87,6 @@ function place(animate = false, destination?: HTMLElement) {
   const to = selected.getBoundingClientRect();
   const width = selected.offsetWidth;
   const height = selected.offsetHeight;
-  const left = selected.offsetLeft;
-  const top = selected.offsetTop;
   if (!width || !height) return;
   const ready = el.style.visibility === "visible";
   const dx = from.left + from.width / 2 - to.left - to.width / 2;
@@ -68,38 +95,32 @@ function place(animate = false, destination?: HTMLElement) {
     !animate &&
     !ink.value &&
     ready &&
-    el.offsetLeft === left &&
-    el.offsetTop === top &&
+    el.offsetLeft === selected.offsetLeft &&
+    el.offsetTop === selected.offsetTop &&
     el.offsetWidth === width &&
     el.offsetHeight === height
   )
     return;
-  // Read the entire destination before changing layout, including the
-  // track-sized artwork behind the mobile lens.
-  const layer = ink.value;
-  const trackWidth = layer ? track.clientWidth : 0;
-  const trackHeight = layer ? track.clientHeight : 0;
   cancel();
   Object.assign(el.style, {
     transform: "",
-    left: left + "px",
-    top: top + "px",
+    left: selected.offsetLeft + "px",
+    top: selected.offsetTop + "px",
     width: width + "px",
     height: height + "px",
     visibility: "visible",
   });
-  if (layer) {
-    Object.assign(layer.style, {
+  if (ink.value) {
+    Object.assign(ink.value.style, {
       transform: "",
-      left: -left + "px",
-      top: -top + "px",
-      width: trackWidth + "px",
-      height: trackHeight + "px",
-      transformOrigin: `${left + width / 2}px ${top + height / 2}px`,
+      left: -selected.offsetLeft + "px",
+      top: -selected.offsetTop + "px",
+      width: track.clientWidth + "px",
+      height: track.clientHeight + "px",
     });
   }
   if (!ready || !animate || reduced.matches || Math.hypot(dx, dy) < 1) return;
-  if (layer) return slideDock(el, layer, from, width, height, dx, dy);
+  if (ink.value) return slideDock(el, ink.value, from, dx, dy);
   // Start at the current painted bounds, even if a second tap interrupts us.
   const vertical = Math.abs(dy) > Math.abs(dx);
   const frame = (
