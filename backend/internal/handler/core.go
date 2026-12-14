@@ -47,7 +47,17 @@ func (h *CoreHandler) Stop(c *gin.Context) {
 }
 
 func (h *CoreHandler) Restart(c *gin.Context) {
-	resp, err := h.singbox.Restart()
+	var resp *model.ActionResponse
+	var err error
+	if h.reconciler != nil {
+		resp, err = h.reconciler.Restart(h.singbox)
+	} else {
+		resp, err = h.singbox.Restart()
+	}
+	if errors.Is(err, service.ErrStaleConfirmation) || errors.Is(err, service.ErrConfigConfirmation) {
+		apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "CONFIG_REVIEW_CHANGED", Message: "Configuration changed, review again"}})
+		return
+	}
 	if err != nil {
 		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "CORE_RESTART_FAILED", Message: err.Error()},

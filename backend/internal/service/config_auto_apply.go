@@ -161,13 +161,19 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 		if err != nil {
 			return nil, err
 		}
-		if state.reviewOnly && changes == (DeviceConfigChanges{}) {
+		if state.intent == reconcileReview && changes == (DeviceConfigChanges{}) {
 			if before != nil && bytes.Equal(before.Data, after.Data) {
 				return nil, errAlreadyApplied
 			}
 			changes.Replacement = true
 		}
-		if changes != (DeviceConfigChanges{}) && digest != revision {
+		// Recheck the actual diff under the lifecycle lock. A stale or
+		// incomplete persisted summary must not grant device approval.
+		restartMismatch := state.intent == reconcileRestart && !changes.restartOnly()
+		if restartMismatch && changes == (DeviceConfigChanges{}) {
+			return nil, ErrStaleConfirmation
+		}
+		if changes != (DeviceConfigChanges{}) && (digest != revision || restartMismatch) {
 			state.Changes = &changes
 			state.Revision = digest
 			return nil, ErrConfigConfirmation

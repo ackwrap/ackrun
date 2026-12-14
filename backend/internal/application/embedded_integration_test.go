@@ -177,6 +177,33 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	}
 	assertRunning()
 
+	// Manual restart must not approve an edit made since the review.
+	next := reserveEmbeddedTestPort(t)
+	nextAddr := next.Addr().String()
+	nextPort := next.Addr().(*net.TCPAddr).Port
+	_ = next.Close()
+	request(http.MethodPost, "/core/reload-config", http.StatusConflict)
+	writeConfig(nextPort, "")
+	request(http.MethodPost, "/core/restart", http.StatusConflict)
+	assertRunning()
+	request(http.MethodPost, "/core/restart", http.StatusOK)
+	assertListenerReleased(t, mixedAddr)
+	mixedAddr, mixedPort = nextAddr, nextPort
+	assertRunning()
+	var restarted service.ConfigReconcileState
+	if err := json.Unmarshal([]byte(request(http.MethodGet, "/config/reconcile", http.StatusOK)), &restarted); err != nil ||
+		restarted.Status != "succeeded" || restarted.Applied != "restart" || restarted.Revision != "" {
+		t.Fatalf("manual restart left a pending review: %+v", restarted)
+	}
+	writeConfig(busy.Addr().(*net.TCPAddr).Port, "")
+	request(http.MethodPost, "/core/reload-config", http.StatusConflict)
+	request(http.MethodPost, "/core/restart", http.StatusInternalServerError)
+	if err := json.Unmarshal([]byte(request(http.MethodGet, "/config/reconcile", http.StatusOK)), &restarted); err != nil ||
+		restarted.Status != "failed" || restarted.Error == "" {
+		t.Fatal("failed manual restart lost its retry state")
+	}
+	assertRunning()
+
 	writeConfig(mixedPort, "")
 	request(http.MethodPost, "/core/restart", http.StatusOK)
 	assertRunning()

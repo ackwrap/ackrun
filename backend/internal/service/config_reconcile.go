@@ -29,16 +29,26 @@ type reconcileRecord struct {
 	Queued  bool                  `json:"queued,omitempty"`
 }
 
+// Intent is local to a single run. Restoring a pending review must never
+// restore permission to apply it.
+type reconcileIntent uint8
+
+const (
+	reconcileApply reconcileIntent = iota
+	reconcileReview
+	reconcileRestart
+)
+
 type ConfigReconcileState struct {
-	Applied    string `json:"applied,omitempty"`
-	reviewOnly bool
-	ProxyMode  string               `json:"proxy_mode,omitempty"`
-	Status     string               `json:"status"`
-	Revision   string               `json:"revision,omitempty"`
-	Changes    *DeviceConfigChanges `json:"changes,omitempty"`
-	Selected   bool                 `json:"selected,omitempty"`
-	Stopped    bool                 `json:"stopped,omitempty"`
-	Error      string               `json:"error,omitempty"`
+	Applied   string `json:"applied,omitempty"`
+	intent    reconcileIntent
+	ProxyMode string               `json:"proxy_mode,omitempty"`
+	Status    string               `json:"status"`
+	Revision  string               `json:"revision,omitempty"`
+	Changes   *DeviceConfigChanges `json:"changes,omitempty"`
+	Selected  bool                 `json:"selected,omitempty"`
+	Stopped   bool                 `json:"stopped,omitempty"`
+	Error     string               `json:"error,omitempty"`
 }
 
 // ConfigReconcileService coalesces data mutations into one validated config update.
@@ -158,14 +168,14 @@ func (svc *ConfigReconcileService) runPending() {
 	pending := svc.State()
 	if pending.manualPending() {
 		svc.setWaiting(&pending)
-		_, next, _ := svc.execute(strings.Join(reasons, ","), false, "", false)
+		_, next, _ := svc.execute(strings.Join(reasons, ","), false, "", reconcileApply)
 		if next.Status != "succeeded" {
 			svc.setWaiting(&next)
 		} else {
 			svc.setWaiting(nil)
 		}
 		if pending.Selected && pending.Status == "confirmation_required" && next.Status == "succeeded" {
-			svc.execute("refresh selection", true, "", true)
+			svc.execute("refresh selection", true, "", reconcileReview)
 		} else {
 			svc.publish(pending, "review")
 		}
@@ -233,6 +243,27 @@ func (svc *ConfigReconcileService) switchMode(mode, revision string) error {
 	return err
 }
 
+// Restart applies an outstanding restart-only review through the same
+// revision checks as Resolve. Other reviews stay pending across a restart
+// of the applied snapshot. Scheduled restarts never enter this path.
+func (svc *ConfigReconcileService) Restart(core *SingboxService) (*model.ActionResponse, error) {
+	pending := svc.State()
+	if pending.Status != "confirmation_required" || pending.Revision == "" || pending.Stopped ||
+		pending.ProxyMode != "" || pending.Changes == nil || !pending.Changes.restartOnly() {
+		return core.Restart()
+	}
+	svc.runMu.Lock()
+	defer svc.runMu.Unlock()
+	if current := svc.State(); current.Status != pending.Status || current.Revision != pending.Revision {
+		return nil, ErrStaleConfirmation
+	}
+	reply, _, err := svc.execute("core.restart", pending.Selected, pending.Revision, reconcileRestart)
+	if err == nil {
+		svc.resumeWaiting()
+	}
+	return reply, err
+}
+
 func (svc *ConfigReconcileService) ReloadSelected() (*model.ActionResponse, error) {
 	svc.runMu.Lock()
 	defer svc.runMu.Unlock()
@@ -255,7 +286,7 @@ func (svc *ConfigReconcileService) setWaiting(state *ConfigReconcileState) {
 }
 
 func (svc *ConfigReconcileService) run(reason string, selected bool, revision string) (*model.ActionResponse, ConfigReconcileState, error) {
-	reply, state, err := svc.execute(reason, selected, revision, false)
+	reply, state, err := svc.execute(reason, selected, revision, reconcileApply)
 	if err == nil {
 		svc.resumeWaiting()
 		state = svc.State()
@@ -278,18 +309,18 @@ func (svc *ConfigReconcileService) resumeWaiting() bool {
 	}
 	// Re-evaluate against the new baseline. A previous failure (for
 	// example a missing snapshot) may have been fixed by this operation.
-	svc.execute("refresh review", waiting.Selected, "", true)
+	svc.execute("refresh review", waiting.Selected, "", reconcileReview)
 	return true
 }
 
-func (svc *ConfigReconcileService) execute(reason string, selected bool, revision string, reviewOnly bool) (*model.ActionResponse, ConfigReconcileState, error) {
-	state := ConfigReconcileState{Status: "started", Selected: selected, reviewOnly: reviewOnly}
+func (svc *ConfigReconcileService) execute(reason string, selected bool, revision string, intent reconcileIntent) (*model.ActionResponse, ConfigReconcileState, error) {
+	state := ConfigReconcileState{Status: "started", Selected: selected, intent: intent}
 	svc.publish(state, reason)
 	reply, err := svc.generator.publishChanges(selected, revision, &state)
 	if errors.Is(err, errAlreadyApplied) {
 		err = nil
 	}
-	state.reviewOnly = false
+	state.intent = reconcileApply
 	switch {
 	case errors.Is(err, ErrConfigConfirmation):
 		state.Status = "confirmation_required"
