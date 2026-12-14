@@ -54,9 +54,29 @@ const configActionsEl = ref<HTMLElement | null>(null);
 const pairingHelpId = useId();
 const topbarInnerEl = ref<HTMLElement | null>(null);
 const topbarHostEl = ref<HTMLElement | null>(null);
-const meshTabs = computed(() =>
-  topbarInnerEl.value?.querySelector<HTMLElement>('.main-nav[role="tablist"]'),
-);
+const meshTabs = ref<HTMLElement | null>(null);
+const meshTabIndex = ref(-1);
+
+// AckTier owns the tab state. Read its committed selection after both tab
+// clicks and in-panel navigation, including changes to the optional ACL tab.
+function syncMeshTabs() {
+  const track = topbarInnerEl.value?.querySelector<HTMLElement>(
+    '.main-nav[role="tablist"]',
+  );
+  const tabs = Array.from(
+    track?.querySelectorAll<HTMLElement>(':scope > [role="tab"]') ?? [],
+  );
+  const index = tabs.findIndex(
+    (tab) => tab.getAttribute("aria-selected") === "true",
+  );
+  if (track === meshTabs.value && index === meshTabIndex.value) return;
+  meshTabs.value = track ?? null;
+  meshTabIndex.value = index;
+  if (track && track.scrollWidth > track.clientWidth) {
+    tabs[index]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
 let enrollmentResetCount = 0;
 let centerRequestSeq = 0;
 
@@ -101,6 +121,7 @@ function bindClientRef(instance: unknown) {
   topbarInnerEl.value =
     root?.querySelector<HTMLElement>(".topbar-inner") ?? null;
   topbarHostEl.value = root?.querySelector<HTMLElement>(".topbar") ?? null;
+  syncMeshTabs();
   const trustInput = root?.querySelector<HTMLTextAreaElement>(
     `textarea[placeholder*='"ownerPublicKey"']`,
   );
@@ -279,6 +300,7 @@ onMounted(() => {
       :key="clientInstanceKey"
       :ref="bindClientRef"
       :bridge="bridge"
+      @vue:updated="syncMeshTabs"
     >
       <template v-if="policyMode === 'host'" #policy="slotProps">
         <AckTierP2PPolicyPanel
@@ -295,7 +317,7 @@ onMounted(() => {
       </template>
     </AckTierClient>
     <Teleport v-if="meshTabs" :to="meshTabs">
-      <GlassSelection />
+      <GlassSelection :key="clientInstanceKey" :active="meshTabIndex" />
     </Teleport>
     <Teleport v-if="configActionsEl" :to="configActionsEl">
       <div class="aw-acktier-pairing-help">
