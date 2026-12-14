@@ -770,10 +770,6 @@ func TestRuleSubscriptionReloadUsesNewContentWithSameID(t *testing.T) {
 	if bytes.Equal(first, next) || !bytes.Equal(next, gencfg("second.invalid")) {
 		t.Fatal("cache revision is not content based")
 	}
-	if _, err := core.reloadConfig(func() (*coreLaunchConfig, error) {
-		return core.checkCoreLaunch(&coreConfigSnapshot{Data: next, BaseDigest: core.embeddedRun.snapshot.BaseDigest})
-	}); err != nil {
-		t.Fatal(err)
-	}
+	publishTestPolicy(t, core, next, nil)
 	check("second.invalid", "first.invalid")
 }

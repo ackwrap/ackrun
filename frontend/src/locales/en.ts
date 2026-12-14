@@ -1,4 +1,14 @@
 const english: Record<string, string> = {
+  "配置已生效，dnsmasq 缓存清理失败，请重试":
+    "Configuration applied. Retry clearing the dnsmasq cache.",
+  "配置已生效，核心未重启": "Configuration applied without restarting the core",
+  "配置已生效，核心已重启": "Configuration applied and core restarted",
+  "配置需重启核心，等待确认": "Core restart awaiting approval",
+  "确认后将重启核心，现有连接会中断。":
+    "Confirming will restart the core and interrupt current connections.",
+  确认并重启核心: "Apply and restart core",
+  "受影响设备的旧连接将断开，重新连接后使用新策略。":
+    "Affected devices will reconnect using the new policy.",
   "缺少可用节点，请添加或启用节点后重试": "Add or enable a node, then retry",
   "当前配置没有可核对的受管记录，应用将替换现有配置。":
     "This configuration has no verifiable managed record. Applying will replace it.",

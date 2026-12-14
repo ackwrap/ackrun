@@ -44,6 +44,7 @@ type embeddedRun struct {
 	dnsmasqTakeover bool
 	deviceDNSCIDRs  []string
 
+	pendingDNSFlush  bool       // lifecycleMu; retry only the dnsmasq cache flush
 	unconfirmedRules ruleTables // lifecycleMu; live tables may differ from config
 }
 

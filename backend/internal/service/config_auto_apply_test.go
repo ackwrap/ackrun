@@ -2,14 +2,21 @@ package service
 
 import (
 	"bytes"
+	"net/netip"
 	"os"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
+type autoPolicyFixture struct{ embeddedInstanceFixture }
+
+func (autoPolicyFixture) replacePolicy(_ []byte, persist func() error, _ func(netip.Addr, string) bool) error {
+	return persist()
+}
+
 func TestAutomaticPublicationAppliesOnlyValidChanges(t *testing.T) {
-	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) { return embeddedInstanceFixture{}, nil }})
+	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) { return autoPolicyFixture{}, nil }})
 	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +59,7 @@ func TestAutomaticPublicationAppliesOnlyValidChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.reconcile("rules")
-	if svc.State().Status != "succeeded" || !core.IsRunning() || !bytes.Contains(core.embeddedRun.config, []byte("auto.example")) {
+	if svc.State().Status != "succeeded" || svc.State().Applied != "hot" || !core.IsRunning() || !bytes.Contains(core.embeddedRun.config, []byte("auto.example")) {
 		t.Fatalf("new rule not live: %+v", svc.State())
 	}
 	before, err := os.ReadFile(g.paths.AppliedCoreConfigPath())
@@ -88,7 +95,7 @@ func (svc *ConfigReconcileService) reconcile(reason string) {
 }
 
 func TestInterruptedManualRetryPreservesSelection(t *testing.T) {
-	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) { return embeddedInstanceFixture{}, nil }})
+	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) { return autoPolicyFixture{}, nil }})
 	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)

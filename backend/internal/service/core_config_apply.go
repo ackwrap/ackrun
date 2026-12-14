@@ -10,6 +10,7 @@ import (
 )
 
 type coreLaunchConfig struct {
+	publication *policyPublication
 	snapshot    *coreConfigSnapshot
 	runtimeData []byte
 	network     activeTUNState

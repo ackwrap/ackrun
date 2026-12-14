@@ -5,8 +5,11 @@ package service
 import (
 	"bytes"
 	"errors"
+	"net/netip"
 	"os"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
 )
@@ -450,4 +453,91 @@ func TestStaleProxyModeReview(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Exercise approval with a running TUN and nftables fixture. No OS network
+// state, live device or public resolver is involved.
+type deviceLiveFixture struct {
+	embeddedInstanceFixture
+	revocations []func(netip.Addr, string) bool
+	reject      bool
+}
+
+func (d *deviceLiveFixture) replacePolicy(_ []byte, persist func() error, revoke func(netip.Addr, string) bool) error {
+	if d.reject {
+		return errors.New("synthetic live update failure")
+	}
+	if err := persist(); err != nil {
+		return err
+	}
+	d.revocations = append(d.revocations, revoke)
+	return nil
+}
+func TestAutomaticDeviceLivePublication(t *testing.T) {
+	core, g, guard, _, devices := protectedPublicationFixture(t)
+	before, err := core.prepareCoreLaunch(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = core.writeCoreRecoveryIntent(recoverRunning); err != nil {
+		t.Fatal(err)
+	}
+	sources, err := guard.Sources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	core.deviceDNS = &deviceDNSReloadStub{}
+	live := &deviceLiveFixture{}
+	cidrs := slices.Clone(before.network.DeviceDNSCIDRs)
+	slices.Sort(cidrs)
+	run := &embeddedRun{instance: live, config: before.runtimeData, snapshot: before.snapshot, tun: true, deviceDNSCIDRs: cidrs}
+	core.embeddedRun = run
+	core.coreStartedAt = time.Now()
+	core.SetBeforeStopHook(func() { t.Fatal("live publication attempted restart") })
+	svc := NewConfigReconcileService(g, nil)
+	defer svc.Close()
+	setDeviceDirectDomains(t, g.store, devices[0], "fixture.example")
+	svc.reconcile("allowlist")
+	review := svc.State()
+	if review.Changes == nil || review.Changes.Restart || review.Changes.AllowLists != 2 || len(live.revocations) != 0 {
+		t.Fatalf("unexpected review: %+v %+v", review, review.Changes)
+	}
+	live.reject = true
+	if failed, err := svc.Resolve(review.Revision); err == nil || failed.Status != "failed" || core.embeddedRun != run || run.snapshot != before.snapshot {
+		t.Fatal("failed candidate replaced live run")
+	}
+	requireGuardSources(t, guard, sources)
+	live.reject = false
+	review, err = svc.Resolve("")
+	if !errors.Is(err, ErrConfigConfirmation) || review.Changes.Restart || len(live.revocations) != 0 {
+		t.Fatal("retry bypassed device approval")
+	}
+	if state, err := svc.Resolve(review.Revision); err != nil || state.Applied != "hot" || len(live.revocations) != 1 {
+		t.Fatalf("allowlist approval: %v %+v", err, state)
+	}
+	revoke := live.revocations[0]
+	if revoke == nil || !revoke(netip.MustParseAddr("192.168.50.10"), "tun-in") || !revoke(netip.MustParseAddr("fd12:3456::10"), "tun-in") || revoke(netip.MustParseAddr("192.168.50.20"), "tun-in") {
+		t.Fatal("wrong device sessions revoked")
+	}
+	groups, err := g.store.ListProxyCollections()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range groups {
+		if group.RouteRuleID == devices[1].ID {
+			err = NewProxyCollectionService(g.store, nil).Update(group.ID, model.ProxyCollectionRequest{RouteRuleID: group.RouteRuleID, Enabled: true, Type: "selector", SourceType: "manual", NodeUIDs: []string{"node-a"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	svc.reconcile("fixed exit")
+	review = svc.State()
+	if review.Changes == nil || review.Changes.Restart || review.Changes.Exits != 1 || len(live.revocations) != 1 {
+		t.Fatalf("fixed exit review: %+v %+v", review, review.Changes)
+	}
+	if state, err := svc.Resolve(review.Revision); err != nil || state.Applied != "hot" || len(live.revocations) != 2 || !live.revocations[1](netip.MustParseAddr("192.168.50.20"), "tun-in") {
+		t.Fatalf("fixed exit approval: %v %+v", err, state)
+	}
+	requireGuardSources(t, guard, sources)
 }

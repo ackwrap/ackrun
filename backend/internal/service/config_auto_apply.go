@@ -123,6 +123,7 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 			return nil, err
 		}
 		after := plan.snapshot
+		state.Stopped = !core.IsRunning()
 		changes, err := deviceConfigChanges(before, after)
 		if err != nil {
 			return nil, err
@@ -136,6 +137,14 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 		changes.Recovery = recovery != ""
 		if selected && before == nil && after.Manifest == nil && hasSourcePolicy(after.Data) {
 			changes.Unmanaged = true
+		}
+		if !state.Stopped {
+			if err := core.planPublication(plan, before, &changes, state); err != nil {
+				return nil, err
+			}
+			if changes.Restart {
+				operation += ":restart"
+			}
 		}
 		digest, err := s.approvalRevision(operation, before, after, recovery)
 		if err != nil {
@@ -175,7 +184,6 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 			}
 			after.BaseDigest = coreConfigDigest(append([]byte(after.Manifest.Digest), record...))
 		}
-		state.Stopped = !core.IsRunning()
 		return plan, nil
 	})
 	if err == nil && initial != nil {

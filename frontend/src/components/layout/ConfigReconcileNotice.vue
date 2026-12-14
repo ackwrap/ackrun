@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ShieldAlert, RefreshCw } from "lucide-vue-next";
+import Toast from "@/components/ui/Toast.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import { api } from "@/services/api";
 import { translate } from "@/services/i18n";
@@ -12,6 +13,7 @@ const props = defineProps<{
 }>();
 const state = ref<ConfigReconcileState>();
 const reviewing = ref("");
+const result = ref("");
 const busy = ref(false);
 const requestError = ref(false);
 let sequence = 0;
@@ -27,6 +29,13 @@ function update(next: ConfigReconcileState) {
     window.dispatchEvent(
       new CustomEvent("ackwrap:proxy-mode", { detail: next.proxy_mode }),
     );
+  }
+  if (next.status !== "succeeded") result.value = "";
+  else if (state.value && state.value.status !== "succeeded") {
+    if (next.applied === "hot")
+      result.value = translate("配置已生效，核心未重启");
+    if (next.applied === "restart")
+      result.value = translate("配置已生效，核心已重启");
   }
   sequence++;
   if (reviewing.value !== next.revision) reviewing.value = "";
@@ -80,6 +89,12 @@ const message = computed(() => {
           ],
         ),
       ),
+    diff.restart && translate("确认后将重启核心，现有连接会中断。"),
+    !diff.restart &&
+      !state.value?.proxy_mode &&
+      !state.value?.stopped &&
+      (diff.exits || diff.allow_lists || diff.order) &&
+      translate("受影响设备的旧连接将断开，重新连接后使用新策略。"),
     diff.recovery &&
       translate(
         "已应用快照丢失或损坏。确认后将使用所选文件恢复，原设备策略无法完整核对。",
@@ -126,6 +141,7 @@ async function resolve(revision = "") {
 </script>
 
 <template>
+  <Toast :message="result" type="success" @dismiss="result = ''" />
   <div
     v-if="pending || state?.status === 'failed'"
     class="mx-3 mt-2 flex items-center gap-2 rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] shadow-sm sm:mx-6"
@@ -136,10 +152,14 @@ async function resolve(revision = "") {
       requestError
         ? translate("提交未完成，请核对最新配置后重试")
         : pending
-          ? translate("配置变更待确认，尚未应用")
-          : state?.error === "missing_nodes"
-            ? translate("缺少可用节点，请添加或启用节点后重试")
-            : translate("配置未能自动应用，请检查规则、节点和 DNS")
+          ? state?.changes?.restart
+            ? translate("配置需重启核心，等待确认")
+            : translate("配置变更待确认，尚未应用")
+          : state?.error === "dns_flush"
+            ? translate("配置已生效，dnsmasq 缓存清理失败，请重试")
+            : state?.error === "missing_nodes"
+              ? translate("缺少可用节点，请添加或启用节点后重试")
+              : translate("配置未能自动应用，请检查规则、节点和 DNS")
     }}</span>
     <button
       type="button"
@@ -155,7 +175,11 @@ async function resolve(revision = "") {
     :open="!!reviewing && reviewing === state?.revision"
     :title="translate('确认应用配置变更')"
     :message="message"
-    :confirm-text="translate('确认应用')"
+    :confirm-text="
+      state?.changes?.restart
+        ? translate('确认并重启核心')
+        : translate('确认应用')
+    "
     :cancel-text="translate('稍后处理')"
     danger
     above-modal

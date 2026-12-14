@@ -51,7 +51,13 @@ flowchart LR
 
 Rule, strategy, DNS and node changes are validated and applied automatically. Changes to fixed device exits, direct allowlists or protection scope require confirmation. A stopped core stays stopped and uses the approved configuration on its next start.
 
-The service batches edits for about 1.2 seconds. It hot-reloads eligible routing and DNS changes. Structural changes may restart the core and interrupt connections. The previous configuration stays in use during review. A later edit invalidates the earlier approval. If application fails, check node bindings and DNS, then retry. Manual configuration previews and saved files remain available separately.
+The service batches edits for about 1.2 seconds. It can apply ordinary nodes, groups, routes, rule sets, DNS servers and Hosts together while the core runs. After the update, new connections and DNS queries use the new policy. Existing connections normally stay open.
+
+- Approving a change to fixed exits, device allowlists or priority closes affected sessions. A MAC binding change may also disconnect other devices sharing the MAC listeners.
+- Listener ports, TUN routes or exclusions, WireGuard endpoints, FakeIP pools and protection scope may require a restart. Review the changes and choose **Apply and restart core**. The previous configuration stays in use during review. A later edit invalidates the earlier approval.
+- If preparation fails, the previous policy stays active. Check node bindings and DNS, then choose **Retry**. A dnsmasq cache warning means the new policy is already active. Retry to clear the cache.
+
+Manual configuration previews and saved files remain available separately.
 
 ---
 

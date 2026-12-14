@@ -20,9 +20,9 @@ import (
 )
 
 const (
-	coreDefaultProbeURL  = "https://www.gstatic.com/generate_204"
-	coreProbeTimeout     = 10 * time.Second
-	coreMaxProbeTimeout  = 15 * time.Second
+	coreDefaultProbeURL   = "https://www.gstatic.com/generate_204"
+	coreProbeTimeout      = 10 * time.Second
+	coreMaxProbeTimeout   = 15 * time.Second
 	coreGroupProbeWorkers = 10
 )
 
@@ -54,6 +54,8 @@ type embeddedRuntimeOps interface {
 var _ embeddedRuntimeOps = (*embeddedLibraryInstance)(nil)
 
 func (svc *SingboxService) SelectProxy(group, member string) error {
+	svc.lifecycleMu.Lock()
+	defer svc.lifecycleMu.Unlock()
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
 	run := svc.readyEmbeddedRunLocked()

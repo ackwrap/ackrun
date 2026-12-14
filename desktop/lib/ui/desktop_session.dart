@@ -136,6 +136,16 @@ class DesktopSession extends ChangeNotifier {
     if (state['status'] == 'succeeded' &&
         (previous?['status'] != 'succeeded' ||
             previous?['proxy_mode'] != state['proxy_mode'])) {
+      if (previous != null) {
+        final message = switch (state['applied']) {
+          'hot' => strings.configHotApplied,
+          'restart' => strings.configRestartApplied,
+          _ => null,
+        };
+        if (message != null) {
+          onOperation?.call((message: message, succeeded: true));
+        }
+      }
       _debounceReads(connection, [
         _Read.runtime,
         _Read.config,

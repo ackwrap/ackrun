@@ -83,3 +83,16 @@ func TestRuleWriteAutomaticallyPublishesThroughManagementAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func (f *embeddedBridgeFixture) approveRestart() {
+	f.t.Helper()
+	f.api("POST", "/core/reload-config", nil, bridgeAdminToken, 409)
+	var review service.ConfigReconcileState
+	if err := json.Unmarshal(f.api("GET", "/config/reconcile", nil, bridgeAdminToken, 200), &review); err != nil || review.Status != "confirmation_required" || review.Changes == nil || !review.Changes.Restart || review.Revision == "" {
+		f.t.Fatal("structural reload did not request restart approval")
+	}
+	var applied service.ConfigReconcileState
+	if err := json.Unmarshal(f.api("POST", "/config/reconcile", map[string]string{"revision": review.Revision}, bridgeAdminToken, 200), &applied); err != nil || applied.Status != "succeeded" || applied.Applied != "restart" {
+		f.t.Errorf("approved restart did not complete: %v (%s)", err, applied.Status)
+	}
+}

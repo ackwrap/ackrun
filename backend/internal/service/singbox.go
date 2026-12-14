@@ -821,8 +821,14 @@ func (svc *SingboxService) reloadConfig(prepare func() (*coreLaunchConfig, error
 			return nil, err
 		}
 		if unchanged {
+			if plan.publication != nil {
+				plan.publication.state.Applied = "unchanged"
+			}
 			logging.Info("core.reload_config", "Configure with running core, skip load")
 			return &model.ActionResponse{Success: true, Message: "configuration unchanged; core left running"}, nil
+		}
+		if plan.publication != nil && !plan.publication.restart {
+			return svc.publishLivePolicy(plan)
 		}
 		if err := svc.checkCoreStartPermissions(plan); err != nil {
 			return nil, err
@@ -844,6 +850,13 @@ func (svc *SingboxService) reloadConfig(prepare func() (*coreLaunchConfig, error
 			return nil, err
 		}
 		return &model.ActionResponse{Success: true, Message: "core is stopped; config will be used on next start"}, nil
+	}
+	if plan.publication != nil {
+		result, err := svc.restartCoreLaunch(plan, "approved config reload", prior)
+		if err == nil {
+			plan.publication.state.Applied = "restart"
+		}
+		return result, err
 	}
 	if hotReloaded, err := svc.tryHotReloadRules(plan); err != nil {
 		return nil, err

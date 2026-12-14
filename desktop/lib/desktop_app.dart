@@ -613,6 +613,14 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
               'direct' => strings.direct,
               _ => '',
             }}',
+          if (diff['restart'] == true)
+            strings.configRestartReview
+          else if (review['proxy_mode'] == null &&
+              review['stopped'] != true &&
+              (diff['order'] == true ||
+                  (diff['exits'] ?? 0) != 0 ||
+                  (diff['allow_lists'] ?? 0) != 0))
+            strings.configFlowReview,
           if (diff['recovery'] == true) strings.configRecoveryReview,
           if (diff['order'] == true) strings.configOrderReview,
           if (diff['replacement'] == true) strings.configReplacementReview,
@@ -639,7 +647,11 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: Text(strings.apply),
+                child: Text(
+                  diff['restart'] == true
+                      ? strings.configRestartAction
+                      : strings.apply,
+                ),
               ),
             ],
           ),
@@ -821,10 +833,14 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                           Padding(
                             padding: insets.copyWith(top: 0, bottom: 6),
                             child: AckwrapNotice(
-                              message: review['error'] == 'missing_nodes'
+                              message: review['error'] == 'dns_flush'
+                                  ? strings.configDNSFlushFailed
+                                  : review['error'] == 'missing_nodes'
                                   ? strings.enableNodeFirst
                                   : review['status'] == 'failed'
                                   ? strings.configAutoFailed
+                                  : review['changes']?['restart'] == true
+                                  ? strings.configRestartPending
                                   : strings.configPending,
                               isError: review['status'] == 'failed',
                               actionLabel: review['status'] == 'failed'

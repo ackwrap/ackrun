@@ -1,0 +1,743 @@
+diff --git a/box.go b/box.go
+index 7d77557..3a17a48 100644
+--- a/box.go
++++ b/box.go
+@@ -41,4 +41,5 @@ var _ adapter.SimpleLifecycle = (*Box)(nil)
+ 
+ type Box struct {
++	policy              *policyHost
+ 	createdAt           time.Time
+ 	debugOptions        option.DebugOptions
+@@ -63,4 +64,5 @@ type Box struct {
+ 
+ type Options struct {
++	LivePolicy bool
+ 	option.Options
+ 	Context                    context.Context
+@@ -236,5 +238,12 @@ func New(options Options) (*Box, error) {
+ 	httpClientService := adapter.LifecycleService(httpClientManager)
+ 	router := route.NewRouter(ctx, logFactory, routeOptions, dnsOptions)
+-	service.MustRegister[adapter.Router](ctx, router)
++	var entry adapter.Router = router
++	var policy *policyHost
++	if options.LivePolicy {
++		dnsRouter.SetPolicyCacheKey(policyCacheKey(options.Options.RawMessage), false)
++		policy = newPolicyHost(ctx, logFactory, router, outboundManager, dnsRouter, dnsTransportManager)
++		entry = policy
++	}
++	service.MustRegister[adapter.Router](ctx, entry)
+ 	err = router.Initialize(routeOptions.Rules, routeOptions.RuleSet)
+ 	if err != nil {
+@@ -280,4 +289,9 @@ func New(options Options) (*Box, error) {
+ 		}
+ 	}
++	// Endpoints, listeners and the runtime API outlive policy generations.
++	// They must capture the stable managers at construction time.
++	if policy != nil {
++		policy.registerViews(referenceManager)
++	}
+ 	for i, endpointOptions := range options.Endpoints {
+ 		var tag string
+@@ -296,5 +310,5 @@ func New(options Options) (*Box, error) {
+ 		err = endpointManager.Create(
+ 			endpointCtx,
+-			router,
++			entry,
+ 			logFactory.NewLogger(F.ToString("endpoint/", endpointOptions.Type, "[", tag, "]")),
+ 			tag,
+@@ -315,5 +329,5 @@ func New(options Options) (*Box, error) {
+ 		err = inboundManager.Create(
+ 			ctx,
+-			router,
++			entry,
+ 			logFactory.NewLogger(F.ToString("inbound/", inboundOptions.Type, "[", tag, "]")),
+ 			tag,
+@@ -477,4 +491,5 @@ func New(options Options) (*Box, error) {
+ 	}
+ 	return &Box{
++		policy:              policy,
+ 		network:             networkManager,
+ 		endpoint:            endpointManager,
+@@ -526,5 +541,12 @@ type boxComponent struct {
+ func (s *Box) startComponents(stage adapter.StartStage, components ...boxComponent) error {
+ 	for _, component := range components {
+-		err := s.scope.Start(component.name, component.lifecycle, stage)
++		scope := s.scope
++		if s.policy != nil {
++			switch component.lifecycle {
++			case s.router, s.dnsRouter, s.outbound, s.dnsTransport:
++				scope = s.policy.active.Load().scope
++			}
++		}
++		err := scope.Start(component.name, component.lifecycle, stage)
+ 		if err != nil {
+ 			return err
+@@ -565,4 +587,7 @@ func (s *Box) preStart() error {
+ 		return err
+ 	}
++	if s.policy != nil {
++		s.scope.Add(s.policy.close)
++	}
+ 	err = s.startComponents(adapter.StartStateInitialize,
+ 		boxComponent{s.httpClientService.Name(), s.httpClientService},
+@@ -673,4 +698,7 @@ func (s *Box) Network() adapter.NetworkManager {
+ 
+ func (s *Box) Router() adapter.Router {
++	if s.policy != nil {
++		return s.policy.active.Load().router
++	}
+ 	return s.router
+ }
+@@ -681,4 +709,7 @@ func (s *Box) Inbound() adapter.InboundManager {
+ 
+ func (s *Box) Outbound() adapter.OutboundManager {
++	if s.policy != nil {
++		return s.policy.active.Load().out
++	}
+ 	return s.outbound
+ }
+diff --git a/dns/client.go b/dns/client.go
+index c6930ac..b954a33 100644
+--- a/dns/client.go
++++ b/dns/client.go
+@@ -36,4 +36,5 @@ var _ adapter.DNSClient = (*Client)(nil)
+ 
+ type Client struct {
++	policyKey         string
+ 	ctx               context.Context
+ 	timeout           time.Duration
+@@ -352,5 +353,5 @@ func (c *Client) beginExchange(ctx context.Context, transport adapter.DNSTranspo
+ 	operation.ctx = adapter.ContextWithDNSTransportTag(interrupt.ContextWithIsExternalConnection(ctx, false), transport.Tag())
+ 	if !disableCache && responseChecker != nil && c.rdrc != nil {
+-		rejected := c.rdrc.LoadRDRC(transport.Tag(), question.Name, question.Qtype)
++		rejected := c.rdrc.LoadRDRC(c.policyKey+transport.Tag(), question.Name, question.Qtype)
+ 		if rejected {
+ 			operation.release()
+@@ -374,5 +375,5 @@ func (c *Client) finishExchange(transport adapter.DNSTransport, operation *excha
+ 		if rejected {
+ 			if !disableCache && c.rdrc != nil {
+-				c.rdrc.SaveRDRCAsync(transport.Tag(), question.Name, question.Qtype, c.logger)
++				c.rdrc.SaveRDRCAsync(c.policyKey+transport.Tag(), question.Name, question.Qtype, c.logger)
+ 			}
+ 			logRejectedResponse(c.logger, ctx, response)
+@@ -526,5 +527,5 @@ func (c *Client) storeCache(key dnsCacheKey, message *dns.Msg, timeToLive uint32
+ 		if err == nil {
+ 			expireAt := time.Now().Add(time.Second * time.Duration(timeToLive))
+-			c.dnsCache.SaveDNSCacheAsync(key.persistentName(), key.Name, key.Qtype, packed, expireAt, c.logger)
++			c.dnsCache.SaveDNSCacheAsync(c.policyKey+key.persistentName(), key.Name, key.Qtype, packed, expireAt, c.logger)
+ 		}
+ 		return
+@@ -630,5 +631,5 @@ func (c *Client) loadResponse(key dnsCacheKey) (*dns.Msg, int, bool) {
+ 
+ func (c *Client) loadPersistentResponse(key dnsCacheKey) (*dns.Msg, int, bool) {
+-	rawMessage, expireAt, loaded := c.dnsCache.LoadDNSCache(key.persistentName(), key.Name, key.Qtype)
++	rawMessage, expireAt, loaded := c.dnsCache.LoadDNSCache(c.policyKey+key.persistentName(), key.Name, key.Qtype)
+ 	if !loaded {
+ 		return nil, 0, false
+diff --git a/dns/router.go b/dns/router.go
+index 38faf21..205fb4a 100644
+--- a/dns/router.go
++++ b/dns/router.go
+@@ -39,4 +39,5 @@ var (
+ 
+ type Router struct {
++	staged                bool
+ 	ctx                   context.Context
+ 	logger                logger.ContextLogger
+@@ -112,6 +113,8 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.DNSOp
+ 				return nil
+ 			}
+-			cacheFile.SetDisableExpire(options.DNSClientOptions.DisableExpire)
+-			cacheFile.SetOptimisticTimeout(optimisticTimeout)
++			if !router.staged {
++				cacheFile.SetDisableExpire(options.DNSClientOptions.DisableExpire)
++				cacheFile.SetOptimisticTimeout(optimisticTimeout)
++			}
+ 			return cacheFile
+ 		},
+@@ -1867,2 +1870,9 @@ func dnsRuleRace(rule option.DNSRule) bool {
+ 	}
+ }
++
++// SetPolicyCacheKey isolates late DNS replies from a previous routing policy.
++// Staging must not modify the active cache file's expiry worker.
++func (r *Router) SetPolicyCacheKey(key string, staged bool) {
++	r.client.(*Client).policyKey = key
++	r.staged = staged
++}
+diff --git a/dns/transport_manager.go b/dns/transport_manager.go
+index 145f912..78d1c89 100644
+--- a/dns/transport_manager.go
++++ b/dns/transport_manager.go
+@@ -17,4 +17,6 @@ var _ adapter.DNSTransportManager = (*TransportManager)(nil)
+ 
+ type TransportManager struct {
++	sharedFakeIP     *adapter.Scope
++	borrowedFakeIP   bool
+ 	registry         adapter.DNSTransportRegistry
+ 	outbound         adapter.OutboundManager
+@@ -66,5 +68,14 @@ func (m *TransportManager) Start(stage adapter.StartStage, scope *adapter.Scope)
+ 	for _, transport := range sortedTransports {
+ 		name := "dns/" + transport.Type() + "[" + transport.Tag() + "]"
+-		err := scope.Start(name, transport, stage)
++		owner := scope
++		if transport.Type() == C.DNSTypeFakeIP {
++			if m.borrowedFakeIP {
++				continue
++			}
++			if m.sharedFakeIP != nil {
++				owner = m.sharedFakeIP
++			}
++		}
++		err := owner.Start(name, transport, stage)
+ 		if err != nil {
+ 			return err
+@@ -178,2 +189,15 @@ func (m *TransportManager) Create(ctx context.Context, logger log.ContextLogger,
+ 	return nil
+ }
++
++// The stable FakeIP store belongs to the listener, not an individual policy.
++func (m *TransportManager) OwnFakeIP(scope *adapter.Scope) { m.sharedFakeIP = scope }
++func (m *TransportManager) BorrowFakeIP(t adapter.FakeIPTransport) error {
++	if t == nil || m.fakeIPTransport != nil || m.defaultTag == t.Tag() || m.transportByTag[t.Tag()] != nil {
++		return E.New("incompatible FakeIP transport")
++	}
++	m.borrowedFakeIP = true
++	m.fakeIPTransport = t
++	m.transports = append(m.transports, t)
++	m.transportByTag[t.Tag()] = t
++	return nil
++}
+diff --git a/live_policy.go b/live_policy.go
+new file mode 100644
+index 0000000..2287ef4
+--- /dev/null
++++ b/live_policy.go
+@@ -0,0 +1,408 @@
++package box
++
++import (
++	"context"
++	"crypto/sha256"
++	"encoding/hex"
++	"errors"
++	"io"
++	"net"
++	"net/netip"
++	"slices"
++	"strconv"
++	"sync"
++	"sync/atomic"
++	"time"
++
++	mdns "github.com/miekg/dns"
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/adapter/outbound"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/dns"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	"github.com/sagernet/sing-box/protocol/direct"
++	"github.com/sagernet/sing-box/route"
++	"github.com/sagernet/sing/common"
++	N "github.com/sagernet/sing/common/network"
++	"github.com/sagernet/sing/service"
++)
++
++func policyCacheKey(data []byte) string {
++	digest := sha256.Sum256(data)
++	return hex.EncodeToString(digest[:16]) + "-"
++}
++
++// A listener pins one complete policy for the life of each flow. Replacement
++// never starts a second inbound or changes the network manager's ownership.
++type policyVersion struct {
++	references *route.ReferenceManager
++	router     *route.Router
++	dns        *dns.Router
++	transports *dns.TransportManager
++	out        *outbound.Manager
++	scope      *adapter.Scope
++	refs       int
++}
++type policyFlow struct {
++	conn    io.Closer
++	source  netip.Addr
++	inbound string
++}
++type policyHost struct {
++	monitor *route.ReferenceManager
++	*route.Router
++	ctx         context.Context
++	active      atomic.Pointer[policyVersion]
++	fakeScope   *adapter.Scope
++	publication sync.Mutex
++	mu          sync.Mutex
++	flows       map[*policyFlow]struct{}
++	versions    map[*policyVersion]struct{}
++	draining    sync.WaitGroup
++	closed      bool
++}
++
++func newPolicyHost(ctx context.Context, factory log.Factory, r *route.Router, out *outbound.Manager, d *dns.Router, transports *dns.TransportManager) *policyHost {
++	initial := &policyVersion{router: r, out: out, dns: d, transports: transports, scope: adapter.NewScope(ctx, factory.Logger())}
++	h := &policyHost{Router: r, ctx: ctx, flows: make(map[*policyFlow]struct{}), versions: map[*policyVersion]struct{}{initial: {}}, fakeScope: adapter.NewScope(ctx, factory.Logger())}
++	transports.OwnFakeIP(h.fakeScope)
++	h.active.Store(initial)
++	return h
++}
++
++func (h *policyHost) registerViews(m *route.ReferenceManager) {
++	v := h.active.Load()
++	v.references = m
++	h.monitor = m
++	m.CurrentPolicy = func() (*route.ReferenceManager, func()) {
++		active, release := h.pin(nil)
++		return active.references, release
++	}
++	service.MustRegister[adapter.OutboundManager](h.ctx, &liveOutbounds{v.out, h})
++	service.MustRegister[adapter.DNSTransportManager](h.ctx, &liveTransports{v.transports, h})
++	live := &liveDNS{v.dns, h}
++	service.MustRegister[adapter.DNSRouter](h.ctx, live)
++	v.router.SetInboundDNS(live)
++}
++
++func (h *policyHost) close() error {
++	h.publication.Lock()
++	defer h.publication.Unlock()
++	h.mu.Lock()
++	h.closed = true
++	versions := h.versions
++	h.versions = nil
++	h.mu.Unlock()
++	var err error
++	for v := range versions {
++		err = errors.Join(err, v.scope.Close())
++	}
++	h.draining.Wait()
++	return errors.Join(err, h.fakeScope.Close())
++}
++
++func (h *policyHost) collectLocked(v *policyVersion) {
++	if h.closed || v.refs != 0 || h.active.Load() == v {
++		return
++	}
++	delete(h.versions, v)
++	h.draining.Add(1)
++	go func() {
++		defer h.draining.Done()
++		if err := v.scope.Close(); err != nil {
++			service.FromContext[log.Factory](h.ctx).Logger().Warn("close retired policy: ", err)
++		}
++	}()
++}
++func (h *policyHost) pin(flow *policyFlow) (*policyVersion, func()) {
++	h.mu.Lock()
++	v := h.active.Load()
++	v.refs++
++	if flow != nil {
++		h.flows[flow] = struct{}{}
++	}
++	h.mu.Unlock()
++	return v, func() {
++		h.mu.Lock()
++		delete(h.flows, flow)
++		v.refs--
++		h.collectLocked(v)
++		h.mu.Unlock()
++	}
++}
++
++func (h *policyHost) flow(c io.Closer, m adapter.InboundContext, done N.CloseHandlerFunc) (*route.Router, N.CloseHandlerFunc) {
++	v, release := h.pin(&policyFlow{c, m.Source.Addr.Unmap(), m.Inbound})
++	return v.router, N.OnceClose(func(err error) {
++		release()
++		if done != nil {
++			done(err)
++		}
++	})
++}
++func (h *policyHost) RouteConnectionEx(ctx context.Context, c net.Conn, m adapter.InboundContext, done N.CloseHandlerFunc) {
++	r, finish := h.flow(c, m, done)
++	r.RouteConnectionEx(ctx, c, m, finish)
++}
++func (h *policyHost) RoutePacketConnectionEx(ctx context.Context, c N.PacketConn, m adapter.InboundContext, done N.CloseHandlerFunc) {
++	r, finish := h.flow(c, m, done)
++	r.RoutePacketConnectionEx(ctx, c, m, finish)
++}
++func (h *policyHost) RouteConnection(ctx context.Context, c net.Conn, m adapter.InboundContext) error {
++	v, release := h.pin(&policyFlow{c, m.Source.Addr.Unmap(), m.Inbound})
++	defer release()
++	return v.router.RouteConnection(ctx, c, m)
++}
++func (h *policyHost) RoutePacketConnection(ctx context.Context, c N.PacketConn, m adapter.InboundContext) error {
++	v, release := h.pin(&policyFlow{c, m.Source.Addr.Unmap(), m.Inbound})
++	defer release()
++	return v.router.RoutePacketConnection(ctx, c, m)
++}
++func (h *policyHost) PreMatch(m adapter.InboundContext, data []byte) adapter.PreMatchResult {
++	v, release := h.pin(nil)
++	defer release()
++	return v.router.PreMatch(m, data)
++}
++func (h *policyHost) HijackDNSPacket(ctx context.Context, b []byte, w N.PacketWriter, m adapter.InboundContext) {
++	v, release := h.pin(nil)
++	defer release()
++	v.router.HijackDNSPacket(ctx, b, w, m)
++}
++func (h *policyHost) Rules() []adapter.Rule { return h.active.Load().router.Rules() }
++func (h *policyHost) RuleSet(tag string) (adapter.RuleSet, bool) {
++	return h.active.Load().router.RuleSet(tag)
++}
++func (h *policyHost) ResetNetwork()          { h.active.Load().router.ResetNetwork() }
++func (h *policyHost) NeedFindProcess() bool  { return h.active.Load().router.NeedFindProcess() }
++func (h *policyHost) NeedFindNeighbor() bool { return h.active.Load().router.NeedFindNeighbor() }
++func (h *policyHost) NeighborResolver() adapter.NeighborResolver {
++	return h.active.Load().router.NeighborResolver()
++}
++func (h *policyHost) ReplaceRules(rules []option.Rule) error {
++	return h.active.Load().router.ReplaceRules(rules)
++}
++func (h *policyHost) ReplaceRuntimeRouting(config adapter.RuntimeRoutingConfig) error {
++	return h.active.Load().router.ReplaceRuntimeRouting(config)
++}
++
++type liveOutbounds struct {
++	adapter.OutboundManager
++	host *policyHost
++}
++
++func (m *liveOutbounds) Outbounds() []adapter.Outbound { return m.host.active.Load().out.Outbounds() }
++func (m *liveOutbounds) Outbound(tag string) (adapter.Outbound, bool) {
++	return m.host.active.Load().out.Outbound(tag)
++}
++func (m *liveOutbounds) Default() adapter.Outbound { return m.host.active.Load().out.Default() }
++
++type liveTransports struct {
++	adapter.DNSTransportManager
++	host *policyHost
++}
++
++func (m *liveTransports) Transports() []adapter.DNSTransport {
++	return m.host.active.Load().transports.Transports()
++}
++func (m *liveTransports) Transport(tag string) (adapter.DNSTransport, bool) {
++	return m.host.active.Load().transports.Transport(tag)
++}
++func (m *liveTransports) Default() adapter.DNSTransport {
++	return m.host.active.Load().transports.Default()
++}
++func (m *liveTransports) FakeIP() adapter.FakeIPTransport {
++	return m.host.active.Load().transports.FakeIP()
++}
++
++type liveDNS struct {
++	adapter.DNSRouter
++	host *policyHost
++}
++
++func (d *liveDNS) Exchange(ctx context.Context, q *mdns.Msg, o adapter.DNSQueryOptions) (*mdns.Msg, error) {
++	v, release := d.host.pin(nil)
++	defer release()
++	return v.dns.Exchange(ctx, q, o)
++}
++func (d *liveDNS) ExchangeAsync(ctx context.Context, q *mdns.Msg, o adapter.DNSQueryOptions, cb func(*mdns.Msg, error)) {
++	v, release := d.host.pin(nil)
++	v.dns.ExchangeAsync(ctx, q, o, func(msg *mdns.Msg, err error) { defer release(); cb(msg, err) })
++}
++func (d *liveDNS) Lookup(ctx context.Context, name string, o adapter.DNSQueryOptions) ([]netip.Addr, error) {
++	v, release := d.host.pin(nil)
++	defer release()
++	return v.dns.Lookup(ctx, name, o)
++}
++func (d *liveDNS) ReplaceRules(rules []option.DNSRule) error {
++	return d.host.active.Load().dns.ReplaceRules(rules)
++}
++func (d *liveDNS) ClearCache()   { d.host.active.Load().dns.ClearCache() }
++func (d *liveDNS) ResetNetwork() { d.host.active.Load().dns.ResetNetwork() }
++func (d *liveDNS) LookupReverseMapping(ip netip.Addr) (string, bool) {
++	return d.host.active.Load().dns.LookupReverseMapping(ip)
++}
++func (d *liveDNS) LookupECHPublicName(name string) string {
++	return d.host.active.Load().dns.LookupECHPublicName(name)
++}
++
++// Existing endpoints own their OS resources for the lifetime of the Box.
++type liveEndpoints struct{ adapter.EndpointManager }
++
++func (liveEndpoints) StartEndpoint(adapter.Endpoint) error { return nil }
++
++type policyNetwork struct {
++	adapter.NetworkManager
++	defaults  adapter.NetworkOptions
++	needsWiFi bool
++}
++
++func (n *policyNetwork) DefaultOptions() adapter.NetworkOptions { return n.defaults }
++func (n *policyNetwork) Initialize(sets []adapter.RuleSet) {
++	for _, set := range sets {
++		if set.Metadata().ContainsWIFIRule {
++			n.needsWiFi = true
++		}
++	}
++}
++
++// ReplacePolicy stages only routing resources. The caller checks immutable
++// options and serializes changes with start/stop. Persist before publication:
++// all remaining work after persist succeeds is infallible pointer exchange.
++func (s *Box) ReplacePolicy(options option.Options, persist func() error, revoke func(netip.Addr, string) bool) error {
++	h := s.policy
++	if h == nil {
++		return errors.New("live policy is disabled")
++	}
++	h.publication.Lock()
++	defer h.publication.Unlock()
++	if h.closed {
++		return net.ErrClosed
++	}
++	previous := h.active.Load()
++	next := &policyVersion{scope: adapter.NewScope(h.ctx, s.logger)}
++	if err := s.preparePolicy(previous, next, options); err != nil {
++		return errors.Join(err, next.scope.Close())
++	}
++	if err := persist(); err != nil {
++		return errors.Join(err, next.scope.Close())
++	}
++	h.mu.Lock()
++	h.versions[next] = struct{}{}
++	h.active.Store(next)
++	var retired []io.Closer
++	if revoke != nil {
++		for f := range h.flows {
++			if revoke(f.source, f.inbound) {
++				retired = append(retired, f.conn)
++			}
++		}
++	}
++	h.collectLocked(previous)
++	h.mu.Unlock()
++	for _, c := range retired {
++		_ = c.Close()
++	}
++	h.monitor.PolicyChanged()
++	next.dns.ClearCache()
++	return nil
++}
++
++func (s *Box) preparePolicy(old, v *policyVersion, o option.Options) error {
++	ctx := service.ExtendContext(v.scope.Context())
++	factory := s.logFactory
++	ro := common.PtrValueOrDefault(o.Route)
++	d := common.PtrValueOrDefault(o.DNS)
++	defaults := s.network.DefaultOptions()
++	resolver := common.PtrValueOrDefault(ro.DefaultDomainResolver)
++	defaults.DomainResolver = resolver.Server
++	defaults.DomainResolveOptions = adapter.DNSQueryOptions{
++		Strategy: C.DomainStrategy(resolver.Strategy), Timeout: time.Duration(resolver.Timeout),
++		DisableCache: resolver.DisableCache, DisableOptimisticCache: resolver.DisableOptimisticCache,
++		RewriteTTL: resolver.RewriteTTL, ClientSubnet: resolver.ClientSubnet.Build(netip.Prefix{}),
++	}
++	network := &policyNetwork{NetworkManager: s.network, defaults: defaults}
++	service.MustRegister[adapter.NetworkManager](ctx, network)
++	registry := service.FromContext[adapter.DNSTransportRegistry](ctx)
++	v.out = outbound.NewManager(service.FromContext[adapter.OutboundRegistry](ctx), liveEndpoints{s.endpoint}, ro.Final)
++	v.transports = dns.NewTransportManager(registry, v.out, d.Final)
++	service.MustRegister[adapter.OutboundManager](ctx, v.out)
++	service.MustRegister[adapter.DNSTransportManager](ctx, v.transports)
++	var err error
++	v.dns, err = dns.NewRouter(ctx, factory, d)
++	if err != nil {
++		return err
++	}
++	v.dns.SetPolicyCacheKey(policyCacheKey(o.RawMessage), true)
++	service.MustRegister[adapter.DNSRouter](ctx, v.dns)
++	service.MustRegister[adapter.DNSRuleSetUpdateValidator](ctx, v.dns)
++	v.router = route.NewRouter(ctx, factory, ro, d)
++	v.router.InheritRuntime(old.router)
++	v.router.SetInboundDNS(service.FromContext[adapter.DNSRouter](s.policy.ctx))
++	service.MustRegister[adapter.Router](ctx, v.router)
++	if err = v.router.Initialize(ro.Rules, ro.RuleSet); err != nil {
++		return err
++	}
++	v.references = route.NewReferenceManager(ctx, factory.NewLogger("reference"), o)
++	for i, t := range d.Servers {
++		if t.Tag == "" {
++			t.Tag = strconv.Itoa(i)
++		}
++		if t.Type == C.DNSTypeFakeIP {
++			if err = v.transports.BorrowFakeIP(old.transports.FakeIP()); err != nil {
++				return err
++			}
++			continue
++		}
++		if err = v.transports.Create(ctx, factory.NewLogger("dns/"+t.Type+"["+t.Tag+"]"), t.Tag, t.Type, t.Options); err != nil {
++			return err
++		}
++	}
++	for i, out := range o.Outbounds {
++		if out.Tag == "" {
++			out.Tag = strconv.Itoa(i)
++		}
++		// Preserve manual selection even when the disk cache is disabled.
++		if opts, ok := out.Options.(*option.SelectorOutboundOptions); ok && opts.Default == "" {
++			previous, _ := old.out.Outbound(out.Tag)
++			if group, ok := previous.(adapter.OutboundGroup); ok && group.Type() == C.TypeSelector {
++				if member := group.Selected(N.NetworkTCP); member != nil && slices.Contains(opts.Outbounds, member.Tag()) {
++					copyOpts := *opts
++					copyOpts.Default = member.Tag()
++					out.Options = &copyOpts
++				}
++			}
++		}
++		oc := adapter.WithContext(ctx, &adapter.InboundContext{Outbound: out.Tag})
++		if err = v.out.Create(oc, v.router, factory.NewLogger("outbound/"+out.Type+"["+out.Tag+"]"), out.Tag, out.Type, out.Options); err != nil {
++			return err
++		}
++	}
++	if err = v.out.Initialize(func() (adapter.Outbound, error) {
++		return direct.NewOutbound(ctx, v.router, factory.NewLogger("outbound/direct"), "direct", option.DirectOutboundOptions{})
++	}); err != nil {
++		return err
++	}
++	if err = v.transports.Initialize(func() (adapter.DNSTransport, error) {
++		return registry.CreateDNSTransport(ctx, factory.NewLogger("dns/local"), "local", C.DNSTypeLocal, &option.LocalDNSServerOptions{})
++	}); err != nil {
++		return err
++	}
++	if err = v.dns.Initialize(d.Rules); err != nil {
++		return err
++	}
++	if err = v.router.ValidateRuleActions(); err != nil {
++		return err
++	}
++	for _, stage := range adapter.ListStartStages {
++		for _, component := range []boxComponent{{"outbound", v.out}, {"dns-transport", v.transports}, {"router", v.router}, {"dns-router", v.dns}} {
++			if err = v.scope.Start(component.name, component.lifecycle, stage); err != nil {
++				return err
++			}
++		}
++		if network.needsWiFi && !s.network.NeedWIFIState() {
++			return errors.New("policy requires WiFi monitoring")
++		}
++	}
++	return nil
++}
+diff --git a/route/dns.go b/route/dns.go
+index c68809c..602aecc 100644
+--- a/route/dns.go
++++ b/route/dns.go
+@@ -22,5 +22,5 @@ func (r *Router) hijackDNSStream(ctx context.Context, conn net.Conn, metadata ad
+ 		return E.Cause(err, "report handshake success")
+ 	}
+-	err = dnsOutbound.NewDNSConnection(ctx, r.dns, conn, metadata)
++	err = dnsOutbound.NewDNSConnection(ctx, r.inboundResolver(), conn, metadata)
+ 	if E.IsClosedOrCanceled(err) {
+ 		conn.Close()
+@@ -37,5 +37,5 @@ func (r *Router) hijackDNSPacket(ctx context.Context, conn N.PacketConn, packetB
+ 		err = E.Cause(err, "report handshake success")
+ 	} else {
+-		err = dnsOutbound.NewDNSPacketConnection(ctx, r.dns, conn, packetBuffers, metadata)
++		err = dnsOutbound.NewDNSPacketConnection(ctx, r.inboundResolver(), conn, packetBuffers, metadata)
+ 	}
+ 	N.CloseOnHandshakeFailure(conn, onClose, err)
+@@ -56,5 +56,5 @@ func (r *Router) HijackDNSPacket(ctx context.Context, payload []byte, writer N.P
+ 	destination := metadata.Destination
+ 	metadata.Destination = M.Socksaddr{}
+-	r.dns.ExchangeAsync(adapter.WithContext(ctx, &metadata), &message, adapter.DNSQueryOptions{}, func(response *mDNS.Msg, exchangeErr error) {
++	r.inboundResolver().ExchangeAsync(adapter.WithContext(ctx, &metadata), &message, adapter.DNSQueryOptions{}, func(response *mDNS.Msg, exchangeErr error) {
+ 		if exchangeErr == nil {
+ 			exchangeErr = r.writeDNSPacketResponse(&message, response, writer, destination)
+@@ -73,2 +73,11 @@ func (r *Router) writeDNSPacketResponse(message *mDNS.Msg, response *mDNS.Msg, w
+ 	return writer.WritePacket(responseBuffer, destination)
+ }
++
++func (r *Router) SetInboundDNS(d adapter.DNSRouter) { r.inboundDNS = d }
++
++func (r *Router) inboundResolver() adapter.DNSRouter {
++	if r.inboundDNS != nil {
++		return r.inboundDNS
++	}
++	return r.dns
++}
+diff --git a/route/network.go b/route/network.go
+index 8a34756..c91e3bc 100644
+--- a/route/network.go
++++ b/route/network.go
+@@ -150,4 +150,5 @@ func (r *NetworkManager) Start(stage adapter.StartStage, scope *adapter.Scope) e
+ 	case adapter.StartStateInitialize:
+ 		r.router = service.FromContext[adapter.Router](r.ctx)
++		r.outbound = service.FromContext[adapter.OutboundManager](r.ctx)
+ 		scope.Add(func() error {
+ 			r.environmentUpdateAccess.Lock()
+diff --git a/route/reference.go b/route/reference.go
+index 2c24dde..b30ff4a 100644
+--- a/route/reference.go
++++ b/route/reference.go
+@@ -17,4 +17,7 @@ var _ adapter.LifecycleService = (*ReferenceManager)(nil)
+ 
+ type ReferenceManager struct {
++	// One subscription loop serves every policy. Pin the same graph for
++	// the complete reference walk, including idle-connection cleanup.
++	CurrentPolicy          func() (*ReferenceManager, func())
+ 	ctx                    context.Context
+ 	logger                 log.ContextLogger
+@@ -114,5 +117,16 @@ func (m *ReferenceManager) loop() {
+ }
+ 
++func (m *ReferenceManager) PolicyChanged() {
++	if m.subscriber != nil {
++		m.subscriber.Emit(struct{}{})
++	}
++}
++
+ func (m *ReferenceManager) update() {
++	if m.CurrentPolicy != nil {
++		current, release := m.CurrentPolicy()
++		defer release()
++		m = current
++	}
+ 	var mode string
+ 	clashMode := service.PtrFromContext[clashmode.Manager](m.ctx)
+diff --git a/route/router.go b/route/router.go
+index 933b454..ec89739 100644
+--- a/route/router.go
++++ b/route/router.go
+@@ -29,4 +29,5 @@ var _ adapter.Router = (*Router)(nil)
+ 
+ type Router struct {
++	inboundDNS                   adapter.DNSRouter
+ 	ctx                          context.Context
+ 	logger                       log.ContextLogger
+@@ -58,8 +59,12 @@ type Router struct {
+ 	trackers                     []adapter.ConnectionTracker
+ 	platformInterface            adapter.PlatformInterface
+-	runtimeRouteAccess           sync.RWMutex
+-	runtimeOutbounds             map[string]string
+-	runtimeRouting               atomic.Pointer[compiledRuntimeRouting]
+-	runtimeEvents                runtimeAccessEventRing
++	*runtimeState
++}
++
++type runtimeState struct {
++	runtimeRouteAccess sync.RWMutex
++	runtimeOutbounds   map[string]string
++	runtimeRouting     atomic.Pointer[compiledRuntimeRouting]
++	runtimeEvents      runtimeAccessEventRing
+ }
+ 
+@@ -78,5 +83,5 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.Route
+ 		rules:             make([]adapter.Rule, 0, len(options.Rules)),
+ 		ruleSetMap:        make(map[string]adapter.RuleSet),
+-		runtimeOutbounds:  make(map[string]string),
++		runtimeState:      &runtimeState{runtimeOutbounds: make(map[string]string)},
+ 		needFindProcess:   hasRule(options.Rules, isProcessRule) || hasDNSRule(dnsOptions.Rules, isProcessDNSRule) || options.FindProcess || C.IsAndroid && platformInterface != nil,
+ 		needFindNeighbor:  hasRule(options.Rules, isNeighborRule) || hasDNSRule(dnsOptions.Rules, isNeighborDNSRule) || hasLocalNeighborDNSServer(dnsOptions.Servers) || options.FindNeighbor,
+@@ -316,2 +321,8 @@ func (r *Router) ResetNetwork() {
+ 	}
+ }
++
++// Share inbound leases, traffic accounting and runtime access events across policies.
++func (r *Router) InheritRuntime(previous *Router) {
++	r.trackers = previous.trackers
++	r.runtimeState = previous.runtimeState
++}

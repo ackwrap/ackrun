@@ -135,7 +135,7 @@ func TestEmbeddedRuleSetsStartAndReloadWithoutAckwrapHTTP(t *testing.T) {
 	f.config(legacy)
 	before, err := os.ReadFile(f.paths.ConfigPath)
 	require(err)
-	f.api(http.MethodPost, "/core/reload-config", nil, bridgeAdminToken, http.StatusOK)
+	f.approveRestart()
 	after, err := os.ReadFile(f.paths.ConfigPath)
 	require(err)
 	if !bytes.Equal(before, after) || legacyHits.Load() != 0 || thirdPartyHits.Load() != 1 || subscriptionHits.Load() != 1 {

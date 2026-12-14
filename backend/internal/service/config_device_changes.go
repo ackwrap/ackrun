@@ -10,6 +10,7 @@ import (
 // Only counts and change categories cross the API. Never publish node
 // credentials, addresses, excluded interfaces or whitelist entries.
 type DeviceConfigChanges struct {
+	Restart     bool `json:"restart,omitempty"`
 	Added       int  `json:"added"`
 	Removed     int  `json:"removed"`
 	Exits       int  `json:"exits"`

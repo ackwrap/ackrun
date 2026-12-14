@@ -163,8 +163,16 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 
 	busy := reserveEmbeddedTestPort(t)
 	writeConfig(busy.Addr().(*net.TCPAddr).Port, "")
-	body := request(http.MethodPost, "/core/reload-config", http.StatusInternalServerError)
-	if !strings.Contains(body, "The previous core instance was restored") {
+	request(http.MethodPost, "/core/reload-config", http.StatusConflict)
+	assertRunning()
+	var review service.ConfigReconcileState
+	if err := json.Unmarshal([]byte(request(http.MethodGet, "/config/reconcile", http.StatusOK)), &review); err != nil || review.Changes == nil || !review.Changes.Restart || review.Revision == "" {
+		t.Fatal("missing port conflict restart review")
+	}
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/config/reconcile", strings.NewReader(fmt.Sprintf(`{"revision":%q}`, review.Revision))))
+	var failed service.ConfigReconcileState
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &failed) != nil || failed.Status != "failed" || failed.Applied != "" {
 		t.Fatal("port-conflict reload did not restore the running snapshot")
 	}
 	assertRunning()

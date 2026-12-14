@@ -351,6 +351,7 @@ export interface GeneralSettings {
 }
 
 export interface ConfigReconcileState {
+  applied?: "hot" | "unchanged" | "restart";
   status: "started" | "idle" | "succeeded" | "failed" | "confirmation_required";
   revision?: string;
   selected?: boolean;
@@ -366,6 +367,7 @@ export interface ConfigReconcileState {
     unmanaged: boolean;
     order?: boolean;
     recovery?: boolean;
+    restart?: boolean;
     replacement?: boolean;
   };
 }

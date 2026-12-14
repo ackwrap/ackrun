@@ -30,6 +30,7 @@ type reconcileRecord struct {
 }
 
 type ConfigReconcileState struct {
+	Applied    string `json:"applied,omitempty"`
 	reviewOnly bool
 	ProxyMode  string               `json:"proxy_mode,omitempty"`
 	Status     string               `json:"status"`
@@ -297,6 +298,9 @@ func (svc *ConfigReconcileService) execute(reason string, selected bool, revisio
 		state.Error = "apply_failed"
 		if errors.Is(err, ErrStaleConfirmation) {
 			state.Error = "changed"
+		}
+		if errors.Is(err, errLiveDNSFlush) {
+			state.Error = "dns_flush"
 		}
 		if errors.Is(err, ErrNoEnabledNodes) {
 			state.Error = "missing_nodes"

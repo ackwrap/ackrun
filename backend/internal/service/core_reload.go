@@ -25,7 +25,7 @@ func (svc *SingboxService) coreReloadUnchanged(plan *coreLaunchConfig) (bool, er
 	svc.mu.Lock()
 	run := svc.readyEmbeddedRunLocked()
 	svc.mu.Unlock()
-	if run == nil || run.unconfirmedRules.any() || plan.switchProtection || !sameCoreRevision(run.snapshot, plan.snapshot) || !bytes.Equal(run.config, plan.runtimeData) {
+	if run == nil || run.pendingDNSFlush || run.unconfirmedRules.any() || plan.switchProtection || !sameCoreRevision(run.snapshot, plan.snapshot) || !bytes.Equal(run.config, plan.runtimeData) {
 		return false, nil
 	}
 	return svc.canReuseCoreNetwork(run, plan, true)
@@ -74,6 +74,19 @@ func (svc *SingboxService) canReuseCoreNetwork(run *embeddedRun, plan *coreLaunc
 		if instance, ok := run.instance.(*embeddedLibraryInstance); ok && instance.systemDNS != nil &&
 			instance.systemDNS.status(context.Background()).Status == "error" {
 			return nil
+		}
+		mode, err := svc.localTrafficProtectionMode()
+		if err != nil {
+			return err
+		}
+		if mode != "" {
+			installed, err := svc.localTrafficFirewall.IsInstalled()
+			if err != nil || !installed || mode != "armed\n" {
+				return nil
+			}
+			if filter, ok := svc.localTrafficFirewall.(interface{ canReusePeers([]byte, []byte) bool }); ok && !filter.canReusePeers(run.config, plan.runtimeData) {
+				return nil
+			}
 		}
 		if err := svc.verifyCoreProtection(plan); err != nil {
 			return nil

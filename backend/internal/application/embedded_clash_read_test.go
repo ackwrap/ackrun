@@ -120,7 +120,7 @@ func TestEmbeddedClashReadsUseTheCurrentInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeConfig("second-fixture", addr)
-	f.api(http.MethodPost, "/core/reload-config", nil, bridgeAdminToken, http.StatusOK)
+	f.approveRestart()
 	for _, conn := range []*websocket.Conn{traffic, stream} {
 		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 		for {

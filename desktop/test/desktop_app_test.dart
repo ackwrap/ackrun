@@ -44,7 +44,7 @@ void main() {
       api.remote = {
         'status': 'confirmation_required',
         'revision': 'new',
-        'changes': {'exits': 4},
+        'changes': {'exits': 4, 'restart': true},
       };
       await tester.tap(find.text('应用'));
       await tester.pumpAndSettle();
@@ -52,6 +52,8 @@ void main() {
       await tester.tap(find.text('查看变更'));
       await tester.pumpAndSettle();
       expect(find.textContaining('更换固定出口 4'), findsOneWidget);
+      expect(find.text('确认并重启核心'), findsOneWidget);
+      expect(find.textContaining('现有连接会中断'), findsOneWidget);
     },
   );
 
@@ -98,6 +100,22 @@ void main() {
       await tester.tap(find.text('应用'));
       await tester.pumpAndSettle();
       expect(api.approvals, ['review-1']);
+      api.emit(
+        const RealtimeEvent(
+          type: 'config.reconcile',
+          reconcile: {'status': 'started'},
+        ),
+      );
+      await tester.pump();
+      api.emit(
+        const RealtimeEvent(
+          type: 'config.reconcile',
+          reconcile: {'status': 'succeeded', 'applied': 'hot'},
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('配置已生效，核心未重启'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
       expect(find.text('查看变更'), findsNothing);
     },
   );

@@ -7,7 +7,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -186,6 +189,7 @@ func TestEmbeddedReloadConfigHotReloadsRouteAndDNSRulesWithoutDroppingConnection
 	keepTargetAddr, keepTargetPort := echoAddr()
 	switchedTargetAddr, switchedTargetPort := echoAddr()
 	mixedPort := reservePort()
+	apiPort := reservePort()
 	mixedAddr := fmt.Sprintf("127.0.0.1:%d", mixedPort)
 
 	renderConfig := func(rejectSwitched bool, dnsAnswerIP, finalOutbound string) string {
@@ -195,6 +199,7 @@ func TestEmbeddedReloadConfigHotReloadsRouteAndDNSRulesWithoutDroppingConnection
 		}
 		return fmt.Sprintf(`{
 			"log": {"level": "error"},
+            "services":[{"type":"api","tag":"runtime","listen":"127.0.0.1","listen_port":%d,"secret":"synthetic"}],
 			"inbounds": [
 				{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": %d}
 			],
@@ -219,7 +224,7 @@ func TestEmbeddedReloadConfigHotReloadsRouteAndDNSRulesWithoutDroppingConnection
 					%s
 				]
 			}
-		}`, mixedPort, dnsAnswerIP, finalOutbound, keepTargetPort, switchedRule)
+		}`, apiPort, mixedPort, dnsAnswerIP, finalOutbound, keepTargetPort, switchedRule)
 	}
 
 	svc := newEmbeddedServiceFixture(t, renderConfig(true, "198.51.100.1", "direct"), NewEmbeddedCore())
@@ -358,7 +363,61 @@ func TestEmbeddedReloadConfigHotReloadsRouteAndDNSRulesWithoutDroppingConnection
 	assertEcho("after-invalid-rule", checkConn, checkReader, "still-routed\n")
 	_ = checkConn.Close()
 
-	// Structural change (route.final) must fall back to a full restart.
+	// The managed path also replaces outbounds, the default and DNS as one.
+	managed := strings.ReplaceAll(renderConfig(true, "198.51.100.3", "direct-alt"), "direct-alt", "new-exit")
+	publishTestPolicy(t, svc, []byte(managed), nil)
+	assertEcho("old connection after graph replacement", existingConn, existingReader, "preserved")
+	manager := singservice.FromContext[adapter.ServiceManager](instance.ctx)
+	raw, _ := manager.Get("runtime")
+	controller := raw.(nodeExposureController)
+	listen := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(reservePort()))
+	if err := controller.UpsertMixedNodeExposure(t.Context(), "1", listen, nil, "new-exit"); err != nil {
+		t.Fatalf("new outbound unavailable to runtime: %v", err)
+	}
+	if err := controller.DeleteNodeExposure(t.Context(), "1"); err != nil {
+		t.Fatal(err)
+	}
+	if instance.Outbound().Default().Tag() != "new-exit" {
+		t.Fatal("old default outbound")
+	}
+	addrs, err = dnsRouter.Lookup(context.Background(), "hot.test.invalid", adapter.DNSQueryOptions{})
+	if err != nil || len(addrs) != 1 || addrs[0].String() != "198.51.100.3" {
+		t.Fatal("old DNS policy")
+	}
+	if conn, reader, err := tryConnect(switchedTargetAddr); err == nil {
+		defer conn.Close()
+		assertTunnelClosed(t, conn, reader)
+	} else if !isTunnelClose(err) {
+		t.Fatal(err)
+	}
+	// A subscription can replace an endpoint without changing the tag.
+	var oldHits, newHits atomic.Int32
+	useProxy := func(port int) (net.Conn, *bufio.Reader) {
+		t.Helper()
+		out := fmt.Sprintf(`{"type":"http","tag":"direct-alt","server":"127.0.0.1","server_port":%d},{"type":"selector","tag":"chosen","outbounds":["direct-alt"]}`, port)
+		next := strings.Replace(renderConfig(false, "198.51.100.3", "chosen"), `{"type": "direct", "tag": "direct-alt"}`, out, 1)
+		next = strings.ReplaceAll(next, `"outbound": "direct"`, `"outbound": "chosen"`)
+		publishTestPolicy(t, svc, []byte(next), nil)
+		c, r, err := tryConnect(keepTargetAddr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		assertEcho("live HTTP node", c, r, "forwarded")
+		return c, r
+	}
+	oldConn, oldReader := useProxy(startLocalConnectProxy(t, &oldHits))
+	useProxy(startLocalConnectProxy(t, &newHits))
+	assertEcho("old proxy connection", oldConn, oldReader, "preserved")
+	if oldHits.Load() != 1 || newHits.Load() != 1 {
+		t.Fatal("new connection did not use the replacement node")
+	}
+
+	// Approved device changes also revoke connections from older policies.
+	publishTestPolicy(t, svc, []byte(renderConfig(false, "198.51.100.4", "direct")), func(addr netip.Addr, inbound string) bool { return addr.IsLoopback() && inbound == "mixed-in" })
+	assertTunnelClosed(t, existingConn, existingReader)
+
+	// The explicit, low-level reload path retains its restart contract.
 	stopped := false
 	svc.SetBeforeStopHook(func() { stopped = true })
 	if err := os.WriteFile(svc.paths.ConfigPath, []byte(renderConfig(false, "198.51.100.2", "direct-alt")), 0600); err != nil {
