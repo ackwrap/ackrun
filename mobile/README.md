@@ -76,7 +76,7 @@ Leave **Include Android beta APKs** selected to analyze and test the mobile app 
 CI passes the workflow run number as `-PackwrapVersionCode` (local default: `1`).
 
 For local release-mode testing, stage the four unsigned APKs using the workflow's
-`unsigned/` names and run `VERSION=1.6.1 bash packaging/sign-android.sh test` from
+`unsigned/` names and run `VERSION=1.6.2 bash packaging/sign-android.sh test` from
 the repository root. The signed APKs go to `dist/`. Both shells reuse the local
 `mobile/android/.test-signing/ackwrap-test.p12`, created only when missing.
 Keep that ignored directory private and outside build cleanup. Use the same
