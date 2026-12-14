@@ -52,13 +52,37 @@ func newDeviceProtection(p *paths.Paths) deviceProtectionFirewall {
 			return fmt.Errorf("fw4 opener configuration with flow unmounted flow cannot confirm isolation from specified equipment; please close the associated software/hardware flow offload and load the firewall")
 		}
 		return nil
-	}, run: func(input string, args ...string) ([]byte, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), linuxNetworkCommandTimeout)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "nft", args...)
+	}, run: runDeviceProtectionNFT}
+}
+
+func runDeviceProtectionNFT(input string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), linuxNetworkCommandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "nft", args...)
+	if input != "" && slices.Contains(args, "-j") {
+		// nft 1.0.9 tries JSON before native syntax with --json. A pipe
+		// loses the bytes consumed by the first parser on large rulesets.
+		// Keep the exact validated batch seekable without leaving a named
+		// rules file or replacing the atomic --echo with a later listing.
+		batch, err := os.CreateTemp("", "ackwrap-nft-*")
+		if err != nil {
+			return nil, err
+		}
+		defer batch.Close()
+		if err = os.Remove(batch.Name()); err != nil {
+			return nil, err
+		}
+		if _, err = batch.WriteString(input); err != nil {
+			return nil, err
+		}
+		if _, err = batch.Seek(0, 0); err != nil {
+			return nil, err
+		}
+		cmd.Stdin = batch
+	} else {
 		cmd.Stdin = strings.NewReader(input)
-		return cmd.CombinedOutput()
-	}}
+	}
+	return cmd.CombinedOutput()
 }
 
 func (g *nftDeviceProtection) Supported() bool { return g.supported() }

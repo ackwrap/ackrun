@@ -5,7 +5,6 @@ package service
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -139,11 +138,7 @@ func TestDeviceProtectionKernelIntegrity(t *testing.T) {
 	if err != nil || self == host {
 		t.Fatal("refusing to alter the host network namespace")
 	}
-	guard := &nftDeviceProtection{path: filepath.Join(t.TempDir(), "guard.nft"), supported: func() bool { return true }, run: func(input string, args ...string) ([]byte, error) {
-		command := exec.Command("nft", args...)
-		command.Stdin = strings.NewReader(input)
-		return command.CombinedOutput()
-	}}
+	guard := &nftDeviceProtection{path: filepath.Join(t.TempDir(), "guard.nft"), supported: func() bool { return true }, run: runDeviceProtectionNFT}
 	sources := []string{"192.168.50.10/32", "fd12:3456::10/128", "02:00:00:00:00:01"}
 	var excluded []string
 	if err := guard.Apply(sources, excluded); err != nil {
