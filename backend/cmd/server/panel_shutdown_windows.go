@@ -105,27 +105,33 @@ func stopWindowsPanel(root string, pid uint32) error {
 }
 
 func stopWindowsPanelWithOps(root string, pid uint32, ops windowsPanelProcessOps) error {
-	// Validate the image path with limited rights first so an unrelated
-	// restricted process named ackwrap_desktop.exe never blocks uninstall.
-	// Holding this handle open prevents the kernel from recycling pid until
-	// shutdown finishes.
-	process, err := ops.openProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
+	// A preview can allow path queries but deny synchronization. Keep the
+	// inspection handle open across subsequent opens to pin the process ID.
+	inspect, err := ops.openProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 		return nil // Already exited after the snapshot.
 	}
 	if err != nil {
 		return err
 	}
-	defer ops.closeHandle(process)
-	image, err := ops.imageName(process)
+	defer ops.closeHandle(inspect)
+	image, imageErr := ops.imageName(inspect)
+	if imageErr == nil && !installedWindowsPanel(root, image) {
+		return nil
+	}
+	process, err := ops.openProcess(windows.SYNCHRONIZE, false, pid)
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return nil
+	}
 	if err != nil {
+		return errors.Join(imageErr, err)
+	}
+	defer ops.closeHandle(process)
+	if imageErr != nil {
 		if state, waitErr := ops.waitExit(process, 0); waitErr == nil && state == windows.WAIT_OBJECT_0 {
 			return nil
 		}
-		return err
-	}
-	if !installedWindowsPanel(root, image) {
-		return nil
+		return imageErr
 	}
 	if err := ops.requestQuit(pid); err != nil {
 		return err

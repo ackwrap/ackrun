@@ -73,15 +73,15 @@ func TestWindowsUninstallWaitsForServiceStop(t *testing.T) {
 
 func TestStopWindowsPanelDefersTerminateAccessUntilTimeout(t *testing.T) {
 	const root = "C:\\Program Files\\Ackwrap"
-	const inspectAccess = windows.PROCESS_QUERY_LIMITED_INFORMATION | windows.SYNCHRONIZE
+	const inspectAccess = windows.PROCESS_QUERY_LIMITED_INFORMATION
 
-	t.Run("unrelated panel skips terminate access", func(t *testing.T) {
+	t.Run("unrelated panel only permits image queries", func(t *testing.T) {
 		var opened []uint32
 		var quitCalled, termCalled bool
 		ops := windowsPanelProcessOps{
 			openProcess: func(access uint32, _ bool, _ uint32) (windows.Handle, error) {
 				opened = append(opened, access)
-				if access&windows.PROCESS_TERMINATE != 0 {
+				if access != inspectAccess {
 					return 0, windows.ERROR_ACCESS_DENIED
 				}
 				return windows.Handle(10), nil
@@ -100,6 +100,30 @@ func TestStopWindowsPanelDefersTerminateAccessUntilTimeout(t *testing.T) {
 		}
 	})
 
+	t.Run("graceful exit does not require terminate rights", func(t *testing.T) {
+		var closed []windows.Handle
+		ops := windowsPanelProcessOps{
+			openProcess: func(access uint32, _ bool, _ uint32) (windows.Handle, error) {
+				switch access {
+				case inspectAccess:
+					return 10, nil
+				case windows.SYNCHRONIZE:
+					return 11, nil
+				default:
+					t.Fatal("requested extra rights before timeout")
+					return 0, windows.ERROR_ACCESS_DENIED
+				}
+			},
+			closeHandle: func(h windows.Handle) error { closed = append(closed, h); return nil },
+			imageName:   func(windows.Handle) (string, error) { return root + "\\Panel\\1.6.1\\ackwrap_desktop.exe", nil },
+			requestQuit: func(uint32) error { return nil },
+			waitExit:    func(windows.Handle, uint32) (uint32, error) { return windows.WAIT_OBJECT_0, nil },
+		}
+		if err := stopWindowsPanelWithOps(root, 42, ops); err != nil || len(closed) != 2 || closed[0] != 11 || closed[1] != 10 {
+			t.Fatalf("graceful exit: closed=%v err=%v", closed, err)
+		}
+	})
+
 	t.Run("installed panel requests terminate only after graceful timeout", func(t *testing.T) {
 		var opened []uint32
 		var inspectOpen bool
@@ -113,7 +137,13 @@ func TestStopWindowsPanelDefersTerminateAccessUntilTimeout(t *testing.T) {
 					return windows.Handle(10), nil
 				}
 				if !inspectOpen {
-					t.Error("inspect handle closed before requesting terminate handle")
+					t.Error("inspect handle closed before shutdown finished")
+				}
+				if access == windows.SYNCHRONIZE {
+					return windows.Handle(11), nil
+				}
+				if waits == 0 {
+					t.Error("terminate access requested before timeout")
 				}
 				return windows.Handle(20), nil
 			},
@@ -126,8 +156,8 @@ func TestStopWindowsPanelDefersTerminateAccessUntilTimeout(t *testing.T) {
 			imageName:   func(windows.Handle) (string, error) { return root + "\\Panel\\1.6.1\\ackwrap_desktop.exe", nil },
 			requestQuit: func(uint32) error { return nil },
 			waitExit: func(h windows.Handle, _ uint32) (uint32, error) {
-				if h != windows.Handle(10) {
-					t.Errorf("waited on handle %v, want inspect handle", h)
+				if h != windows.Handle(11) {
+					t.Errorf("waited on handle %v, want synchronization handle", h)
 				}
 				waits++
 				if waits == 1 {
@@ -140,7 +170,7 @@ func TestStopWindowsPanelDefersTerminateAccessUntilTimeout(t *testing.T) {
 		if err := stopWindowsPanelWithOps(root, 42, ops); err != nil {
 			t.Fatalf("installed panel stop failed: %v", err)
 		}
-		if len(opened) != 2 || opened[0] != inspectAccess || opened[1] != windows.PROCESS_TERMINATE || termHandle != windows.Handle(20) {
+		if len(opened) != 3 || opened[0] != inspectAccess || opened[1] != windows.SYNCHRONIZE || opened[2] != windows.PROCESS_TERMINATE || termHandle != windows.Handle(20) {
 			t.Fatalf("unexpected terminate flow: opened=%v termHandle=%v", opened, termHandle)
 		}
 	})
