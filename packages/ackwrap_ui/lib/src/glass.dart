@@ -224,12 +224,14 @@ class AckwrapLiquidIndicator extends StatelessWidget {
     this.dragIndex,
     this.pressed = false,
     this.destinations,
+    this.emphasized = false,
   }) : assert(selected >= 0 && selected < count);
 
   final int selected, count;
   final EdgeInsets inset;
   final double? dragIndex;
   final bool pressed;
+  final bool emphasized;
 
   /// Monochrome dock controls tinted by the part of the lens over them.
   final Widget? destinations;
@@ -259,6 +261,7 @@ class AckwrapLiquidIndicator extends StatelessWidget {
           target: lift ? target.inflate(2.5) : target,
           tracking: dragIndex != null,
           destinations: destinations,
+          emphasized: emphasized,
         );
       },
     );
@@ -272,11 +275,13 @@ class AckwrapLiquidThumb extends StatelessWidget {
     required this.target,
     this.tracking = false,
     this.destinations,
+    this.emphasized = false,
   });
 
   final Rect target;
   final bool tracking;
   final Widget? destinations;
+  final bool emphasized;
 
   @override
   Widget build(BuildContext context) {
@@ -306,7 +311,9 @@ class AckwrapLiquidThumb extends StatelessWidget {
                   key: const ValueKey('glass-indicator'),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(999),
-                    color: solid
+                    color: emphasized
+                        ? t.accentWash
+                        : solid
                         ? t.card
                         : dock
                         ? (moving
@@ -317,7 +324,17 @@ class AckwrapLiquidThumb extends StatelessWidget {
                         : t.dark
                         ? const Color(0x556e8bae)
                         : const Color(0xf7ffffff),
-                    border: solid
+                    gradient: emphasized && !solid
+                        ? LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Color.lerp(t.accentWash, t.buttonPrimary, .06)!,
+                              Color.lerp(t.accentWash, t.buttonPrimary, .20)!,
+                            ],
+                          )
+                        : null,
+                    border: solid || emphasized
                         ? Border.all(color: t.accent)
                         : moving
                         ? Border.all(

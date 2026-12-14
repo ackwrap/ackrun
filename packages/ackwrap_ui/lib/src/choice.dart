@@ -237,6 +237,7 @@ class AckwrapSegmentedTrack extends StatelessWidget {
                 child: AckwrapLiquidIndicator(
                   selected: selected,
                   count: children.length,
+                  emphasized: emphasizeSelection,
                 ),
               )
             else if (selected >= 0)
@@ -323,6 +324,11 @@ class AckwrapModeGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final useTrack = outlinedPill || !t.dark;
+    // The dashboard's white glass thumb nearly disappears on the pale track.
+    final accentPill =
+        t.glass &&
+        outlinedPill &&
+        Theme.of(context).platform == TargetPlatform.windows;
     final padding = t.mobile ? 2.5 : (useTrack ? 3.0 : 6.0);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -332,12 +338,12 @@ class AckwrapModeGroup extends StatelessWidget {
         final animated = useTrack && !stacked && options.length >= 2;
         final buttons = [
           for (final option in options.entries)
-            _option(context, t, option.key, option.value, animated),
+            _option(context, t, option.key, option.value, animated, accentPill),
         ];
         if (animated) {
           return AckwrapSegmentedTrack(
             selected: options.keys.toList().indexWhere((mode) => mode == value),
-            emphasizeSelection: true,
+            emphasizeSelection: !t.glass || accentPill,
             outlinedPill: outlinedPill,
             slideDuration: slideDuration,
             slideCurve: slideCurve,
@@ -378,10 +384,13 @@ class AckwrapModeGroup extends StatelessWidget {
     String mode,
     String label,
     bool animated,
+    bool accentPill,
   ) {
     final selected = value == mode;
     final fill = animated
         ? Colors.transparent
+        : accentPill
+        ? t.accentWash
         : outlinedPill
         ? t.card
         : t.dark
@@ -430,7 +439,9 @@ class AckwrapModeGroup extends StatelessWidget {
                 ),
                 foregroundColor: WidgetStateProperty.resolveWith(
                   (states) => selected
-                      ? (t.dark || outlinedPill ? t.text : t.accentHover)
+                      ? (accentPill || (!t.dark && !outlinedPill)
+                            ? t.accentHover
+                            : t.text)
                       : onChanged == null
                       ? (outlinedPill ? t.secondary : t.tertiary)
                       : t.secondary,
