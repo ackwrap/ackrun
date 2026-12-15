@@ -890,6 +890,10 @@ class _WorkbenchGroupCard extends StatelessWidget {
                     final tileWidth =
                         (constraints.maxWidth - spacing * (columns - 1)) /
                         columns;
+                    // Filtering must not change the height of the remaining cards.
+                    final reserveResolvedLine = group.memberDetails.values.any(
+                      (detail) => detail.resolvedName != null,
+                    );
                     return Wrap(
                       spacing: spacing,
                       runSpacing: spacing,
@@ -902,6 +906,7 @@ class _WorkbenchGroupCard extends StatelessWidget {
                               groupName: group.name,
                               memberName: member,
                               detail: group.memberDetails[member],
+                              reserveResolvedLine: reserveResolvedLine,
                               selected: group.selected == member,
                               selectable: canSelect && group.selected != member,
                               testing:
@@ -1017,6 +1022,7 @@ class _MemberTile extends StatelessWidget {
     required this.groupName,
     required this.memberName,
     required this.detail,
+    required this.reserveResolvedLine,
     required this.selected,
     required this.selectable,
     required this.testing,
@@ -1027,6 +1033,7 @@ class _MemberTile extends StatelessWidget {
   final String groupName;
   final String memberName;
   final ProxyMemberDetail? detail;
+  final bool reserveResolvedLine;
   final bool selected;
   final bool selectable;
   final bool testing;
@@ -1054,6 +1061,12 @@ class _MemberTile extends StatelessWidget {
           'compatible',
         }.contains(memberName.trim().toLowerCase());
     final resolved = detail?.resolvedName;
+    final scaler = MediaQuery.textScalerOf(context);
+    final titleStyle = theme.textTheme.bodySmall!;
+    final labelStyle = theme.textTheme.labelSmall!;
+    double lineHeight(TextStyle style) =>
+        (scaler.scale(style.fontSize!) * (style.height ?? 1.5)).ceilToDouble();
+    final labelHeight = lineHeight(labelStyle);
 
     final tileBg = selected ? t.buttonPrimary : t.panelInset(context);
     final tileFg = selected ? t.buttonText : t.text;
@@ -1069,103 +1082,106 @@ class _MemberTile extends StatelessWidget {
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(t.radiusMedium),
-            border: Border.all(
-              color: selected ? t.accentBorder : t.line,
-            ),
+            border: Border.all(color: selected ? t.accentBorder : t.line),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            spacing: 8,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 2,
-                children: [
-                  Tooltip(
-                    message: resolved != null
-                        ? '$memberName › $resolved'
-                        : memberName,
-                    child: AckwrapFlagText(
-                      memberName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tileFg,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                      ),
+              SizedBox(
+                height: lineHeight(titleStyle),
+                child: Tooltip(
+                  message: resolved != null
+                      ? '$memberName › $resolved'
+                      : memberName,
+                  child: AckwrapFlagText(
+                    memberName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: titleStyle.copyWith(
+                      color: tileFg,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
-                  if (resolved != null)
-                    AckwrapFlagText(
-                      '› $resolved',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: subFg,
-                        fontSize: 10,
-                      ),
-                    ),
-                ],
+                ),
               ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                spacing: 6,
-                children: [
-                  Expanded(
-                    child: Text(
-                      protocol,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(color: subFg),
-                    ),
-                  ),
-                  if (!isBuiltin)
-                    InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: testing ? null : onTest,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
+              if (reserveResolvedLine) ...[
+                const SizedBox(height: 2),
+                SizedBox(
+                  height: labelHeight,
+                  child: resolved == null
+                      ? null
+                      : AckwrapFlagText(
+                          '› $resolved',
+                          flagSize: 12,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: labelStyle.copyWith(
+                            color: subFg,
+                            fontSize: 10,
+                          ),
                         ),
-                        decoration: BoxDecoration(
-                          color: selected && tier == _LatencyTier.none
-                              ? Colors.black.withValues(alpha: 0.14)
-                              : badgeBg,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: testing
-                            ? SizedBox.square(
-                                dimension: 11,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 1.6,
-                                  color: selected && tier == _LatencyTier.none
-                                      ? tileFg
-                                      : badgeFg,
-                                ),
-                              )
-                            : delay != null
-                            ? Text(
-                                '$delay',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: badgeFg,
-                                  fontWeight: FontWeight.w600,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              )
-                            : Icon(
-                                Icons.bolt_rounded,
-                                size: 12,
-                                color: selected ? tileFg : badgeFg,
-                              ),
+                ),
+              ],
+              SizedBox(height: reserveResolvedLine ? 4 : 8),
+              SizedBox(
+                height: math.max(labelHeight, 12.0) + 4,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  spacing: 6,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        protocol,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: labelStyle.copyWith(color: subFg),
                       ),
                     ),
-                ],
+                    if (!isBuiltin)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: testing ? null : onTest,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected && tier == _LatencyTier.none
+                                ? Colors.black.withValues(alpha: 0.14)
+                                : badgeBg,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: testing
+                              ? SizedBox.square(
+                                  dimension: 11,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.6,
+                                    color: selected && tier == _LatencyTier.none
+                                        ? tileFg
+                                        : badgeFg,
+                                  ),
+                                )
+                              : delay != null
+                              ? Text(
+                                  '$delay',
+                                  style: labelStyle.copyWith(
+                                    color: badgeFg,
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.bolt_rounded,
+                                  size: 12,
+                                  color: selected ? tileFg : badgeFg,
+                                ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),

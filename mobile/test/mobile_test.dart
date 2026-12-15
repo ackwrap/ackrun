@@ -1584,6 +1584,15 @@ void main() {
           type: 'Selector',
           members: ['Alpha', 'Beta'],
           selected: 'Alpha',
+          memberDetails: {
+            'Alpha': ProxyMemberDetail(
+              name: 'Alpha',
+              type: 'Selector',
+              isGroup: true,
+              resolvedName: '🇯🇵 Tokyo',
+              delayMs: 57,
+            ),
+          },
         ),
       ];
     messenger.setMockMethodCallHandler(channel, (_) async => _ready);
@@ -1601,7 +1610,10 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
     await tester.tap(find.text('Pool'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey(('Pool', 'Beta'))), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey(('Pool', 'Beta')))),
+      tester.getSize(find.byKey(const ValueKey(('Pool', 'Alpha')))),
+    );
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.text('节点列表'));
     await tester.tap(find.text('节点列表'));

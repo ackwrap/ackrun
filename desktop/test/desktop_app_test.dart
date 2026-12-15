@@ -77,6 +77,82 @@ void main() {
     },
   );
 
+  testWidgets('policy member cards stay aligned during probes and selection', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    const pool = ProxyGroup(
+      name: 'Pool',
+      type: 'Selector',
+      members: ['Group', 'Node', 'DIRECT', 'Other'],
+      selected: 'Group',
+      memberDetails: {
+        'Group': ProxyMemberDetail(
+          name: 'Group',
+          type: 'Selector',
+          isGroup: true,
+          resolvedName: '🇯🇵 A long resolved name that needs ellipsis',
+          delayMs: 57,
+        ),
+        'Node': ProxyMemberDetail(name: 'Node', type: 'AnyTLS', udp: true),
+        'Other': ProxyMemberDetail(name: 'Other', type: 'VLESS', delayMs: 123),
+      },
+    );
+    final pending = Completer<int>();
+    final api = _PolicyLibraryApi()
+      ..runtime = _runtime('running')
+      ..groups = [pool]
+      ..readProxyDelay = (_) => pending.future;
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    await _navigate(tester, '节点管理');
+    await tester.tap(find.text('策略面板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pool'));
+    await tester.pumpAndSettle();
+
+    Finder tile(String name) => find.byKey(ValueKey((pool.name, name)));
+    final size = tester.getSize(tile('Group'));
+    void checkSizes() {
+      for (final name in pool.members) {
+        expect(tester.getSize(tile(name)), size, reason: name);
+      }
+      expect(tester.takeException(), isNull);
+    }
+
+    checkSizes();
+    final node = tile('Node');
+    await tester.tap(
+      find.descendant(of: node, matching: find.byIcon(Icons.bolt_rounded)),
+    );
+    await tester.pump();
+    expect(api.proxyDelayTests, ['Node']);
+    checkSizes();
+    api.groups = [
+      pool.copyWith(
+        memberDetails: {
+          ...pool.memberDetails,
+          'Node': pool.memberDetails['Node']!.copyWith(delayMs: 88),
+        },
+      ),
+    ];
+    pending.complete(88);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: node, matching: find.text('88')),
+      findsOneWidget,
+    );
+    checkSizes();
+    await tester.tap(node);
+    await tester.pumpAndSettle();
+    expect(api.proxyWrites, [(group: 'Pool', member: 'Node')]);
+    checkSizes();
+  });
+
   testWidgets('node policy panel handles stopped core and failed refresh', (
     tester,
   ) async {
@@ -2187,6 +2263,7 @@ void main() {
               name: '香港节点',
               type: 'Selector',
               isGroup: true,
+              resolvedName: 'HK-1',
               delayMs: 95,
             ),
             'DIRECT': ProxyMemberDetail(name: 'DIRECT', type: 'Direct'),
@@ -2221,6 +2298,15 @@ void main() {
     expect(dialog, findsOneWidget);
     expect(find.descendant(of: dialog, matching: find.text('全部')), findsOneWidget);
     expect(find.descendant(of: dialog, matching: find.text('节点组')), findsOneWidget);
+    await tester.tap(find.descendant(of: dialog, matching: find.text('GLOBAL')));
+    await tester.pumpAndSettle();
+    final mixedSize = tester.getSize(
+      find.byKey(const ValueKey(('GLOBAL', '香港节点'))),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey(('GLOBAL', 'DIRECT')))),
+      mixedSize,
+    );
     await tester.tap(find.descendant(of: dialog, matching: find.text('节点组')));
     await tester.pumpAndSettle();
     expect(find.descendant(of: dialog, matching: find.text('GLOBAL')), findsNothing);
@@ -2233,6 +2319,11 @@ void main() {
       matching: find.byKey(const ValueKey(('香港节点', 'HK-2'))),
     );
     expect(hk2, findsOneWidget);
+    expect(
+      tester.getSize(hk2),
+      tester.getSize(find.byKey(const ValueKey(('香港节点', 'HK-1')))),
+    );
+    expect(tester.getSize(hk2).height, lessThan(mixedSize.height));
     await tester.tap(hk2);
     await tester.pumpAndSettle();
     expect(api.proxyWrites, [(group: '香港节点', member: 'HK-2')]);
