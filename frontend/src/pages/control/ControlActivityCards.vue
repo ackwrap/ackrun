@@ -874,11 +874,14 @@ onBeforeUnmount(() => {
   border-collapse: separate;
   border-spacing: 0;
 }
-.aw-activity-table th {
+/* Keep the glass backdrop pinned with the labels as rows scroll underneath. */
+.aw-activity-table thead {
   position: sticky;
   top: 0;
   z-index: 1;
   background: var(--bg-inset);
+}
+.aw-activity-table th {
   color: var(--text-secondary);
   padding: 8px;
   font-size: 0.75rem;

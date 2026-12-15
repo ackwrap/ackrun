@@ -390,6 +390,11 @@
       -webkit-backdrop-filter: blur(16px);
       backdrop-filter: blur(16px);
     }
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      .aw-activity-table thead {
+        background: var(--bg-elevated) !important;
+      }
+    }
     :is(.aw-data-table, .aw-activity-table)
       tbody
       tr:hover:not([data-selected="true"]) {
