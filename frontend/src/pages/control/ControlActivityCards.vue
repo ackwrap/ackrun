@@ -27,6 +27,8 @@ import type {
 } from "@/services/types";
 import {
   activityInitial,
+  connectionChain,
+  connectionRuleSummary,
   connectionSource,
   connectionTarget,
   rememberConnections,
@@ -53,6 +55,7 @@ const emit = defineEmits<{
 type ActivityTab = "connections" | "requests";
 const activeTab = ref<ActivityTab>("connections");
 const history = ref<ClashConnection[]>([]);
+const routeDetail = ref<ClashConnection | null>(null);
 const search = ref("");
 const searchOpen = ref(false);
 const searchInput = ref<HTMLInputElement | null>(null);
@@ -681,16 +684,16 @@ onBeforeUnmount(() => {
         >
           <thead>
             <tr>
-              <th scope="col" class="w-[18%]">{{ translate("来源") }}</th>
+              <th scope="col" class="w-[17%]">{{ translate("来源") }}</th>
               <th scope="col" class="w-[23%]">{{ translate("目标") }}</th>
-              <th scope="col" class="w-[23%]">{{ translate("出口与规则") }}</th>
-              <th scope="col" class="w-[12%] text-right">
+              <th scope="col" class="w-[30%]">{{ translate("出口与规则") }}</th>
+              <th scope="col" class="w-[10%] text-right">
                 {{ translate("下载") }}
               </th>
-              <th scope="col" class="w-[12%] text-right">
+              <th scope="col" class="w-[10%] text-right">
                 {{ translate("上传") }}
               </th>
-              <th scope="col" class="w-[12%] text-right">
+              <th scope="col" class="w-[10%] text-right">
                 {{ translate("操作") }}
               </th>
             </tr>
@@ -734,35 +737,37 @@ onBeforeUnmount(() => {
               >
                 <div class="truncate">{{ connectionTarget(connection) }}</div>
               </td>
-              <td
-                class="aw-connection-route"
-                :title="
-                  [
-                    [...(connection.chains || [])].reverse().join(' › '),
-                    connection.rule,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                "
-              >
-                <div
-                  class="aw-activity-outbound truncate"
-                  :data-direction="
-                    connection.chains?.[0]
-                      ? connection.chains[0].toLowerCase() === 'direct'
-                        ? 'direct'
-                        : 'proxy'
-                      : undefined
+              <td class="aw-connection-route">
+                <button
+                  type="button"
+                  class="aw-route-summary focus-ring block w-full min-w-0 rounded-md text-left hover:text-[var(--color-primary)]"
+                  aria-haspopup="dialog"
+                  :title="
+                    [connectionChain(connection), connection.rule]
+                      .filter(Boolean)
+                      .join(' · ')
                   "
+                  @click="routeDetail = connection"
                 >
-                  {{ connection.chains?.[0] || "—" }}
-                </div>
-                <div
-                  v-if="connection.rule"
-                  class="truncate text-[10px] text-[var(--text-tertiary)]"
-                >
-                  {{ connection.rule }}
-                </div>
+                  <span
+                    class="aw-activity-outbound block truncate"
+                    :data-direction="
+                      connection.chains?.[0]
+                        ? connection.chains[0].toLowerCase() === 'direct'
+                          ? 'direct'
+                          : 'proxy'
+                        : undefined
+                    "
+                  >
+                    {{ connection.chains?.[0] || "—" }}
+                  </span>
+                  <span
+                    v-if="connection.rule"
+                    class="block truncate text-[11px] text-[var(--text-tertiary)]"
+                  >
+                    {{ connectionRuleSummary(connection.rule) }}
+                  </span>
+                </button>
               </td>
               <td class="text-right tabular-nums">
                 <span
@@ -817,6 +822,33 @@ onBeforeUnmount(() => {
       @refresh="emit('refresh')"
       @notify="(message, type) => emit('notify', message, type)"
     />
+    <Modal
+      v-if="routeDetail"
+      open
+      :title="translate('出口与规则')"
+      @close="routeDetail = null"
+    >
+      <dl class="grid gap-3 text-sm [overflow-wrap:anywhere]">
+        <div>
+          <dt class="text-xs text-[var(--text-secondary)]">
+            {{ translate("目标") }}
+          </dt>
+          <dd>{{ connectionTarget(routeDetail) }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs text-[var(--text-secondary)]">
+            {{ translate("出口") }}
+          </dt>
+          <dd>{{ connectionChain(routeDetail) || "—" }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs text-[var(--text-secondary)]">
+            {{ translate("命中规则") }}
+          </dt>
+          <dd>{{ routeDetail.rule || "—" }}</dd>
+        </div>
+      </dl>
+    </Modal>
     <ControlQuickRuleModal
       :open="quickRuleOpen"
       :candidate="quickRuleCandidate"
@@ -899,6 +931,11 @@ onBeforeUnmount(() => {
     height: 42px;
   }
 }
+@container activity (40rem <= width < 50rem) {
+  .aw-activity-scroll :is(th, td) {
+    padding-inline: 5px;
+  }
+}
 @container activity (width < 40rem) {
   .aw-activity-scroll thead {
     display: none;
@@ -928,12 +965,12 @@ onBeforeUnmount(() => {
   .aw-connection-row td:last-child {
     grid-area: 1 / 2;
   }
-  .aw-connection-route {
+  .aw-route-summary {
     display: flex;
     align-items: center;
     gap: 6px;
   }
-  .aw-connection-route .aw-activity-outbound {
+  .aw-route-summary .aw-activity-outbound {
     flex: none;
     max-width: 60%;
   }

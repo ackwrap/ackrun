@@ -392,14 +392,14 @@ onBeforeUnmount(() => {
     <div
       ref="workbenchContainer"
       class="aw-proxy-workbench space-y-3"
-      :class="inline ? 'aw-proxy-inline' : '-mt-3.5 sm:-mt-4'"
+      :class="{ 'aw-proxy-inline': inline }"
     >
       <div
         class="aw-proxy-toolbar"
         :class="
           inline
             ? 'aw-card rounded-[var(--radius-xl)] border border-[var(--border-light)] bg-[var(--bg-surface)] p-3 sm:p-4 max-[380px]:[&_button>svg:not(.animate-spin)]:hidden'
-            : 'sticky top-0 z-10 -mx-4 border-b border-[var(--border-light)] bg-[var(--bg-elevated)] px-4 py-3 sm:-mx-6 sm:px-6'
+            : 'sticky top-0 z-10 -mx-4 border-b border-[var(--border-light)] bg-[var(--bg-elevated)] px-4 py-2 sm:-mx-6 sm:px-6 sm:py-3'
         "
       >
         <div

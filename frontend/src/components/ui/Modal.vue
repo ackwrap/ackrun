@@ -11,6 +11,7 @@ const p = withDefaults(
     closable?: boolean;
     closeOnBackdrop?: boolean;
     closeOnEscape?: boolean;
+    flushTop?: boolean;
   }>(),
   {
     size: "md",
@@ -147,11 +148,13 @@ onBeforeUnmount(() => {
           </div>
         </header>
         <div
-          class="min-h-0 overflow-y-auto px-4 py-3.5 sm:px-6 sm:py-4"
-          :class="
-            !$slots.footer &&
-            'pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-4'
-          "
+          class="min-h-0 overflow-y-auto px-4 sm:px-6 sm:pb-4"
+          :class="[
+            !flushTop && 'pt-3.5 sm:pt-4',
+            $slots.footer
+              ? 'pb-3.5'
+              : 'pb-[max(1rem,env(safe-area-inset-bottom,0px))]',
+          ]"
         >
           <slot />
         </div>

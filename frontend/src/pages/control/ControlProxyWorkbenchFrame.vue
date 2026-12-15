@@ -19,6 +19,7 @@ const emit = defineEmits<{ close: [] }>();
     :open="open"
     :title="translate('策略组')"
     :width="1260"
+    flush-top
     :closable="!saving"
     :close-on-backdrop="!saving"
     @close="emit('close')"

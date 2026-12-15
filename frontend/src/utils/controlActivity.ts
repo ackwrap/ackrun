@@ -52,6 +52,25 @@ export function connectionTarget(connection: ClashConnection): string {
   return port ? `${host.includes(":") ? `[${host}]` : host}:${port}` : host;
 }
 
+export function connectionChain(connection: ClashConnection): string {
+  return [...(connection.chains || [])].reverse().join(" › ");
+}
+
+// The table already shows the outbound. Shorten only generated Geo lists
+// of a single kind; mixed conditions and non-route actions must stay intact.
+export function connectionRuleSummary(rule: string): string {
+  const condition = rule.replace(/ => route\(.*\)$/, "");
+  const match = /^rule_set=(?:\[([^\]]+)\]|(\S+))$/.exec(condition);
+  if (!match) return condition;
+  const tags = (match[1] || match[2]).split(/\s+/);
+  const prefix = tags[0].startsWith("geosite-") ? "geosite-" : "geoip-";
+  if (!tags.every((tag) => tag.startsWith(prefix) && tag.length > prefix.length))
+    return condition;
+  const names = tags.slice(0, 2).map((tag) => tag.slice(prefix.length));
+  const extra = tags.length > 2 ? " +" + (tags.length - 2) : "";
+  return (prefix === "geosite-" ? "GeoSite" : "GeoIP") + " · " + names.join(", ") + extra;
+}
+
 export type ProxyGroupCategory = "policy" | "node_group";
 export type LatencyTier = "good" | "mid" | "bad" | "none";
 
