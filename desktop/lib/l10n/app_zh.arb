@@ -1414,6 +1414,7 @@
   "nodeGroupingRespondedInIncorrectFormat": "节点分组响应格式有误。",
   "nodeIp": "节点 IP",
   "nodeLatencyTestFailed": "无法完成节点测速，请刷新后重试。",
+  "policyPanel": "策略面板",
   "nodeList": "节点列表",
   "nodeName": "节点名称",
   "nodeNoLongerExists": "节点已不存在",

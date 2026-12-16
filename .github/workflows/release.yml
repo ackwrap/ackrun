@@ -9,7 +9,7 @@ on:
         description: "Release version without the v prefix"
         required: true
         type: string
-        default: "1.6.2"
+        default: "1.6.3"
       publish:
         description: "Publish all packages to GitHub Releases (main only)"
         type: boolean

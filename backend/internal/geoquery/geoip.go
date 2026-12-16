@@ -28,6 +28,14 @@ func OpenGeoIP(path string) (*GeoIPReader, error) {
 	if err != nil {
 		return nil, err
 	}
+	return NewGeoIPReader(data)
+}
+
+// NewGeoIPReader uses the supplied immutable database bytes until Close.
+func NewGeoIPReader(data []byte) (*GeoIPReader, error) {
+	if len(data) == 0 || int64(len(data)) > MaxDatabaseSize {
+		return nil, fmt.Errorf("invalid geo database size: %d", len(data))
+	}
 	database, dbErr := maxminddb.FromBytes(data)
 	if dbErr == nil {
 		if database.Metadata.DatabaseType != "sing-geoip" {

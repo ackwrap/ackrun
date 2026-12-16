@@ -2222,6 +2222,7 @@
   "nodeGroupingRespondedInIncorrectFormat": "The node grouping responded in an incorrect format.",
   "nodeIp": "Node IP",
   "nodeLatencyTestFailed": "Could not complete the node latency test. Refresh and try again.",
+  "policyPanel": "Policy Panel",
   "nodeList": "Node List",
   "nodeName": "Node Name",
   "nodeNoLongerExists": "Node no longer exists",

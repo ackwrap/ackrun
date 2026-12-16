@@ -83,7 +83,7 @@ type RouteRuleService struct {
 	geoEntries         map[int64]cron.EntryID
 	mu                 sync.Mutex
 	cacheMu            sync.Mutex
-	cacheLocks         map[string]*sync.RWMutex
+	cacheLocks         map[string]*geoCacheLock
 	geoValidations     geoRuleSetValidationCache
 	ruleSetValidator   func(context.Context, string) error
 	ruleSetCompiler    func(context.Context, []byte, string) error
@@ -98,7 +98,7 @@ func NewRouteRuleService(s *store.Store, p *paths.Paths, rt *RealtimeService) *R
 		cron:        newSchedulerCron(),
 		ruleEntries: make(map[int64]cron.EntryID),
 		geoEntries:  make(map[int64]cron.EntryID),
-		cacheLocks:  make(map[string]*sync.RWMutex),
+		cacheLocks:  make(map[string]*geoCacheLock),
 	}
 }
 
@@ -404,11 +404,17 @@ func (svc *RouteRuleService) Delete(id int64) (*model.ActionResponse, error) {
 	if existing == nil {
 		return nil, ErrRouteRuleNotFound
 	}
-	if err := svc.store.DeleteRouteRule(id); err != nil {
+	removed, err := svc.store.DeleteRouteRuleWithCollections(id)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrRouteRuleNotFound
 		}
 		return nil, err
+	}
+	if svc.proxyCollectionSvc != nil {
+		for _, collectionID := range removed {
+			svc.proxyCollectionSvc.removeHealthCheckJob(collectionID)
+		}
 	}
 	logging.Info("route_rule.delete", "route rule and its bound strategy deleted: %d", id)
 	return &model.ActionResponse{Success: true, Message: "route rule deleted"}, nil
@@ -1468,7 +1474,7 @@ func (svc *RouteRuleService) fetchAndCacheRouteRuleSubscription(ctx context.Cont
 		if err != nil {
 			return nil, "", "", err
 		}
-		data, err = json.MarshalIndent(ruleSet, "", "  ")
+		data, err = json.Marshal(ruleSet)
 		if err != nil {
 			return nil, "", "", fmt.Errorf("marshal converted rule set: %w", err)
 		}
@@ -1605,27 +1611,43 @@ func (svc *RouteRuleService) cachedGeneratedGeoRuleSetContentContext(ctx context
 	return data, "application/octet-stream", nil
 }
 
+type geoCacheLock struct {
+	sync.RWMutex
+	users int
+}
+
 func (svc *RouteRuleService) lockGeneratedGeoRuleSet(tag string) func() {
-	lock := svc.generatedGeoRuleSetLock(tag)
-	lock.Lock()
-	return lock.Unlock
+	return svc.acquireGeoLock(tag, false)
 }
 
 func (svc *RouteRuleService) readLockGeneratedGeoRuleSet(tag string) func() {
-	lock := svc.generatedGeoRuleSetLock(tag)
-	lock.RLock()
-	return lock.RUnlock
+	return svc.acquireGeoLock(tag, true)
 }
 
-func (svc *RouteRuleService) generatedGeoRuleSetLock(tag string) *sync.RWMutex {
+// Count waiters before blocking so a lock cannot be replaced underneath them.
+func (svc *RouteRuleService) acquireGeoLock(tag string, read bool) func() {
 	svc.cacheMu.Lock()
-	defer svc.cacheMu.Unlock()
 	lock := svc.cacheLocks[tag]
 	if lock == nil {
-		lock = &sync.RWMutex{}
+		lock = &geoCacheLock{}
 		svc.cacheLocks[tag] = lock
 	}
-	return lock
+	lock.users++
+	svc.cacheMu.Unlock()
+	var guard sync.Locker = lock
+	if read {
+		guard = lock.RLocker()
+	}
+	guard.Lock()
+	return func() {
+		guard.Unlock()
+		svc.cacheMu.Lock()
+		lock.users--
+		if lock.users == 0 {
+			delete(svc.cacheLocks, tag)
+		}
+		svc.cacheMu.Unlock()
+	}
 }
 
 func (svc *RouteRuleService) fetchGeneratedGeoRuleSetContent(ctx context.Context, upstreamURL string) ([]byte, error) {

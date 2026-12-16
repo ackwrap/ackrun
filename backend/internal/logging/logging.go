@@ -95,11 +95,11 @@ func appendToolLog(level, tag, message string) {
 		Tag:     tag,
 		Message: message,
 	}
-	toolLogs.entries = append(toolLogs.entries, entry)
-	if len(toolLogs.entries) > defaultToolLogLimit {
-		copy(toolLogs.entries, toolLogs.entries[len(toolLogs.entries)-defaultToolLogLimit:])
-		toolLogs.entries = toolLogs.entries[:defaultToolLogLimit]
+	if len(toolLogs.entries) == defaultToolLogLimit {
+		copy(toolLogs.entries, toolLogs.entries[1:])
+		toolLogs.entries = toolLogs.entries[:defaultToolLogLimit-1]
 	}
+	toolLogs.entries = append(toolLogs.entries, entry)
 	toolLogs.Unlock()
 
 	toolLogSubscribers.RLock()
@@ -149,5 +149,5 @@ func ListToolLogs(limit int) []ToolLogEntry {
 func ClearToolLogs() {
 	toolLogs.Lock()
 	defer toolLogs.Unlock()
-	toolLogs.entries = toolLogs.entries[:0]
+	toolLogs.entries = nil
 }

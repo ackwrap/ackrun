@@ -4,6 +4,8 @@ import {
   activityInitial,
   classifyProxyGroup,
   computeProxyChainRates,
+  connectionChain,
+  connectionRuleSummary,
   connectionSource,
   connectionTarget,
   groupHealthSummary,
@@ -47,6 +49,29 @@ test("connection labels handle Windows processes and IPv6", () => {
   };
   assert.equal(connectionSource(item), "browser.exe");
   assert.equal(connectionTarget(item), "[2001:db8::1]:443");
+});
+
+test("route summaries keep the original chain and rule available for details", () => {
+  const item = {
+    ...connection("one"),
+    chains: ["node", "group"],
+    rule: "rule_set=[geosite-mail geosite-news geosite-shop] => route(group)",
+  };
+  assert.equal(connectionChain(item), "group › node");
+  assert.deepEqual(item.chains, ["node", "group"]);
+  assert.equal(connectionChain(connection("empty")), "");
+  assert.equal(connectionRuleSummary(item.rule), "GeoSite · mail, news +1");
+  assert.equal(connectionRuleSummary("rule_set=geoip-test"), "GeoIP · test");
+  assert.equal(connectionRuleSummary("domain=example.org => route(direct)"), "domain=example.org");
+  for (const rule of [
+    "final",
+    "rule_set=[geosite-mail geoip-test]",
+    "rule_set=[custom rule]",
+    "rule_set=geosite-news => reject",
+    "source_ip_cidr=192.0.2.1/32 rule_set=geosite-mail",
+  ]) {
+    assert.equal(connectionRuleSummary(rule), rule);
+  }
 });
 
 test("recent requests update by identity, retain closed records and cap history", () => {

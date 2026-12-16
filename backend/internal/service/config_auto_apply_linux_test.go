@@ -463,7 +463,7 @@ type deviceLiveFixture struct {
 	reject      bool
 }
 
-func (d *deviceLiveFixture) replacePolicy(_ []byte, persist func() error, revoke func(netip.Addr, string) bool) error {
+func (d *deviceLiveFixture) replacePolicy(_ []byte, persist func() error, revoke func(netip.Addr, string) bool, _ func()) error {
 	if d.reject {
 		return errors.New("synthetic live update failure")
 	}

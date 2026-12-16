@@ -306,7 +306,7 @@ func TestDeviceDirectDomainsWithAvailableCore(t *testing.T) {
 	updated := bytes.ReplaceAll(data, []byte(`"allowed.example"`), []byte(`"new.example"`))
 	revoke := func(source netip.Addr, _ string) bool { return source == netip.MustParseAddr("127.0.0.2") }
 	rejected := errors.New("snapshot write failed")
-	if err := live.replacePolicy(updated, func() error { return rejected }, revoke); !errors.Is(err, rejected) {
+	if err := live.replacePolicy(updated, func() error { return rejected }, revoke, nil); !errors.Is(err, rejected) {
 		t.Fatalf("rejected whitelist: %v", err)
 	}
 	if got, err := request("127.0.0.2", fake, "allowed.example"); err != nil || got != "direct" {
@@ -315,7 +315,7 @@ func TestDeviceDirectDomainsWithAvailableCore(t *testing.T) {
 	if got, err := request("127.0.0.2", "127.0.0.1", "new.example"); err == nil || os.IsTimeout(err) {
 		t.Fatalf("unpublished whitelist took effect: %q %v", got, err)
 	}
-	if err := live.replacePolicy(updated, func() error { return nil }, revoke); err != nil {
+	if err := live.replacePolicy(updated, func() error { return nil }, revoke, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range []string{"127.0.0.1", fake} {

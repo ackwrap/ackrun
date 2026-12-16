@@ -20,7 +20,7 @@ const pages = {
   "/advanced/acktier": ["异地组网", () => import("@/pages/AckTierPage.vue")],
 } as const;
 
-export const router = createRouter({
+export const createAppRouter = () => createRouter({
   history: createWebHistory(),
   routes: [
     {

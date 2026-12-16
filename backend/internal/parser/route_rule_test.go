@@ -18,12 +18,11 @@ func TestParseClashRuleSetYAMLClassicalPayload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse clash rule yaml: %v", err)
 	}
-	if ruleSet.Version != 3 || len(ruleSet.Rules) != 5 {
+	if ruleSet.Version != 3 || len(ruleSet.Rules) != 4 {
 		t.Fatalf("unexpected rule set: %+v", ruleSet)
 	}
 	want := []map[string]any{
-		{"domain_suffix": []string{"cerebras.ai"}},
-		{"domain_suffix": []string{"recraft.ai"}},
+		{"domain_suffix": []string{"cerebras.ai", "recraft.ai"}},
 		{"process_name": []string{"LM Studio"}},
 		{"ip_cidr": []string{"1.1.1.0/24"}},
 		{"domain_suffix": []string{"cerebras.ai"}},
@@ -44,8 +43,7 @@ payload:
 		t.Fatalf("parse clash rule yaml: %v", err)
 	}
 	want := []map[string]any{
-		{"domain_suffix": []string{"example.com"}},
-		{"domain_suffix": []string{"api.example.net"}},
+		{"domain_suffix": []string{"example.com", "api.example.net"}},
 	}
 	if !reflect.DeepEqual(ruleSet.Rules, want) {
 		t.Fatalf("domain behavior rules = %#v, want %#v", ruleSet.Rules, want)
@@ -62,8 +60,7 @@ func TestParseClashRuleSetYAMLPlainCIDRPayload(t *testing.T) {
 		t.Fatalf("parse clash rule yaml: %v", err)
 	}
 	want := []map[string]any{
-		{"ip_cidr": []string{"8.128.0.0/10"}},
-		{"ip_cidr": []string{"8.209.32.0/22"}},
+		{"ip_cidr": []string{"8.128.0.0/10", "8.209.32.0/22"}},
 	}
 	if !reflect.DeepEqual(ruleSet.Rules, want) {
 		t.Fatalf("plain CIDR rules = %#v, want %#v", ruleSet.Rules, want)
@@ -91,17 +88,13 @@ func TestParseClashRuleSetYAMLTelegramPayload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse Telegram rule yaml: %v", err)
 	}
-	if len(ruleSet.Rules) != 14 {
-		t.Fatalf("Telegram rule count = %d, want 14", len(ruleSet.Rules))
+	want := []map[string]any{
+		{"domain_keyword": []string{"telegram"}},
+		{"domain_suffix": []string{"t.me", "tdesktop.com", "telegra.ph", "telegram.me", "telegram.org", "telesco.pe"}},
+		{"ip_cidr": []string{"91.108.0.0/16", "95.161.64.0/20", "109.239.140.0/24", "149.154.160.0/20", "2001:67c:4e8::/48", "2001:b28:f23d::/48", "2001:b28:f23f::/48"}},
 	}
-	if !reflect.DeepEqual(ruleSet.Rules[0], map[string]any{"domain_keyword": []string{"telegram"}}) {
-		t.Fatalf("unexpected keyword rule: %#v", ruleSet.Rules[0])
-	}
-	if !reflect.DeepEqual(ruleSet.Rules[7], map[string]any{"ip_cidr": []string{"91.108.0.0/16"}}) {
-		t.Fatalf("unexpected IPv4 rule: %#v", ruleSet.Rules[7])
-	}
-	if !reflect.DeepEqual(ruleSet.Rules[13], map[string]any{"ip_cidr": []string{"2001:b28:f23f::/48"}}) {
-		t.Fatalf("unexpected IPv6 rule: %#v", ruleSet.Rules[13])
+	if !reflect.DeepEqual(ruleSet.Rules, want) {
+		t.Fatalf("grouped rules: %#v", ruleSet.Rules)
 	}
 }
 

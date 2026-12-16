@@ -104,6 +104,9 @@ func isGitHubFileURL(rawURL string) bool {
 
 func directHTTPTransport() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// These transports belong to one short-lived operation, and the
+	// protected resolver and proxy selection can change between operations.
+	transport.DisableKeepAlives = true
 	transport.Proxy = nil
 	dialer := controlPlaneDialer(30 * time.Second)
 	transport.DialContext = dialer.DialContext

@@ -649,6 +649,7 @@ type trafficInsightsRecorder struct {
 	baseline   map[uuid.UUID]trafficBaseline
 	seenClosed map[uuid.UUID]struct{}
 	seenOrder  []uuid.UUID
+	seenNext   int
 
 	sub    observable.Subscription[trafficcontrol.ConnectionEvent]
 	stopCh chan struct{}
@@ -746,7 +747,8 @@ func (r *trafficInsightsRecorder) Reset() {
 	r.resetAt = now
 	r.agg.Reset(now)
 	r.seenClosed = make(map[uuid.UUID]struct{})
-	r.seenOrder = r.seenOrder[:0]
+	r.seenOrder = nil
+	r.seenNext = 0
 	r.baseline = make(map[uuid.UUID]trafficBaseline, len(active))
 	for _, meta := range active {
 		if meta != nil && meta.Upload != nil && meta.Download != nil {
@@ -830,11 +832,12 @@ func (r *trafficInsightsRecorder) markSeenLocked(id uuid.UUID) {
 	if _, exists := r.seenClosed[id]; exists {
 		return
 	}
-	if len(r.seenOrder) >= trafficInsightsSeenClosedLimit {
-		evicted := r.seenOrder[0]
-		r.seenOrder = r.seenOrder[1:]
-		delete(r.seenClosed, evicted)
+	if len(r.seenOrder) == trafficInsightsSeenClosedLimit {
+		delete(r.seenClosed, r.seenOrder[r.seenNext])
+		r.seenOrder[r.seenNext] = id
+		r.seenNext = (r.seenNext + 1) % trafficInsightsSeenClosedLimit
+	} else {
+		r.seenOrder = append(r.seenOrder, id)
 	}
 	r.seenClosed[id] = struct{}{}
-	r.seenOrder = append(r.seenOrder, id)
 }

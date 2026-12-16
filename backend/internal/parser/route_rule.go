@@ -41,7 +41,7 @@ func ParseClashRuleSetYAML(body []byte) (*model.SingboxRuleSetSource, error) {
 		return nil, fmt.Errorf("unsupported clash rule behavior %q", behavior)
 	}
 
-	rules := make([]map[string]any, 0, len(entries))
+	var rules []map[string]any
 	for index, entry := range entries {
 		line := strings.TrimSpace(ruleEntryString(entry))
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -70,7 +70,7 @@ func ParseClashRuleSetYAML(body []byte) (*model.SingboxRuleSetSource, error) {
 			return nil, fmt.Errorf("clash rule entry %d: %w", index+1, err)
 		}
 		if rule != nil {
-			rules = append(rules, rule)
+			rules = appendClashRule(rules, rule)
 		}
 	}
 	if len(rules) == 0 {
@@ -78,6 +78,26 @@ func ParseClashRuleSetYAML(body []byte) (*model.SingboxRuleSetSource, error) {
 	}
 
 	return &model.SingboxRuleSetSource{Version: 3, Rules: rules}, nil
+}
+
+// Adjacent positive alternatives can share a matcher. Never flatten a
+// logical rule, combine independent fields, or move a rule past another.
+func appendClashRule(rules []map[string]any, rule map[string]any) []map[string]any {
+	if len(rules) > 0 && len(rule) == 1 && len(rules[len(rules)-1]) == 1 {
+		previous := rules[len(rules)-1]
+		for field, raw := range rule {
+			switch field {
+			case "domain", "domain_suffix", "domain_keyword", "domain_regex", "ip_cidr":
+				values, ok := raw.([]string)
+				existing, match := previous[field].([]string)
+				if ok && match {
+					previous[field] = append(existing, values...)
+					return rules
+				}
+			}
+		}
+	}
+	return append(rules, rule)
 }
 
 func parseClashClassicalRule(line string, depth int) (map[string]any, error) {

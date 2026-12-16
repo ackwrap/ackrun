@@ -14,7 +14,7 @@ import {
   type LatencyTier,
 } from "@/utils/controlActivity";
 import { proxyGroupFlagStyle, proxyGroupRegion } from "@/utils/proxyGroupFlags";
-import ControlProxyWorkbenchModal from "./ControlProxyWorkbenchModal.vue";
+import ControlProxyWorkbench from "./ControlProxyWorkbench.vue";
 
 const props = defineProps<{
   isRunning: boolean;
@@ -234,7 +234,7 @@ function openWorkbench(initialGroup = "") {
         }}
       </div>
     </div>
-    <ControlProxyWorkbenchModal
+    <ControlProxyWorkbench
       :open="workbenchOpen"
       :initial-group="workbenchInitialGroup"
       :is-running="isRunning"

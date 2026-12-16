@@ -440,23 +440,27 @@ onBeforeUnmount(() => {
           v-for="tab in mobileTabs"
           :key="tab.path"
           :to="tab.path"
-          class="aw-mobile-tab focus-ring flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-lg)] px-1 py-1 text-[11px] leading-tight"
+          class="aw-mobile-tab focus-ring flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-lg)] px-1 py-1"
           :data-active="activePath === tab.path"
           :aria-current="activePath === tab.path ? 'page' : undefined"
         >
           <component :is="tab.icon" :size="18" aria-hidden="true" />
-          <span class="max-w-full truncate">{{ tab.label }}</span>
+          <span class="max-w-full truncate text-[11px] leading-tight">{{
+            tab.label
+          }}</span>
         </RouterLink>
         <button
           type="button"
-          class="aw-mobile-tab focus-ring flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-lg)] px-1 py-1 text-[11px] leading-tight"
+          class="aw-mobile-tab focus-ring flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-lg)] px-1 py-1"
           :data-active="mobileOpen || moreTabActive"
           aria-controls="workspace-navigation"
           :aria-expanded="mobileOpen"
           @click="openNavigation"
         >
           <MoreHorizontal :size="18" aria-hidden="true" />
-          <span class="max-w-full truncate">{{ translate("更多") }}</span>
+          <span class="max-w-full truncate text-[11px] leading-tight">{{
+            translate("更多")
+          }}</span>
         </button>
         <GlassSelection :active="mobileOpen ? 'more' : activePath">
           <template v-if="theme === 'glass'" #ink>

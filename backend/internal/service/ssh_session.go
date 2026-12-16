@@ -463,7 +463,9 @@ func (svc *SSHHostService) monitorSession(managed *managedSSHSession) {
 			svc.closeSession(managed.id, "cancelled", "SSH_SESSION_IDLE_TIMEOUT")
 			return
 		}
-		if _, _, err := managed.client.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+		timeout := time.AfterFunc(sshKeepaliveInterval, func() { _ = managed.client.Close() })
+		_, _, err := managed.client.SendRequest("keepalive@openssh.com", true, nil)
+		if !timeout.Stop() || err != nil {
 			svc.closeSession(managed.id, "error", "SSH_SESSION_KEEPALIVE_FAILED")
 			return
 		}
@@ -473,7 +475,11 @@ func (svc *SSHHostService) monitorSession(managed *managedSSHSession) {
 func (svc *SSHHostService) expireUnattachedSession(managed *managedSSHSession) {
 	timer := time.NewTimer(time.Until(managed.expiresAt))
 	defer timer.Stop()
-	<-timer.C
+	select {
+	case <-managed.done:
+		return
+	case <-timer.C:
+	}
 	managed.mu.Lock()
 	unattached := managed.owner == nil
 	managed.mu.Unlock()
@@ -505,6 +511,10 @@ func (svc *SSHHostService) closeSession(sessionID, result, errorCode string) boo
 		managed.sftpToken = [sha256.Size]byte{}
 		close(managed.done)
 		managed.mu.Unlock()
+		if managed.client != nil {
+			forceClose := time.AfterFunc(sshSFTPCloseGrace, func() { _ = managed.client.Close() })
+			defer forceClose.Stop()
+		}
 		for _, upload := range uploads {
 			_ = upload.Close()
 		}

@@ -28,6 +28,7 @@
 1. Install the `.ipk` package and navigate to **LuCI → Services → Ackwrap** in your router administration console.
 2. Note the distinction between LuCI actions: **Save** stages UCI edits without applying them, whereas **Save & Apply** writes the configuration and updates the running service.
 3. Click **Open Web Interface**. LuCI injects the UCI management token (`ackwrap.main.api_token`) into an authenticated browser session without exposing credentials in URL query strings.
+4. To grant another trusted administrator full access, click **复制管理地址** (Copy management address) and share the complete link privately. The recipient can open it without a LuCI login if they can reach the router and management port over a trusted network or VPN. The WebUI clears the token from the address bar, but the original link remains usable. To revoke it, change the token and click **Save & Apply**. Update other clients that use the old token as well.
 
 ### Desktop App (Windows / Linux / macOS)
 

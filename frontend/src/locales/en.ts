@@ -68,6 +68,7 @@ const english: Record<string, string> = {
   "设备规则需要 OpenWrt 的 TUN（或 TUN + Mixed）和 DNS 管理。 MAC 绑定须开启设备常驻防泄漏才能启动核心。涉及设备范围、固定出口或直连白名单的变更需确认后应用。":
     "Device rules require OpenWrt TUN and managed DNS. MAC bindings require persistent leak protection. Confirm changes to device coverage, fixed exits or direct allowlists before applying.",
   打开策略组面板: "Open Policy Group Panel",
+  策略面板: "Policy Panel",
   策略组分类: "Policy group category",
   节点组: "Node Groups",
   搜索策略组或节点: "Search groups or nodes",

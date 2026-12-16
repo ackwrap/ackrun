@@ -1,26 +1,26 @@
 diff --git a/go.mod b/go.mod
-index aef61f965657a17e7b56cf2c04964cb8c5eaefbd..d51a8f00a79bc9999f52a83e682b553954b09000 100644
+index aef61f965657a17e7b56cf2c04964cb8c5eaefbd..518da44df73827fea585ba5bec2a16335ac8581e 100644
 --- a/go.mod
 +++ b/go.mod
 @@ -82,6 +82,8 @@ require (
  	howett.net/plist v1.0.1
  )
  
-+replace github.com/sagernet/sing-vmess => github.com/ackwrap/sing-vmess v0.2.8-ackwrap.1.0.20261012034339-303ff56b4249
++replace github.com/sagernet/sing-vmess => github.com/ackwrap/sing-vmess v0.2.8-ackwrap.1.0.20261214092718-c76337aa5dab
 +
  require (
  	filippo.io/edwards25519 v1.2.0 // indirect
  	filippo.io/hpke v0.4.0 // indirect
 diff --git a/go.sum b/go.sum
-index 55fd1e4783f3b4317452148037574b8f25cb0c76..ca26c561e129d9671c118775c5925f4791428fe3 100644
+index 55fd1e4783f3b4317452148037574b8f25cb0c76..31b4bd6a84c5c150045a8b23a2694e39626c557a 100644
 --- a/go.sum
 +++ b/go.sum
 @@ -14,6 +14,8 @@ github.com/RyuaNerin/go-krypto v1.3.0 h1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp
  github.com/RyuaNerin/go-krypto v1.3.0/go.mod h1:9R9TU936laAIqAmjcHo/LsaXYOZlymudOAxjaBf62UM=
  github.com/RyuaNerin/testingutil v0.1.0 h1:IYT6JL57RV3U2ml3dLHZsVtPOP6yNK7WUVdzzlpNrss=
  github.com/RyuaNerin/testingutil v0.1.0/go.mod h1:yTqj6Ta/ycHMPJHRyO12Mz3VrvTloWOsy23WOZH19AA=
-+github.com/ackwrap/sing-vmess v0.2.8-ackwrap.1.0.20261012034339-303ff56b4249 h1:Nfj0T25GKtkwQCpQNLE3+SvX0xe8tTcaUo2qRnZ/XkU=
-+github.com/ackwrap/sing-vmess v0.2.8-ackwrap.1.0.20261012034339-303ff56b4249/go.mod h1:R3IXQ2AqCmWvbt5O3H2m/J358EojW7U1t9FrDmeMcPI=
++github.com/ackwrap/sing-vmess v0.2.8-ackwrap.1.0.20261214092718-c76337aa5dab h1:myir+Rw4wlWtAVD5LrgRZKPxBE6cRu0HjFU+Xd2rzsY=
++github.com/ackwrap/sing-vmess v0.2.8-ackwrap.1.0.20261214092718-c76337aa5dab/go.mod h1:R3IXQ2AqCmWvbt5O3H2m/J358EojW7U1t9FrDmeMcPI=
  github.com/ajg/form v1.5.1 h1:t9c7v8JUKu/XxOGBU0yjNpaMloxGEJhUkqFRq0ibGeU=
  github.com/ajg/form v1.5.1/go.mod h1:uL1WgH+h2mgNtvBq0339dVnzXdBETtL2LeUXaIv25UY=
  github.com/akutz/memconn v0.1.0 h1:NawI0TORU4hcOMsMr11g7vwlCdkYeLKXBcxWu2W/P8A=
@@ -52,7 +52,7 @@ index 1f13537dcd73a68ce937aacd23192d68b8611b51..3d2ac728aea6ddee2d5b11f6eb4f9b0a
  	Multiplex      *OutboundMultiplexOptions `json:"multiplex,omitempty"`
  	Transport      *V2RayTransportOptions    `json:"transport,omitempty"`
 diff --git a/protocol/vless/outbound.go b/protocol/vless/outbound.go
-index b3cbaf056f48f9af15b6d6f9612ba7a010238996..68b9e9670c6abfe381c2c68523e002ae2ca67252 100644
+index b3cbaf056f48f9af15b6d6f9612ba7a010238996..b6de436dc1063a1cfebdd2a10eaa699688bd8fec 100644
 --- a/protocol/vless/outbound.go
 +++ b/protocol/vless/outbound.go
 @@ -15,6 +15,7 @@ import (
@@ -86,7 +86,7 @@ index b3cbaf056f48f9af15b6d6f9612ba7a010238996..68b9e9670c6abfe381c2c68523e002ae
  	if err != nil {
  		return nil, err
  	}
-+	encryptedConn, err := h.applyEncryption(conn)
++	encryptedConn, err := h.applyEncryption(ctx, conn)
 +	if err != nil {
 +		common.Close(conn)
 +		return nil, err
@@ -99,7 +99,7 @@ index b3cbaf056f48f9af15b6d6f9612ba7a010238996..68b9e9670c6abfe381c2c68523e002ae
  		common.Close(conn)
  		return nil, err
  	}
-+	encryptedConn, err := h.applyEncryption(conn)
++	encryptedConn, err := h.applyEncryption(ctx, conn)
 +	if err != nil {
 +		common.Close(conn)
 +		return nil, err
@@ -108,14 +108,17 @@ index b3cbaf056f48f9af15b6d6f9612ba7a010238996..68b9e9670c6abfe381c2c68523e002ae
  	if h.xudp {
  		return h.client.DialEarlyXUDPPacketConn(conn, destination)
  	} else if h.packetAddr {
-@@ -262,3 +280,10 @@ func (h *vlessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr)
+@@ -262,3 +280,13 @@ func (h *vlessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr)
  		return h.client.DialEarlyPacketConn(conn, destination)
  	}
  }
 +
-+func (h *vlessDialer) applyEncryption(conn net.Conn) (net.Conn, error) {
++func (h *vlessDialer) applyEncryption(ctx context.Context, conn net.Conn) (net.Conn, error) {
 +	if h.encryption == nil {
 +		return conn, nil
 +	}
-+	return h.encryption.Handshake(conn)
++	ctx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
++	defer cancel()
++	return h.encryption.HandshakeContext(ctx, conn)
++
 +}

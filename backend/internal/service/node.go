@@ -38,6 +38,7 @@ type NodeService struct {
 	localGeoLookup func(net.IP) (traceroute.GeoData, error)
 	resolveTCPing  func(context.Context, string) ([]net.IP, error)
 	traceMu        sync.Mutex
+	tracesClosed   bool
 	traces         map[string]nodeTracerouteTask
 }
 
@@ -316,6 +317,11 @@ func (svc *NodeService) StartTraceroute(uid string, traceID string, geoProvider 
 	node := nodes[0]
 	ctx, cancel := context.WithCancel(context.Background())
 	svc.traceMu.Lock()
+	if svc.tracesClosed || len(svc.traces) >= 8 {
+		svc.traceMu.Unlock()
+		cancel()
+		return nil, fmt.Errorf("%w: traceroute service is busy or shutting down", ErrTracerouteInvalid)
+	}
 	if _, exists := svc.traces[traceID]; exists {
 		svc.traceMu.Unlock()
 		cancel()
@@ -334,8 +340,18 @@ func (svc *NodeService) StartTraceroute(uid string, traceID string, geoProvider 
 		Protocol:    "ICMP",
 		GeoProvider: resolvedProvider.Key,
 	})
-	go svc.runTraceroute(ctx, traceID, node, resolvedProvider)
+	go func() { defer cancel(); svc.runTraceroute(ctx, traceID, node, resolvedProvider) }()
 	return &model.NodeTracerouteStartResponse{TraceID: traceID, UID: uid, Status: "started", GeoProvider: resolvedProvider.Key}, nil
+}
+
+// StopTraceroutes prevents new background work while the application drains.
+func (svc *NodeService) StopTraceroutes() {
+	svc.traceMu.Lock()
+	defer svc.traceMu.Unlock()
+	svc.tracesClosed = true
+	for _, task := range svc.traces {
+		task.cancel()
+	}
 }
 
 func (svc *NodeService) runTraceroute(ctx context.Context, traceID string, node model.Node, geoProvider resolvedNodeGeoProvider) {

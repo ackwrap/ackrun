@@ -536,11 +536,7 @@ sys.exit(1 if leaked else 0)
 
 	// Persistent device policy survives both DNS listener death and daemon
 	// recreation. fw4 reload reads the same file without needing either process.
-	deviceGuard := &nftDeviceProtection{path: filepath.Join(t.TempDir(), "guard.nft"), supported: func() bool { return true }, run: func(input string, args ...string) ([]byte, error) {
-		cmd := exec.Command("nft", args...)
-		cmd.Stdin = strings.NewReader(input)
-		return cmd.CombinedOutput()
-	}}
+	deviceGuard := &nftDeviceProtection{path: filepath.Join(t.TempDir(), "guard.nft"), supported: func() bool { return true }, run: runDeviceProtectionNFT}
 	sources := []string{"192.168.50.2/32", "fd12:3456::2/128", "192.168.60.2/32", "fd60::2/128"}
 	// A public destination DNATed to a LAN relay must not inherit the local
 	// exception. Exercise both NAT families with actual packets.

@@ -26,7 +26,12 @@
 		background: rgba(220, 38, 38, .12);
 		border-color: rgba(220, 38, 38, .35);
 	}
-	.aw-luci-open-btn {
+	.aw-luci-web-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: .6rem;
+	}
+	.aw-luci-web-actions .aw-luci-open-btn {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -35,8 +40,9 @@
 		text-decoration: none;
 	}
 	@media (max-width: 640px) {
-		.aw-luci-open-btn {
-			width: 100%;
+		.aw-luci-web-actions .aw-luci-open-btn {
+			flex: 1 0 auto;
+			padding-inline: .65rem;
 			min-height: 2.75rem;
 			box-sizing: border-box;
 		}
@@ -58,8 +64,70 @@
 		<div class="cbi-value">
 			<label class="cbi-value-title"><%:打开 Web 界面%></label>
 			<div class="cbi-value-field">
-				<a class="btn cbi-button cbi-button-apply aw-luci-open-btn" href="<%=self.url%>" target="_blank" rel="noreferrer"><%:打开 Web 界面%></a>
+				<div class="aw-luci-web-actions">
+					<a class="btn cbi-button cbi-button-apply aw-luci-open-btn" href="<%=self.url%>" target="_blank" rel="noreferrer"><%:打开 Web 界面%></a>
+					<button type="button" class="btn cbi-button cbi-button-neutral aw-luci-open-btn" id="aw-copy-management"><%:复制管理地址%></button>
+				</div>
+				<div class="cbi-value-description" id="aw-copy-status" role="status">
+					<%:链接含管理 Token，仅分享给能访问此地址的可信管理员。%>
+				</div>
 			</div>
 		</div>
 	</div>
 </fieldset>
+<script>
+(function() {
+	var button = document.getElementById('aw-copy-management');
+	var status = document.getElementById('aw-copy-status');
+
+	function copyLegacy(address) {
+		var field = document.createElement('textarea');
+		field.readOnly = true;
+		field.value = address;
+		field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+		document.body.appendChild(field);
+		try {
+			field.focus();
+			field.select();
+			field.setSelectionRange(0, address.length);
+			return document.execCommand('copy');
+		} finally {
+			field.remove();
+			button.focus();
+		}
+	}
+
+	button.addEventListener('click', async function() {
+		// Use the values rendered by CBI, never a draft or an autofilled password.
+		var port = document.querySelector('input[name="cbid.ackwrap.main.port"]');
+		var token = document.querySelector('input[name="cbid.ackwrap.main.api_token"]');
+		if (!port || !token || !/^\d+$/.test(port.defaultValue) ||
+		    Number(port.defaultValue) < 1 || Number(port.defaultValue) > 65535 ||
+		    !/^[A-Za-z0-9._~-]{16,128}$/.test(token.defaultValue)) {
+			status.textContent = '<%:无法复制，请检查监听端口和访问 Token。%>';
+			return;
+		}
+		if (port.value !== port.defaultValue || token.value !== token.defaultValue) {
+			status.textContent = '<%:端口或 Token 已修改，请先保存并应用。%>';
+			return;
+		}
+		var address = 'http://' + window.location.hostname + ':' + Number(port.defaultValue)
+			+ '/#access_token=' + encodeURIComponent(token.defaultValue);
+		var copied = false;
+		button.disabled = true;
+		try {
+			if (navigator.clipboard && navigator.clipboard.writeText) {
+				await navigator.clipboard.writeText(address);
+				copied = true;
+			}
+		} catch (_) { /* Try the HTTP-compatible fallback below. */ }
+		if (!copied) {
+			try { copied = copyLegacy(address); } catch (_) { copied = false; }
+		}
+		button.disabled = false;
+		status.textContent = copied
+			? '<%:管理地址已复制，链接含管理 Token，仅分享给可信管理员。%>'
+			: '<%:复制失败，请允许浏览器访问剪贴板后重试。%>';
+	});
+})();
+</script>

@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -27,10 +28,10 @@ type SSHMCPHandler struct {
 }
 
 func NewSSHMCPHandler(settings *service.SSHMCPService, hosts *service.SSHHostService) *SSHMCPHandler {
-	shared := sshMCPTransport(mcpserver.NewSSHServer(hosts, settings, false))
+	shared := sshMCPTransport(hosts, settings, false)
 	transport := shared
 	if service.SSHMCPDesktopUploadSupported {
-		desktop := sshMCPTransport(mcpserver.NewSSHServer(hosts, settings, true))
+		desktop := sshMCPTransport(hosts, settings, true)
 		transport = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if sshMCPDirectLoopback(r) {
 				desktop.ServeHTTP(w, r)
@@ -42,8 +43,9 @@ func NewSSHMCPHandler(settings *service.SSHMCPService, hosts *service.SSHHostSer
 	return &SSHMCPHandler{service: settings, hosts: hosts, transport: transport, requests: make(chan struct{}, sshMCPMaxRequests)}
 }
 
-func sshMCPTransport(server *mcp.Server) http.Handler {
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+func sshMCPTransport(hosts *service.SSHHostService, settings *service.SSHMCPService, desktop bool) http.Handler {
+	server := sync.OnceValue(func() *mcp.Server { return mcpserver.NewSSHServer(hosts, settings, desktop) })
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server() }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 }
 
 func sshMCPDirectLoopback(request *http.Request) bool {

@@ -21,7 +21,7 @@ import {
   Server,
   Zap,
 } from "lucide-vue-next";
-import Modal from "@/components/ui/Modal.vue";
+import ControlProxyWorkbenchFrame from "./ControlProxyWorkbenchFrame.vue";
 import {
   getClashClient,
   type ProxyGroup,
@@ -37,6 +37,7 @@ import ControlProxyGroupCard from "./ControlProxyGroupCard.vue";
 
 const props = defineProps<{
   open: boolean;
+  inline?: boolean;
   initialGroup?: string;
   isRunning: boolean;
   proxies: ProxyMap | null;
@@ -381,32 +382,25 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Modal
+  <ControlProxyWorkbenchFrame
+    :inline="inline"
     :open="open"
-    :title="translate('策略组')"
-    :width="1260"
-    :closable="!savingNode"
-    :close-on-backdrop="!savingNode"
+    :saving="!!savingNode"
+    :count="groups.length"
     @close="emit('close')"
   >
-    <template #title>
-      <span class="flex items-center gap-2">
-        <Layers :size="18" class="text-[var(--color-primary)]" />
-        <span>{{ translate("策略组") }}</span>
-        <span
-          class="rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--text-secondary)]"
-        >
-          {{ groups.length }}
-        </span>
-      </span>
-    </template>
-
     <div
       ref="workbenchContainer"
-      class="aw-proxy-workbench -mt-3.5 space-y-3 sm:-mt-4"
+      class="aw-proxy-workbench space-y-3"
+      :class="{ 'aw-proxy-inline': inline }"
     >
       <div
-        class="aw-proxy-toolbar sticky top-0 z-10 -mx-4 border-b border-[var(--border-light)] bg-[var(--bg-elevated)] px-4 py-3 sm:-mx-6 sm:px-6"
+        class="aw-proxy-toolbar"
+        :class="
+          inline
+            ? 'aw-card rounded-[var(--radius-xl)] border border-[var(--border-light)] bg-[var(--bg-surface)] p-3 sm:p-4 max-[380px]:[&_button>svg:not(.animate-spin)]:hidden'
+            : 'sticky top-0 z-10 -mx-4 border-b border-[var(--border-light)] bg-[var(--bg-elevated)] px-4 py-2 sm:-mx-6 sm:px-6 sm:py-3'
+        "
       >
         <div
           class="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between"
@@ -423,7 +417,7 @@ onBeforeUnmount(() => {
                 type="button"
                 role="tab"
                 :aria-selected="activeTab === tab.id"
-                class="focus-ring inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-md)] px-3 text-xs font-medium transition-colors"
+                class="focus-ring inline-flex h-8 items-center gap-1 rounded-[var(--radius-md)] px-2 text-xs font-medium transition-colors sm:gap-1.5 sm:px-3"
                 :class="
                   activeTab === tab.id
                     ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-thumb)]'
@@ -577,5 +571,5 @@ onBeforeUnmount(() => {
         }}
       </p>
     </div>
-  </Modal>
+  </ControlProxyWorkbenchFrame>
 </template>

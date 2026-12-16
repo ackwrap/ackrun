@@ -94,11 +94,11 @@ func TestLivePolicyDNSAndSelection(t *testing.T) {
 	old := core.Router()
 	saved, _ := os.ReadFile(svc.paths.AppliedCoreConfigPath())
 	failure := errors.New("synthetic fsync failure")
-	if err := core.replacePolicy(render(5), func() error { return failure }, nil); !errors.Is(err, failure) {
+	if err := core.replacePolicy(render(5), func() error { return failure }, nil, nil); !errors.Is(err, failure) {
 		t.Fatalf("persist not reached: %v", err)
 	}
 	bad := bytes.Replace(render(6), []byte(`"final":"group"`), []byte(`"final":"missing"`), 1)
-	if err := core.replacePolicy(bad, func() error { t.Fatal("persisted invalid policy"); return nil }, nil); err == nil {
+	if err := core.replacePolicy(bad, func() error { t.Fatal("persisted invalid policy"); return nil }, nil, nil); err == nil {
 		t.Fatal("bad candidate accepted")
 	}
 	current, _ := os.ReadFile(svc.paths.AppliedCoreConfigPath())

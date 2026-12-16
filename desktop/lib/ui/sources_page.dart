@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../ackwrap_api.dart' show RealtimeEvent;
 import '../library_options_api.dart';
 import '../management_api.dart';
+import 'desktop_session.dart';
 import 'source_nodes.dart';
 import 'source_subscriptions.dart';
 
@@ -12,6 +13,7 @@ class SourcesPage extends StatefulWidget {
     super.key,
     required this.api,
     required this.showNodes,
+    this.session,
     this.optionsApi,
     this.onOpenNodes,
     this.refreshRevision = 0,
@@ -21,6 +23,7 @@ class SourcesPage extends StatefulWidget {
   });
 
   final LibraryApi api;
+  final DesktopSession? session;
   final bool showNodes;
   final LibraryOptionsApi? optionsApi;
   final VoidCallback? onOpenNodes;
@@ -88,6 +91,7 @@ class _SourcesPageState extends State<SourcesPage> {
               enabled: showNodes,
               child: SourceNodes(
                 key: ValueKey(_nodeNavigation),
+                session: widget.session,
                 api: widget.api,
                 optionsApi: widget.optionsApi,
                 initialSubscriptionId: _nodeSubscription,

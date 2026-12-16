@@ -26,15 +26,15 @@ type policyPublication struct {
 }
 
 type embeddedPolicyReloader interface {
-	replacePolicy([]byte, func() error, func(netip.Addr, string) bool) error
+	replacePolicy([]byte, func() error, func(netip.Addr, string) bool, func()) error
 }
 
-func (core *embeddedLibraryInstance) replacePolicy(data []byte, persist func() error, revoke func(netip.Addr, string) bool) error {
+func (core *embeddedLibraryInstance) replacePolicy(data []byte, persist func() error, revoke func(netip.Addr, string) bool, drained func()) error {
 	_, opts, err := decodeEmbeddedOptions(context.Background(), data)
 	if err != nil {
 		return err
 	}
-	return core.Box.ReplacePolicy(opts, persist, revoke)
+	return core.Box.ReplacePolicy(opts, persist, revoke, drained)
 }
 
 // Compare the part owned by the running Box. Unknown sections, endpoints,
@@ -256,7 +256,19 @@ func (svc *SingboxService) publishLivePolicy(plan *coreLaunchConfig) (*model.Act
 		err = persist()
 		applied = "unchanged"
 	} else if live, ok := run.instance.(embeddedPolicyReloader); ok {
-		err = live.replacePolicy(plan.runtimeData, persist, plan.publication.revoke)
+		var drained func()
+		var finish func(bool)
+		if run.logValues != nil {
+			finish, err = run.logValues.add(plan.runtimeData)
+			if err != nil {
+				return nil, errors.New("invalid live policy JSON")
+			}
+			drained = func() { finish(true) }
+		}
+		err = live.replacePolicy(plan.runtimeData, persist, plan.publication.revoke, drained)
+		if err != nil && finish != nil {
+			finish(false)
+		}
 	} else {
 		return nil, errCoreRuntimeUnavailable
 	}

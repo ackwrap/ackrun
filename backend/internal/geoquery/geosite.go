@@ -52,8 +52,20 @@ func NewGeositeReader(readSeeker io.ReadSeeker) (*GeositeReader, []string, error
 	if err != nil {
 		return nil, nil, err
 	}
-	reader := &GeositeReader{data: data}
+	reader, codes, err := geositeFromBytes(data, nil)
+	if err != nil {
+		return nil, nil, err
+	}
 	reader.closer, _ = readSeeker.(io.Closer)
+	return reader, codes, nil
+}
+
+func geositeFromBytes(data []byte, wanted *string) (*GeositeReader, []string, error) {
+	if len(data) == 0 || int64(len(data)) > MaxDatabaseSize {
+		return nil, nil, fmt.Errorf("invalid geo database size: %d", len(data))
+	}
+	var err error
+	reader := &GeositeReader{data: data}
 	var codes []string
 	if data[0] == 0 {
 		if err := reader.readMetadata(); err != nil {
@@ -63,7 +75,7 @@ func NewGeositeReader(readSeeker io.ReadSeeker) (*GeositeReader, []string, error
 			codes = append(codes, code)
 		}
 	} else {
-		reader.datItems, err = parseGeositeDAT(data)
+		reader.datItems, err = scanGeositeDAT(data, wanted)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -74,6 +86,52 @@ func NewGeositeReader(readSeeker io.ReadSeeker) (*GeositeReader, []string, error
 	}
 	slices.Sort(codes)
 	return reader, codes, nil
+}
+
+// ValidatedGeositeCodes checks the complete download without retaining
+// decoded DAT categories or compiling each of their regexes a second time.
+func ValidatedGeositeCodes(data []byte) ([]string, error) {
+	indexOnly := ""
+	reader, codes, err := geositeFromBytes(data, &indexOnly)
+	if err != nil {
+		return nil, err
+	}
+	if reader.datItems == nil {
+		for _, code := range codes {
+			items, err := reader.Read(code)
+			if err != nil {
+				return nil, err
+			}
+			for _, item := range items {
+				if item.Value == "" {
+					return nil, fmt.Errorf("invalid geosite entry in %s", code)
+				}
+				if item.Type == GeositeRuleTypeDomainRegex {
+					if _, err := regexp.Compile(item.Value); err != nil {
+						return nil, fmt.Errorf("invalid geosite expression in %s: %w", code, err)
+					}
+				}
+			}
+		}
+	}
+	return codes, nil
+}
+
+// ReadGeositeCategory materializes only one category for lookups and compilation.
+func ReadGeositeCategory(path, code string) ([]GeositeItem, error) {
+	data, err := ReadDatabaseFile(path)
+	if err != nil {
+		return nil, err
+	}
+	wanted := strings.ToLower(code)
+	reader, _, err := geositeFromBytes(data, &wanted)
+	if err != nil {
+		return nil, err
+	}
+	if items, ok := reader.datItems[wanted]; ok {
+		return items, nil
+	}
+	return reader.Read(code)
 }
 
 func (r *GeositeReader) readMetadata() error {

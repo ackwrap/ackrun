@@ -56,7 +56,9 @@ The LuCI page also lets you enable or disable the service, change the listen por
 | Init script | `/etc/init.d/ackwrap` |
 | Service user | `root` (needed for TUN and firewall changes) |
 
-Keep `ackwrap.db` and the `config`, `rules`, and `geo` directories under the data directory. The management token is stored in UCI as `ackwrap.main.api_token`; use the LuCI page rather than copying it into a URL.
+Keep `ackwrap.db` and the `config`, `rules`, and `geo` directories under the data directory. The management token is stored in UCI as `ackwrap.main.api_token`.
+
+To give another trusted administrator full access, use **复制管理地址** (Copy management address) beside the launch button. Apply any port or token changes first. The recipient must be able to reach the same router hostname and Ackwrap HTTP port over a trusted network or VPN. The link includes the management token in its URL fragment. The WebUI removes the fragment before signing in. The copied link remains reusable until you change the token and apply the change. Share it privately.
 
 ## Service management
 

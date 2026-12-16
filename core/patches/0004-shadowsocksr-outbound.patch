@@ -236,10 +236,10 @@ index 0000000000000000000000000000000000000000..640a28b7f3e8aa34a83c8288b8d8a1f4
 +}
 diff --git a/transport/clashssr/internal/pool/pool.go b/transport/clashssr/internal/pool/pool.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..7ed316ed732bb396b9f549b7daa585b3d89552cf
+index 0000000000000000000000000000000000000000..a3cc038985f1bb9b86e7142da9a8b870af0c54fa
 --- /dev/null
 +++ b/transport/clashssr/internal/pool/pool.go
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,36 @@
 +package pool
 +
 +import (
@@ -251,12 +251,28 @@ index 0000000000000000000000000000000000000000..7ed316ed732bb396b9f549b7daa585b3
 +
 +var bufferPool = sync.Pool{New: func() any { return &bytes.Buffer{} }}
 +
-+func Get(size int) []byte { return make([]byte, size) }
-+func Put([]byte) error    { return nil }
++var relayPool = sync.Pool{New: func() any { return new([RelayBufferSize]byte) }}
++
++func Get(size int) []byte {
++	if size == RelayBufferSize {
++		return relayPool.Get().(*[RelayBufferSize]byte)[:]
++	}
++	return make([]byte, size)
++}
++func Put(b []byte) {
++	if cap(b) == RelayBufferSize {
++		block := (*[RelayBufferSize]byte)(b[:cap(b)])
++		clear(block[:])
++		relayPool.Put(block)
++	}
++}
 +
 +func GetBuffer() *bytes.Buffer { return bufferPool.Get().(*bytes.Buffer) }
 +
 +func PutBuffer(buffer *bytes.Buffer) {
++	if buffer.Cap() > 2*RelayBufferSize {
++		return
++	}
 +	buffer.Reset()
 +	bufferPool.Put(buffer)
 +}
@@ -378,7 +394,7 @@ index 0000000000000000000000000000000000000000..4be6cbe8b1cff52435818cdcf739b2fd
 +}
 diff --git a/transport/clashssr/obfs/http_simple.go b/transport/clashssr/obfs/http_simple.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..f5130997605b2b668314479d7ac61333f86011d1
+index 0000000000000000000000000000000000000000..ca76331ab683fe7f18284c0f07b6470ce945c2ae
 --- /dev/null
 +++ b/transport/clashssr/obfs/http_simple.go
 @@ -0,0 +1,414 @@
@@ -452,7 +468,7 @@ index 0000000000000000000000000000000000000000..f5130997605b2b668314479d7ac61333
 +			if len(payload) > n {
 +				c.buf = append(c.buf, payload[n:]...)
 +			}
-+			c.headerBuf.Reset()
++			c.headerBuf = bytes.Buffer{}
 +			return n, nil
 +		}
 +		if c.headerBuf.Len() > 64*1024 {
@@ -867,15 +883,16 @@ index 0000000000000000000000000000000000000000..eb998a47b460053cf4ffc4b8fa8231e1
 +func (p *plain) StreamConn(c net.Conn) net.Conn { return c }
 diff --git a/transport/clashssr/obfs/random_head.go b/transport/clashssr/obfs/random_head.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..dc35fc2317ed11e65c73031357eaaa540fbe088c
+index 0000000000000000000000000000000000000000..4d1bdf16c945a6411dbf4d28d567fb13bc02fd92
 --- /dev/null
 +++ b/transport/clashssr/obfs/random_head.go
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,109 @@
 +package obfs
 +
 +import (
 +	"encoding/binary"
 +	"hash/crc32"
++	"io"
 +	"math/rand"
 +	"net"
 +	"sync"
@@ -886,6 +903,8 @@ index 0000000000000000000000000000000000000000..dc35fc2317ed11e65c73031357eaaa54
 +func init() {
 +	register("random_head", newRandomHead, 0)
 +}
++
++const maxPendingHandshake = 64 << 10
 +
 +type randomHead struct {
 +	*Base
@@ -941,6 +960,9 @@ index 0000000000000000000000000000000000000000..dc35fc2317ed11e65c73031357eaaa54
 +	if c.rawTransSent {
 +		return c.Conn.Write(b)
 +	}
++	if len(b) > maxPendingHandshake-len(c.buf) {
++		return 0, io.ErrShortBuffer
++	}
 +	c.buf = append(c.buf, b...)
 +	if !c.hasSentHeader {
 +		c.hasSentHeader = true
@@ -976,16 +998,17 @@ index 0000000000000000000000000000000000000000..dc35fc2317ed11e65c73031357eaaa54
 +}
 diff --git a/transport/clashssr/obfs/tls1.2_ticket_auth.go b/transport/clashssr/obfs/tls1.2_ticket_auth.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..625ae8689f62d970b132a31e7c3df69f878c522a
+index 0000000000000000000000000000000000000000..58540bf6e4e6eb14788d3d7afad54030a80f9852
 --- /dev/null
 +++ b/transport/clashssr/obfs/tls1.2_ticket_auth.go
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,264 @@
 +package obfs
 +
 +import (
 +	"bytes"
 +	"crypto/hmac"
 +	"encoding/binary"
++	"io"
 +	"math/rand"
 +	"net"
 +	"strings"
@@ -1122,6 +1145,10 @@ index 0000000000000000000000000000000000000000..625ae8689f62d970b132a31e7c3df69f
 +	}
 +
 +	if len(b) > 0 {
++		// Include the five-byte record header in the pending limit.
++		if len(b) > maxPendingHandshake-5-c.sendBuf.Len() {
++			return 0, io.ErrShortBuffer
++		}
 +		packData(&c.sendBuf, b)
 +	}
 +
@@ -1178,6 +1205,7 @@ index 0000000000000000000000000000000000000000..625ae8689f62d970b132a31e7c3df69f
 +		tools.AppendRandBytes(buf, 22)
 +		buf.Write(c.hmacSHA1(buf.Bytes())[:10])
 +		buf.ReadFrom(&c.sendBuf)
++		c.sendBuf = bytes.Buffer{}
 +
 +		c.handshakeStatus = 8
 +

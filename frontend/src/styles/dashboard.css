@@ -634,6 +634,13 @@
   }
 }
 
+/* Keep the 40rem activity table intact after card padding and borders. */
+@container dashboard (min-width: 64rem) {
+  :root[data-theme] .aw-dashboard .aw-dashboard-lists {
+    grid-template-columns: minmax(42.25rem, 3fr) minmax(0, 2fr);
+  }
+}
+
 @container dashboard-mode (min-width: 202px) {
   :root[data-theme] .aw-dashboard {
     .aw-mode-sticker {

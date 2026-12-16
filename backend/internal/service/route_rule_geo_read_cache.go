@@ -6,10 +6,12 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/geoquery"
 )
 
+const geoReadCacheIdle = 5 * time.Minute
 const geoReadCacheMaxBytes = 8 * 1024 * 1024
 const geoReadCacheMaxEntries = 32
 
@@ -23,10 +25,11 @@ type geoReadCacheValue struct {
 }
 
 type geoReadCacheEntry struct {
-	info  os.FileInfo
-	value geoReadCacheValue
-	bytes int
-	used  uint64
+	info    os.FileInfo
+	value   geoReadCacheValue
+	bytes   int
+	used    uint64
+	expires time.Time
 }
 
 type geoDatabaseReadCache struct {
@@ -35,6 +38,7 @@ type geoDatabaseReadCache struct {
 	loading map[geoReadCacheKey]chan struct{}
 	bytes   int
 	clock   uint64
+	sweep   *time.Timer
 }
 
 // Config generation creates short-lived services, so share the bounded cache.
@@ -67,6 +71,7 @@ func (cache *geoDatabaseReadCache) load(key geoReadCacheKey, load func() (geoRea
 		cache.clock++
 		if entry, ok := cache.entries[key]; ok && sameGeoFile(entry.info, info) {
 			entry.used = cache.clock
+			entry.expires = time.Now().Add(geoReadCacheIdle)
 			cache.entries[key] = entry
 			cache.mu.Unlock()
 			return entry.value, nil
@@ -141,8 +146,45 @@ func (cache *geoDatabaseReadCache) put(key geoReadCacheKey, info os.FileInfo, va
 		cache.remove(oldest)
 	}
 	cache.clock++
-	cache.entries[key] = geoReadCacheEntry{info: info, value: value, bytes: size, used: cache.clock}
+	cache.entries[key] = geoReadCacheEntry{info: info, value: value, bytes: size, used: cache.clock, expires: time.Now().Add(geoReadCacheIdle)}
 	cache.bytes += size
+	if cache.sweep == nil {
+		cache.sweep = time.AfterFunc(geoReadCacheIdle, cache.expire)
+	}
+}
+
+func (cache *geoDatabaseReadCache) expire() {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	now := time.Now()
+	var next time.Time
+	for key, entry := range cache.entries {
+		if !entry.expires.After(now) {
+			cache.remove(key)
+			continue
+		}
+		if next.IsZero() || entry.expires.Before(next) {
+			next = entry.expires
+		}
+	}
+	cache.sweep = nil
+	if !next.IsZero() {
+		cache.sweep = time.AfterFunc(time.Until(next), cache.expire)
+	}
+}
+
+func (cache *geoDatabaseReadCache) forget(path string) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	for key := range cache.entries {
+		if key.path == absolute {
+			cache.remove(key)
+		}
+	}
 }
 
 func cachedGeoAssetCodes(kind, path string) ([]string, error) {
@@ -177,12 +219,7 @@ func cachedGeositeItems(path, code string) ([]geoquery.GeositeItem, error) {
 		return nil, fmt.Errorf("geosite code is empty")
 	}
 	value, err := geoDatabaseReads.load(geoReadCacheKey{path: path, kind: "geosite", code: code}, func() (geoReadCacheValue, error) {
-		reader, _, err := geoquery.OpenGeosite(path)
-		if err != nil {
-			return geoReadCacheValue{}, err
-		}
-		defer reader.Close()
-		items, err := reader.Read(code)
+		items, err := geoquery.ReadGeositeCategory(path, code)
 		return geoReadCacheValue{items: items}, err
 	})
 	return value.items, err

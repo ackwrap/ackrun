@@ -111,7 +111,7 @@ class DesktopSession extends ChangeNotifier {
   String Function()? _setupError;
   final _windowVisible = ValueNotifier(true);
   int _viewRevision = 0;
-  int _groupWorkbenchDialogs = 0;
+  int _groupWorkbenches = 0;
   DesktopPage _page = DesktopPage.overview;
   LogSource _logSource = LogSource.core;
 
@@ -453,6 +453,7 @@ class DesktopSession extends ChangeNotifier {
       ],
     ],
     DesktopPage.groups => [_Read.groups],
+    DesktopPage.nodes when _groupWorkbenches > 0 => [_Read.groups],
     DesktopPage.configuration => [_Read.config],
     DesktopPage.subscriptions ||
     DesktopPage.nodes ||
@@ -468,11 +469,11 @@ class DesktopSession extends ChangeNotifier {
 
   bool get _showsGroups =>
       page == DesktopPage.groups ||
-      _groupWorkbenchDialogs > 0 ||
+      _groupWorkbenches > 0 ||
       (page == DesktopPage.overview && dashboardApi != null);
 
   void enterGroupWorkbench() {
-    _groupWorkbenchDialogs++;
+    _groupWorkbenches++;
     final connection = _connection;
     if (connection != null &&
         isOnline &&
@@ -483,8 +484,14 @@ class DesktopSession extends ChangeNotifier {
   }
 
   void exitGroupWorkbench() {
-    if (_groupWorkbenchDialogs > 0) {
-      _groupWorkbenchDialogs--;
+    if (_groupWorkbenches == 0) return;
+    _groupWorkbenches--;
+    final connection = _connection;
+    if (!_showsGroups && connection != null) {
+      connection.pending.remove(_Read.groups);
+      connection.eventReads.remove(_Read.groups);
+      connection.groups = null;
+      connection.groupsError = null;
     }
   }
 
@@ -1060,7 +1067,8 @@ class DesktopSession extends ChangeNotifier {
   Future<void> _readGroups(_Connection connection) async {
     if (!_showsGroups || runtime?.isRunning != true) return;
     final revision = _viewRevision;
-    bool currentView() => _current(connection) && revision == _viewRevision;
+    bool currentView() =>
+        _current(connection) && _showsGroups && revision == _viewRevision;
     try {
       final groups = await connection.api.getGroups();
       if (!currentView()) return;

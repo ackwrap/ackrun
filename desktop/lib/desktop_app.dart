@@ -425,6 +425,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
     DesktopPage.nodes => switch (session.libraryApi) {
       final api? => SourcesPage(
         key: ValueKey(session.connectionIdentity),
+        session: session,
         api: api,
         optionsApi: _libraryOptions,
         onOpenNodes: () => session.goTo(DesktopPage.nodes),

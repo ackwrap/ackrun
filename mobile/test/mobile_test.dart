@@ -48,6 +48,7 @@ class _Api extends Fake
   List<Map<String, Object?>>? customNodesPage2;
   int? customNodesTotal;
   bool populateTables = false;
+  List<ProxyGroup> groups = const [];
   String updateMessage =
       'A new version is available for automatic installation';
   bool updateAvailable = true;
@@ -74,7 +75,7 @@ class _Api extends Fake
   Future<ConfigInfo> getConfig() async => ConfigInfo(hasConfig: hasConfig);
 
   @override
-  Future<List<ProxyGroup>> getGroups() async => const [];
+  Future<List<ProxyGroup>> getGroups() async => groups;
 
   @override
   Future<String> getProxyMode() async => 'rule';
@@ -1564,6 +1565,62 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('mobile opens the inline policy panel and returns to nodes', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.25;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    initializeDesktopLanguage([const Locale('zh')]);
+    final api = _Api()
+      ..runtimeStatus = 'running'
+      ..groups = const [
+        ProxyGroup(
+          name: 'Pool',
+          type: 'Selector',
+          members: ['Alpha', 'Beta'],
+          selected: 'Alpha',
+          memberDetails: {
+            'Alpha': ProxyMemberDetail(
+              name: 'Alpha',
+              type: 'Selector',
+              isGroup: true,
+              resolvedName: '🇯🇵 Tokyo',
+              delayMs: 57,
+            ),
+          },
+        ),
+      ];
+    messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+    await tester.pumpWidget(
+      AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mobile-tab-1')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('策略面板'));
+    await tester.tap(find.text('策略面板'));
+    await tester.pumpAndSettle();
+    expect(find.text('全部测速'), findsOneWidget);
+    expect(find.text('Pool'), findsOneWidget);
+    expect(find.byType(Dialog), findsNothing);
+    await tester.tap(find.text('Pool'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.byKey(const ValueKey(('Pool', 'Beta')))),
+      tester.getSize(find.byKey(const ValueKey(('Pool', 'Alpha')))),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('节点列表'));
+    await tester.tap(find.text('节点列表'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pool'), findsNothing);
+    expect(find.byKey(const ValueKey('node-search')), findsOneWidget);
+  });
 
   testWidgets(
     'mobile node groups, routing, DNS, and settings render compact tables without card bloat or overflow',

@@ -43,6 +43,7 @@ type Application struct {
 	routeRule              *service.RouteRuleService
 	proxyCollection        *service.ProxyCollectionService
 	sshHost                *service.SSHHostService
+	nodes                  *service.NodeService
 	ackTierTrustedNode     *service.AckTierTrustedNodeService
 	stopToolLogEvents      func()
 	toolLogEventsCompleted chan struct{}
@@ -227,6 +228,7 @@ func New(options Options) (*Application, error) {
 		routeRule:              routeRuleSvc,
 		proxyCollection:        proxyCollectionSvc,
 		sshHost:                sshHostSvc,
+		nodes:                  nodeSvc,
 		ackTierTrustedNode:     ackTierTrustedNode,
 		stopToolLogEvents:      stopToolLogEvents,
 		toolLogEventsCompleted: toolLogEventsCompleted,
@@ -395,6 +397,9 @@ func (app *Application) PrepareShutdown() {
 	}
 	if app.ackTierTrustedNode != nil {
 		app.ackTierTrustedNode.Close()
+	}
+	if app.nodes != nil {
+		app.nodes.StopTraceroutes()
 	}
 	app.sshHost.Close()
 	if app.started {
