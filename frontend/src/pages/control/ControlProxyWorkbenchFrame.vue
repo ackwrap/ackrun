@@ -13,13 +13,15 @@ const emit = defineEmits<{ close: [] }>();
 </script>
 
 <template>
-  <slot v-if="inline" />
+  <div v-if="inline" class="aw-proxy-inline space-y-3">
+    <slot name="toolbar" />
+    <slot />
+  </div>
   <Modal
     v-else
     :open="open"
     :title="translate('策略组')"
     :width="1260"
-    flush-top
     :closable="!saving"
     :close-on-backdrop="!saving"
     @close="emit('close')"
@@ -34,6 +36,9 @@ const emit = defineEmits<{ close: [] }>();
           {{ count }}
         </span>
       </span>
+    </template>
+    <template #toolbar>
+      <slot name="toolbar" />
     </template>
     <slot />
   </Modal>

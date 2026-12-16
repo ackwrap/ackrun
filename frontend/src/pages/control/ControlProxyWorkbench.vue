@@ -389,17 +389,13 @@ onBeforeUnmount(() => {
     :count="groups.length"
     @close="emit('close')"
   >
-    <div
-      ref="workbenchContainer"
-      class="aw-proxy-workbench space-y-3"
-      :class="{ 'aw-proxy-inline': inline }"
-    >
+    <template #toolbar>
       <div
         class="aw-proxy-toolbar"
         :class="
           inline
             ? 'aw-card rounded-[var(--radius-xl)] border border-[var(--border-light)] bg-[var(--bg-surface)] p-3 sm:p-4 max-[380px]:[&_button>svg:not(.animate-spin)]:hidden'
-            : 'sticky top-0 z-10 -mx-4 border-b border-[var(--border-light)] bg-[var(--bg-elevated)] px-4 py-2 sm:-mx-6 sm:px-6 sm:py-3'
+            : 'max-h-[45dvh] shrink-0 overflow-y-auto border-b border-[var(--border-light)] px-4 py-2 sm:px-6 sm:py-3'
         "
       >
         <div
@@ -487,7 +483,9 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
+    </template>
 
+    <div ref="workbenchContainer" class="aw-proxy-workbench space-y-3">
       <div
         v-if="actionError"
         role="alert"
