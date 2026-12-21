@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -134,6 +135,24 @@ func (a *AIGateway) syncGatewayRuntimeLocked() {
 		}
 	}
 	a.active.SetClientPlans(plans)
+	condItems := make([]struct {
+		Rule model.AIConditionRule
+		Plan *gateway.Plan
+	}, 0, len(w.Settings.ConditionRules))
+	for _, r := range w.Settings.ConditionRules {
+		if !r.Enabled || strings.TrimSpace(r.TargetSource) == "" {
+			continue
+		}
+		if p, code := a.resolve(model.AIStart{Source: r.TargetSource, Model: r.TargetModel}); code == "" {
+			cp := p
+			condItems = append(condItems, struct {
+				Rule model.AIConditionRule
+				Plan *gateway.Plan
+			}{Rule: r, Plan: &cp})
+		}
+	}
+	a.active.SetConditionPlans(condItems)
+	a.active.SetPrivacyConfig(w.Settings.Privacy)
 }
 
 func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
@@ -355,6 +374,82 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 		}
 		a.active.SetSeatPaused(strings.TrimSpace(id), edit.Paused)
 		logging.Info("ai.route.seat", "Updated route member pause state (%s paused=%t)", id, edit.Paused)
+		return "", ""
+	case "condition_rule_save":
+		cr := edit.ConditionRule
+		cr.Name = strings.TrimSpace(cr.Name)
+		cr.Client = strings.ToLower(strings.TrimSpace(cr.Client))
+		cr.TargetSource = strings.TrimSpace(cr.TargetSource)
+		cr.TargetModel = strings.TrimSpace(cr.TargetModel)
+		cr.TimeWindow = strings.TrimSpace(cr.TimeWindow)
+		if !aiName(cr.Name, 96) || cr.TargetSource == "" || cr.MinContextChars < 0 || cr.MinContextChars > 10_000_000 {
+			return "", "AI_INVALID"
+		}
+		if cr.ID == "" {
+			cr.ID = "cond-" + rand.Text()
+		}
+		s := w.Settings
+		replaced := false
+		for i := range s.ConditionRules {
+			if s.ConditionRules[i].ID == cr.ID {
+				s.ConditionRules[i] = cr
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			if len(s.ConditionRules) >= 32 {
+				return "", "AI_INVALID"
+			}
+			s.ConditionRules = append(s.ConditionRules, cr)
+		}
+		if a.db.SaveAISettings(s) != nil {
+			return "", "AI_STORE"
+		}
+		a.syncGatewayRuntimeLocked()
+		logging.Info("ai.route.condition", "Saved conditional routing rule")
+		a.emit("ai.route", map[string]any{"action": "condition_rule_save", "id": cr.ID})
+		return "", ""
+	case "condition_rule_delete":
+		s := w.Settings
+		s.ConditionRules = slices.DeleteFunc(s.ConditionRules, func(r model.AIConditionRule) bool { return r.ID == id })
+		if a.db.SaveAISettings(s) != nil {
+			return "", "AI_STORE"
+		}
+		a.syncGatewayRuntimeLocked()
+		logging.Info("ai.route.condition", "Deleted conditional routing rule")
+		a.emit("ai.route", map[string]any{"action": "condition_rule_delete", "id": id})
+		return "", ""
+	case "privacy_settings":
+		pv := edit.Privacy
+		if pv.Action != "" && pv.Action != "redact" && pv.Action != "block" {
+			return "", "AI_INVALID"
+		}
+		if len(pv.CustomRules) > 32 {
+			return "", "AI_INVALID"
+		}
+		for i := range pv.CustomRules {
+			r := &pv.CustomRules[i]
+			r.Name = strings.TrimSpace(r.Name)
+			r.Pattern = strings.TrimSpace(r.Pattern)
+			if r.ID == "" {
+				r.ID = "priv-" + rand.Text()
+			}
+			if !aiName(r.Name, 96) || r.Pattern == "" || len(r.Pattern) > 256 {
+				return "", "AI_INVALID"
+			}
+			if _, err := regexp.Compile(r.Pattern); err != nil {
+				return "", "AI_INVALID"
+			}
+		}
+		s := w.Settings
+		s.Privacy = pv
+		if a.db.SaveAISettings(s) != nil {
+			return "", "AI_STORE"
+		}
+		a.syncGatewayRuntimeLocked()
+		logging.Info("ai.privacy.save", "Updated AI privacy protection settings")
+		a.emit("ai.gateway", map[string]any{"action": "privacy_settings"})
 		return "", ""
 	}
 	if edit.Action == "model_spec" {

@@ -79,12 +79,20 @@ type AIRouteDecision struct {
 	Steps            []string `json:"steps,omitempty"`
 }
 
+type AIPrivacyStats struct {
+	Scanned    int64            `json:"scanned"`
+	Redacted   int64            `json:"redacted"`
+	Blocked    int64            `json:"blocked"`
+	HitsByRule map[string]int64 `json:"hits_by_rule,omitempty"`
+}
+
 type AIRouteTelemetry struct {
 	Strategy  string              `json:"strategy,omitempty"`
 	RouteName string              `json:"route_name,omitempty"`
 	InFlight  []AIInFlightRequest `json:"in_flight"`
 	Members   []AIMemberHealth    `json:"members"`
 	Decisions []AIRouteDecision   `json:"decisions"`
+	Privacy   *AIPrivacyStats     `json:"privacy,omitempty"`
 }
 
 type AIProviderTestRequest struct {
@@ -171,6 +179,32 @@ type AIGatewayKey struct {
 	CreatedAt      int64    `json:"created_at,omitempty"`
 	LastUsedAt     int64    `json:"last_used_at,omitempty"`
 }
+type AIConditionRule struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Enabled         bool   `json:"enabled"`
+	Client          string `json:"client,omitempty"`
+	HasImage        bool   `json:"has_image,omitempty"`
+	HasReasoning    bool   `json:"has_reasoning,omitempty"`
+	MinContextChars int    `json:"min_context_chars,omitempty"`
+	TimeWindow      string `json:"time_window,omitempty"`
+	TargetSource    string `json:"target_source"`
+	TargetModel     string `json:"target_model,omitempty"`
+}
+type AIPrivacyRule struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Pattern string `json:"pattern"`
+	Enabled bool   `json:"enabled"`
+}
+type AIPrivacyConfig struct {
+	Enabled             bool            `json:"enabled"`
+	Action              string          `json:"action,omitempty"`
+	BuiltinAPIKeys      bool            `json:"builtin_api_keys,omitempty"`
+	BuiltinPrivateKeys  bool            `json:"builtin_private_keys,omitempty"`
+	BuiltinEmailPhone   bool            `json:"builtin_email_phone,omitempty"`
+	CustomRules         []AIPrivacyRule `json:"custom_rules,omitempty"`
+}
 type AISettings struct {
 	RetentionDays    int               `json:"retention_days"`
 	DailyBudgetUSD   float64           `json:"daily_budget_usd,omitempty"`
@@ -178,6 +212,8 @@ type AISettings struct {
 	ClientBindings   []AIClientBinding `json:"client_bindings,omitempty"`
 	Profiles         []AIConfigProfile `json:"profiles,omitempty"`
 	GatewayKeys      []AIGatewayKey    `json:"gateway_keys,omitempty"`
+	ConditionRules   []AIConditionRule `json:"condition_rules,omitempty"`
+	Privacy          AIPrivacyConfig   `json:"privacy,omitempty"`
 }
 type AIWorkspace struct {
 	Providers []AIProvider `json:"providers"`
@@ -194,6 +230,8 @@ type AIEdit struct {
 	ClientBinding AIClientBinding `json:"client_binding"`
 	Profile       AIConfigProfile `json:"profile"`
 	GatewayKey    AIGatewayKey    `json:"gateway_key"`
+	ConditionRule AIConditionRule `json:"condition_rule"`
+	Privacy       AIPrivacyConfig `json:"privacy"`
 	ID            string          `json:"id"`
 	APIKey        string          `json:"api_key"`
 	ClearKey      bool            `json:"clear_key"`

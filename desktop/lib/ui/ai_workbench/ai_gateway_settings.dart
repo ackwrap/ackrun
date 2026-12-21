@@ -68,6 +68,21 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
           ],
         ),
       ),
+      _AiPrivacyProtectionCard(
+        privacy: workspaceSettings['privacy'] is Map
+            ? _Row.from(workspaceSettings['privacy'] as Map)
+            : const {},
+        stats: _telemetry?['privacy'] is Map
+            ? _Row.from(_telemetry!['privacy'] as Map)
+            : null,
+        busy: _busy,
+        save: (cfg) async {
+          final toast = strings.aiSettingsSaved;
+          await _edit({'action': 'privacy_settings', 'privacy': cfg});
+          if (!mounted) return;
+          AckwrapToastHost.show(context, toast);
+        },
+      ),
       _AiBudgetSettingsCard(
         settings: workspaceSettings,
         busy: _busy,
@@ -215,6 +230,197 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
         ),
       );
     }
+  }
+}
+
+class _AiPrivacyProtectionCard extends StatefulWidget {
+  const _AiPrivacyProtectionCard({
+    required this.privacy,
+    required this.stats,
+    required this.busy,
+    required this.save,
+  });
+
+  final _Row privacy;
+  final _Row? stats;
+  final bool busy;
+  final Future<void> Function(_Row) save;
+
+  @override
+  State<_AiPrivacyProtectionCard> createState() =>
+      _AiPrivacyProtectionCardState();
+}
+
+class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
+  late bool _enabled = widget.privacy['enabled'] == true;
+  late String _action = (widget.privacy['action'] as String?) == 'block'
+      ? 'block'
+      : 'redact';
+  late bool _apiKeys = widget.privacy['builtin_api_keys'] == true;
+  late bool _privateKeys = widget.privacy['builtin_private_keys'] == true;
+  late bool _emailPhone = widget.privacy['builtin_email_phone'] == true;
+  final _previewInput = TextEditingController();
+
+  @override
+  void dispose() {
+    _previewInput.dispose();
+    super.dispose();
+  }
+
+  String _previewRedacted(String input) {
+    if (input.isEmpty) return '';
+    var out = input;
+    if (_apiKeys) {
+      out = out.replaceAll(
+        RegExp(
+          r'\b(?:sk-[A-Za-z0-9_\-]{16,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_\-]{25,}|AKIA[0-9A-Z]{16})\b',
+        ),
+        '[REDACTED:api_key]',
+      );
+    }
+    if (_privateKeys) {
+      out = out.replaceAll(
+        RegExp(
+          r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----',
+        ),
+        '[REDACTED:private_key]',
+      );
+    }
+    if (_emailPhone) {
+      out = out.replaceAll(
+        RegExp(
+          r'\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b|\b1[3-9]\d{9}\b',
+        ),
+        '[REDACTED:email_phone]',
+      );
+    }
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final stats = widget.stats;
+    final previewOut = _previewRedacted(_previewInput.text);
+    return AdvancedToolSection(
+      key: const ValueKey('ai-privacy-card'),
+      title: strings.aiPrivacyTitle,
+      description: strings.aiPrivacyHint,
+      actions: [
+        AckwrapActionButton(
+          key: const ValueKey('ai-privacy-save'),
+          label: strings.aiSaveSettings,
+          icon: Icons.shield_outlined,
+          variant: AckwrapButtonVariant.primary,
+          onPressed: widget.busy
+              ? null
+              : () => widget.save({
+                  'enabled': _enabled,
+                  'action': _action,
+                  'builtin_api_keys': _apiKeys,
+                  'builtin_private_keys': _privateKeys,
+                  'builtin_email_phone': _emailPhone,
+                  'custom_rules': _rows(widget.privacy['custom_rules']),
+                }),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          SwitchListTile(
+            key: const ValueKey('ai-privacy-enable'),
+            contentPadding: EdgeInsets.zero,
+            value: _enabled,
+            onChanged: widget.busy
+                ? null
+                : (v) => setState(() => _enabled = v),
+            title: Text(strings.aiPrivacyEnable),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              AckwrapChoice(
+                key: const ValueKey('ai-privacy-mode-redact'),
+                label: strings.aiPrivacyRedact,
+                selected: _action == 'redact',
+                onPressed: () => setState(() => _action = 'redact'),
+              ),
+              AckwrapChoice(
+                key: const ValueKey('ai-privacy-mode-block'),
+                label: strings.aiPrivacyBlock,
+                selected: _action == 'block',
+                onPressed: () => setState(() => _action = 'block'),
+              ),
+            ],
+          ),
+          CheckboxListTile(
+            key: const ValueKey('ai-privacy-api-keys'),
+            contentPadding: EdgeInsets.zero,
+            value: _apiKeys,
+            onChanged: widget.busy
+                ? null
+                : (v) => setState(() => _apiKeys = v == true),
+            title: Text(strings.aiPrivacyRuleApiKeys),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _privateKeys,
+            onChanged: widget.busy
+                ? null
+                : (v) => setState(() => _privateKeys = v == true),
+            title: Text(strings.aiPrivacyRulePrivateKeys),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _emailPhone,
+            onChanged: widget.busy
+                ? null
+                : (v) => setState(() => _emailPhone = v == true),
+            title: Text(strings.aiPrivacyRuleEmailPhone),
+          ),
+          if (stats != null)
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                _tag(context, '${strings.aiPrivacyScanned}: ${stats['scanned'] ?? 0}'),
+                _tag(
+                  context,
+                  '${strings.aiPrivacyRedacted}: ${stats['redacted'] ?? 0}',
+                  active: (stats['redacted'] as num? ?? 0) > 0,
+                ),
+                _tag(context, '${strings.aiPrivacyBlocked}: ${stats['blocked'] ?? 0}'),
+              ],
+            ),
+          TextField(
+            key: const ValueKey('ai-privacy-test-input'),
+            controller: _previewInput,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: strings.aiPrivacyTestLabel,
+              hintText: 'test sk-1234567890abcdef1234 or user@example.com',
+            ),
+          ),
+          if (previewOut.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: t.panelInset(context),
+                border: Border.all(color: t.line),
+                borderRadius: BorderRadius.circular(t.radiusSmall),
+              ),
+              child: Text(
+                previewOut,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 

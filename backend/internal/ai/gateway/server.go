@@ -52,7 +52,9 @@ type Server struct {
 	key, instance                                                   string
 	plan                                                            atomic.Pointer[Plan]
 	clientPlans                                                     atomic.Pointer[map[string]*Plan]
+	conditionPlans                                                  atomic.Pointer[[]compiledCondition]
 	authState                                                       gatewayAuthState
+	privacy                                                         privacyEngine
 	next                                                            atomic.Uint64
 	record                                                          func(model.AIRequest)
 	requests, failed, input, output, cacheRead, cacheWrite, metered atomic.Int64

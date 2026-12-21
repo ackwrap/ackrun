@@ -64,6 +64,138 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
     );
   }
 
+  List<_Row> get _conditionRules => _rows(workspaceSettings['condition_rules']);
+
+  Widget _conditionRulesSection() {
+    final t = AckwrapTokens.of(context);
+    return AdvancedToolSection(
+      key: const ValueKey('ai-condition-rules-section'),
+      title: strings.aiCondRulesTitle,
+      description: strings.aiCondRulesHint,
+      actions: [
+        AckwrapActionButton(
+          key: const ValueKey('ai-cond-rule-add'),
+          label: strings.aiCondRuleAdd,
+          icon: Icons.add,
+          variant: AckwrapButtonVariant.primary,
+          onPressed: _busy || providers.isEmpty ? null : _openConditionRuleDialog,
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          if (_conditionRules.isEmpty) Text(strings.aiCondRulesEmpty),
+          for (final r in _conditionRules)
+            Container(
+              key: ValueKey('ai-cond-rule-${r['id']}'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                border: Border.all(color: t.line),
+                borderRadius: BorderRadius.circular(t.radiusSmall),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.rule_rounded,
+                    size: 18,
+                    color: r['enabled'] == true ? t.accent : t.secondary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 4,
+                      children: [
+                        Text(
+                          r['name'] as String? ?? '',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if ((r['client'] as String? ?? '').isNotEmpty)
+                              _tag(context, r['client'] as String),
+                            if (r['has_image'] == true)
+                              _tag(context, strings.aiCondHasImage),
+                            if (r['has_reasoning'] == true)
+                              _tag(context, strings.aiCondHasReasoning),
+                            if ((r['min_context_chars'] as num? ?? 0) > 0)
+                              _tag(
+                                context,
+                                '≥ ${_count(r['min_context_chars'] as num)} chars',
+                              ),
+                            if ((r['time_window'] as String? ?? '').isNotEmpty)
+                              _tag(context, r['time_window'] as String),
+                            _tag(
+                              context,
+                              '→ ${_name(r['target_source'] as String? ?? '')}'
+                              '${(r['target_model'] as String? ?? '').isNotEmpty ? ' / ${r['target_model']}' : ''}',
+                              active: r['enabled'] == true,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: r['enabled'] == true,
+                    onChanged: _busy
+                        ? null
+                        : (v) => _send(
+                            ManagementRoute.postAiWorkspace,
+                            body: {
+                              'action': 'condition_rule_save',
+                              'condition_rule': {...r, 'enabled': v},
+                            },
+                          ),
+                  ),
+                  IconButton(
+                    tooltip: strings.aiRemove,
+                    onPressed: _busy
+                        ? null
+                        : () => _send(
+                            ManagementRoute.postAiWorkspace,
+                            body: {
+                              'action': 'condition_rule_delete',
+                              'id': r['id'],
+                            },
+                          ),
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: t.error,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openConditionRuleDialog() async {
+    final result = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (_) => _ConditionRuleDialog(
+        providers: providers,
+        routes: routes,
+        providerTests: _providerTests,
+        favorites: _favoriteModels,
+        recentKeys: _recentModels,
+        onToggleFavorite: _toggleFavoriteModel,
+      ),
+    );
+    if (mounted && result != null) {
+      await _send(
+        ManagementRoute.postAiWorkspace,
+        body: {'action': 'condition_rule_save', 'condition_rule': result},
+      );
+    }
+  }
+
   List<Widget> _routeTopologySections() {
     if (!running || _telemetry == null) return const [];
     final tel = _telemetry!;
@@ -453,6 +585,168 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
       ),
     ];
   }
+}
+
+class _ConditionRuleDialog extends StatefulWidget {
+  const _ConditionRuleDialog({
+    required this.providers,
+    required this.routes,
+    required this.providerTests,
+    required this.favorites,
+    required this.recentKeys,
+    required this.onToggleFavorite,
+  });
+
+  final List<_Row> providers;
+  final List<_Row> routes;
+  final Map<String, _Row> providerTests;
+  final Set<String> favorites;
+  final List<String> recentKeys;
+  final ValueChanged<String> onToggleFavorite;
+
+  @override
+  State<_ConditionRuleDialog> createState() => _ConditionRuleDialogState();
+}
+
+class _ConditionRuleDialogState extends State<_ConditionRuleDialog> {
+  final _name = TextEditingController();
+  final _minChars = TextEditingController();
+  final _timeWindow = TextEditingController();
+  String _client = '';
+  bool _hasImage = false;
+  bool _hasReasoning = false;
+  AiModelSelection? _target;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _minChars.dispose();
+    _timeWindow.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(strings.aiCondRuleAdd),
+    content: SizedBox(
+      width: 500,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            advancedTextField(
+              strings.aiName,
+              _name,
+              key: const ValueKey('ai-cond-name-input'),
+              enabled: true,
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                AckwrapChoice(
+                  label: strings.aiPresetAll,
+                  selected: _client.isEmpty,
+                  onPressed: () => setState(() => _client = ''),
+                ),
+                for (final c in AiCliClient.values)
+                  AckwrapChoice(
+                    label: c.displayName,
+                    selected: _client == c.id,
+                    onPressed: () => setState(() => _client = c.id),
+                  ),
+              ],
+            ),
+            CheckboxListTile(
+              key: const ValueKey('ai-cond-image-check'),
+              contentPadding: EdgeInsets.zero,
+              value: _hasImage,
+              onChanged: (v) => setState(() => _hasImage = v == true),
+              title: Text(strings.aiCondHasImage),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _hasReasoning,
+              onChanged: (v) => setState(() => _hasReasoning = v == true),
+              title: Text(strings.aiCondHasReasoning),
+            ),
+            AckwrapFormColumns(
+              columns: 2,
+              children: [
+                advancedTextField(
+                  strings.aiCondMinChars,
+                  _minChars,
+                  hint: '100000',
+                  enabled: true,
+                  keyboardType: TextInputType.number,
+                ),
+                advancedTextField(
+                  strings.aiCondTimeWindow,
+                  _timeWindow,
+                  hint: '00:00-08:00',
+                  enabled: true,
+                ),
+              ],
+            ),
+            AiModelPickerTrigger(
+              key: const ValueKey('ai-cond-target-picker'),
+              label: _target?.displayLabel ?? '',
+              placeholder: strings.aiPickerSelectModel,
+              onTap: () async {
+                final picked = await showAiModelPicker(
+                  context,
+                  providers: widget.providers,
+                  routes: widget.routes,
+                  providerTests: widget.providerTests,
+                  favorites: widget.favorites,
+                  recentKeys: widget.recentKeys,
+                  onToggleFavorite: widget.onToggleFavorite,
+                  allowRoutes: true,
+                  allowCustom: false,
+                );
+                if (picked != null && mounted) {
+                  setState(() => _target = picked);
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(strings.aiCancel),
+      ),
+      FilledButton(
+        key: const ValueKey('ai-cond-save-submit'),
+        onPressed: () {
+          final n = _name.text.trim();
+          final target = _target;
+          if (n.isEmpty || target == null) return;
+          final src = target.isRoute
+              ? target.routeId!
+              : (target.providerId ?? '');
+          if (src.isEmpty) return;
+          final minC = int.tryParse(_minChars.text.trim()) ?? 0;
+          Navigator.pop(context, <String, Object?>{
+            'name': n,
+            'enabled': true,
+            'client': _client,
+            'has_image': _hasImage,
+            'has_reasoning': _hasReasoning,
+            'min_context_chars': minC < 0 ? 0 : minC,
+            'time_window': _timeWindow.text.trim(),
+            'target_source': src,
+            'target_model': target.isRoute ? '' : target.modelId,
+          });
+        },
+        child: Text(strings.aiSave),
+      ),
+    ],
+  );
 }
 
 class _TopologyLinesPainter extends CustomPainter {

@@ -1086,4 +1086,132 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Phase 6: conditional routing rule editor and privacy protection preview',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final home = Directory.systemTemp.createTempSync('ackwrap_ai_p6_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+
+      final condRules = <Map<String, dynamic>>[];
+      Map<String, dynamic> privacy = {
+        'enabled': false,
+        'action': 'redact',
+        'builtin_api_keys': true,
+      };
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        if (route == ManagementRoute.postAiWorkspace && body is Map) {
+          if (body['action'] == 'condition_rule_save') {
+            final cr = Map<String, dynamic>.from(body['condition_rule'] as Map);
+            cr['id'] = 'cond-1';
+            condRules.add(cr);
+          } else if (body['action'] == 'privacy_settings') {
+            privacy = Map<String, dynamic>.from(body['privacy'] as Map);
+          }
+        }
+        if (route == ManagementRoute.getAiHistory) {
+          return {'days': [], 'recent': []};
+        }
+        return {
+          'available': true,
+          'workspace': {
+            'providers': [
+              {
+                'id': 'p1',
+                'name': 'VisionProvider',
+                'protocol': 'openai',
+                'models': ['gpt-5'],
+                'enabled': true,
+              },
+            ],
+            'routes': [],
+            'settings': {
+              'retention_days': 30,
+              'condition_rules': condRules,
+              'privacy': privacy,
+            },
+          },
+          'source': 'p1',
+          'running': true,
+          'requests': 0,
+          'instance': 'p6-instance',
+          'metered': 0,
+          'input_tokens': 0,
+          'output_tokens': 0,
+          'failed': 0,
+          'port': 3426,
+          'protocol': 'openai',
+          'telemetry': {
+            'strategy': 'priority',
+            'in_flight': [],
+            'members': [],
+            'decisions': [],
+            'privacy': {'scanned': 10, 'redacted': 2, 'blocked': 1},
+          },
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(
+                call: call,
+                clientIntegrator: integrator,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Add conditional routing rule in Routes tab
+      await tester.tap(find.byKey(const ValueKey('ai-tab-routes')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-cond-rule-add')));
+      await tester.tap(find.byKey(const ValueKey('ai-cond-rule-add')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-cond-name-input')),
+        'Vision images',
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-cond-image-check')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-cond-target-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-picker-model-p1-gpt-5')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-cond-save-submit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-cond-rule-cond-1')), findsOneWidget);
+
+      // 2. Configure privacy protection and test live local redaction preview
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-settings')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-settings')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-privacy-enable')));
+      await tester.tap(find.byKey(const ValueKey('ai-privacy-enable')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-privacy-test-input')),
+        'token sk-1234567890abcdef123456',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('token [REDACTED:api_key]'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ai-privacy-save')));
+      await tester.pumpAndSettle();
+      expect(privacy['enabled'], isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

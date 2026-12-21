@@ -283,6 +283,7 @@ func (s *Server) TelemetrySnapshot() *model.AIRouteTelemetry {
 		InFlight:  inFlight,
 		Members:   members,
 		Decisions: decisions,
+		Privacy:   s.privacyStatsSnapshot(),
 	}
 }
 

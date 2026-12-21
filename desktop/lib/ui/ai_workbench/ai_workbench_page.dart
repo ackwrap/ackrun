@@ -559,6 +559,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           if (_tab == _Tab.models) ..._modelPage(),
           if (_tab == _Tab.routes) ...[
             ..._routeTopologySections(),
+            _conditionRulesSection(),
             _library(true),
           ],
           if (_tab == _Tab.clients) ..._clients(),

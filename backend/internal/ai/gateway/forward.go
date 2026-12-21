@@ -259,6 +259,27 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			http.Error(w, msg, statusCode)
 			return
 		}
+		if condPlan, ruleName := s.matchConditionPlan(clientID, rawPayload); condPlan != nil {
+			p = condPlan
+			log.Route = p.Name
+			decisionSteps = append(decisionSteps, fmt.Sprintf("condition match: %s -> %s", ruleName, condPlan.Entries[0].Provider.Name))
+			if !isGeminiReq && p.Entries[0].Model != "" && fields == nil {
+				_ = json.Unmarshal(rawPayload, &fields)
+			}
+		}
+		if nextPayload, blocked, matched := s.applyPrivacy(rawPayload); blocked {
+			log.Status = 400
+			log.FailoverReason = "privacy_blocked"
+			decisionSteps = append(decisionSteps, fmt.Sprintf("privacy blocked (%s)", strings.Join(matched, ", ")))
+			http.Error(w, "Request blocked by privacy protection rules", 400)
+			return
+		} else if len(matched) > 0 {
+			rawPayload = nextPayload
+			if fields != nil {
+				_ = json.Unmarshal(rawPayload, &fields)
+			}
+			decisionSteps = append(decisionSteps, fmt.Sprintf("privacy redacted (%s)", strings.Join(matched, ", ")))
+		}
 	}
 
 	sessionKey := ""
