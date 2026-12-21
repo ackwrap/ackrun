@@ -1,0 +1,334 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:ackwrap_desktop/ai_workbench/ai_client_integrator.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late Directory home;
+  late AiClientIntegrator integrator;
+
+  setUp(() async {
+    home = await Directory.systemTemp.createTemp('ackwrap_ai_cli_');
+    addTearDown(() => home.delete(recursive: true));
+    integrator = AiClientIntegrator(homeDirectoryOverride: home);
+  });
+
+  File homeFile(String relative) => File(
+    '${home.path}${Platform.pathSeparator}${relative.replaceAll('/', Platform.pathSeparator)}',
+  );
+
+  group('Codex CLI integration', () {
+    test('gateway mode preserves comments, MCP sections and OAuth tokens, masks preview and restores cleanly', () async {
+      final configFile = homeFile('.codex/config.toml');
+      final authFile = homeFile('.codex/auth.json');
+      await configFile.parent.create(recursive: true);
+
+      const originalToml =
+          '# user comment\n'
+          'approval_policy = "on-request"\n\n'
+          '[mcp_servers.ackrun]\n'
+          'url = "http://127.0.0.1:8080/mcp"\n';
+      final originalAuth = const JsonEncoder.withIndent('  ').convert({
+        'tokens': {'access_token': 'oauth-secret-access', 'refresh_token': 'oauth-secret-refresh'},
+      });
+      await configFile.writeAsString(originalToml);
+      await authFile.writeAsString('$originalAuth\n');
+
+      final initial = await integrator.inspect(AiCliClient.codex, gatewayPort: 3426);
+      expect(initial.hasOfficialOAuth, isTrue);
+      expect(initial.detectedMode, AiClientDetectedMode.official);
+      expect(initial.hasBackup, isFalse);
+      expect(initial.dependsOnGateway(3426), isFalse);
+
+      final plan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.codex,
+          mode: AiClientMode.gateway,
+          model: 'gpt-5-codex',
+          gatewayRunning: true,
+          gatewayProtocol: 'openai',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'gw-secret-token-9999',
+        ),
+      );
+      expect(plan.canApply, isTrue);
+      expect(plan.hasChanges, isTrue);
+      expect(plan.preservesOfficialOAuth, isTrue);
+      expect(plan.conflicts, contains(AiClientConflictKind.oauthPreserved));
+      for (final file in plan.files) {
+        expect(file.beforeRedacted, isNot(contains('oauth-secret-access')));
+        expect(file.afterRedacted, isNot(contains('oauth-secret-access')));
+        expect(file.afterRedacted, isNot(contains('gw-secret-token-9999')));
+      }
+      expect(plan.files[1].afterRedacted, contains('<preserved-oauth-tokens>'));
+
+      await integrator.apply(plan);
+
+      final writtenToml = await configFile.readAsString();
+      expect(writtenToml, contains('# user comment'));
+      expect(writtenToml, contains('approval_policy = "on-request"'));
+      expect(writtenToml, contains('[mcp_servers.ackrun]'));
+      expect(writtenToml, contains('model_provider = "ackwrap_gateway"'));
+      expect(writtenToml, contains('model = "gpt-5-codex"'));
+      expect(writtenToml, contains('[model_providers.ackwrap_gateway]'));
+      expect(writtenToml, contains('base_url = "http://127.0.0.1:3426/v1"'));
+
+      final writtenAuth = jsonDecode(await authFile.readAsString()) as Map;
+      expect(writtenAuth['OPENAI_API_KEY'], 'gw-secret-token-9999');
+      expect((writtenAuth['tokens'] as Map)['access_token'], 'oauth-secret-access');
+
+      final afterGateway = await integrator.inspect(AiCliClient.codex, gatewayPort: 3426);
+      expect(afterGateway.detectedMode, AiClientDetectedMode.gateway);
+      expect(afterGateway.managedByAckwrap, isTrue);
+      expect(afterGateway.hasBackup, isTrue);
+      expect(afterGateway.dependsOnGateway(3426), isTrue);
+      expect(await integrator.dependentClients(3426), [AiCliClient.codex]);
+
+      // Switch to official mode while preserving OAuth tokens.
+      final officialPlan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.codex,
+          mode: AiClientMode.official,
+        ),
+      );
+      expect(officialPlan.canApply, isTrue);
+      await integrator.apply(officialPlan);
+      final afterOfficial = await integrator.inspect(AiCliClient.codex, gatewayPort: 3426);
+      expect(afterOfficial.detectedMode, AiClientDetectedMode.official);
+      expect(afterOfficial.dependsOnGateway(3426), isFalse);
+      final officialAuth = jsonDecode(await authFile.readAsString()) as Map;
+      expect(officialAuth.containsKey('OPENAI_API_KEY'), isFalse);
+      expect((officialAuth['tokens'] as Map)['access_token'], 'oauth-secret-access');
+
+      // Restore original snapshot cleanly.
+      final restored = await integrator.restore(AiCliClient.codex);
+      expect(restored, isTrue);
+      expect(await configFile.readAsString(), originalToml);
+      expect(await authFile.readAsString(), '$originalAuth\n');
+      final afterRestore = await integrator.inspect(AiCliClient.codex, gatewayPort: 3426);
+      expect(afterRestore.hasBackup, isFalse);
+    });
+
+    test('detects optimistic concurrency conflict between preview and apply', () async {
+      final configFile = homeFile('.codex/config.toml');
+      await configFile.parent.create(recursive: true);
+      await configFile.writeAsString('model = "alpha"\n');
+
+      final plan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.codex,
+          mode: AiClientMode.direct,
+          baseUrl: 'https://api.example.invalid/v1',
+          apiKey: 'direct-secret-123456789',
+        ),
+      );
+      expect(plan.canApply, isTrue);
+
+      // External modification after preview.
+      await configFile.writeAsString('model = "external-edit"\n');
+
+      await expectLater(
+        integrator.apply(plan),
+        throwsA(
+          isA<AiClientConflictException>().having(
+            (e) => e.code,
+            'code',
+            AiClientConflictCode.changedSincePreview,
+          ),
+        ),
+      );
+      expect(await configFile.readAsString(), 'model = "external-edit"\n');
+    });
+
+    test('restore refuses to overwrite external edits unless forced', () async {
+      final plan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.codex,
+          mode: AiClientMode.direct,
+          baseUrl: 'https://api.example.invalid/v1',
+          apiKey: 'direct-secret-123456789',
+        ),
+      );
+      await integrator.apply(plan);
+      final configFile = homeFile('.codex/config.toml');
+      expect(configFile.existsSync(), isTrue);
+
+      await configFile.writeAsString('${await configFile.readAsString()}\n# manual tweak\n');
+
+      await expectLater(
+        integrator.restore(AiCliClient.codex),
+        throwsA(
+          isA<AiClientConflictException>().having(
+            (e) => e.code,
+            'code',
+            AiClientConflictCode.modifiedExternally,
+          ),
+        ),
+      );
+      expect(configFile.existsSync(), isTrue);
+
+      // Explicit forced restore deletes files that did not exist originally.
+      final restored = await integrator.restore(AiCliClient.codex, force: true);
+      expect(restored, isTrue);
+      expect(configFile.existsSync(), isFalse);
+      expect(homeFile('.codex/auth.json').existsSync(), isFalse);
+    });
+
+    test('leaves legacy ackwrap_profile untouched unless explicitly cleaned up', () async {
+      final configFile = homeFile('.codex/config.toml');
+      final legacyBak = homeFile('.codex/config.toml.ackwrap.baseline.bak');
+      await configFile.parent.create(recursive: true);
+      await configFile.writeAsString(
+        'model_provider = "ackwrap_profile"\n\n'
+        '[model_providers.ackwrap_profile]\n'
+        'name = "Legacy"\n'
+        'base_url = "https://legacy.invalid/v1"\n',
+      );
+      await legacyBak.writeAsString('legacy-backup');
+
+      final status = await integrator.inspect(AiCliClient.codex);
+      expect(status.hasLegacyConfig, isTrue);
+      expect(status.detectedMode, AiClientDetectedMode.legacy);
+
+      // Applying gateway mode leaves legacy section and legacy backup untouched.
+      final gwPlan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.codex,
+          mode: AiClientMode.gateway,
+          gatewayRunning: true,
+          gatewayProtocol: 'openai',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'gw-secret-key-1234',
+        ),
+      );
+      expect(gwPlan.conflicts, contains(AiClientConflictKind.legacyConfigDetected));
+      expect(gwPlan.conflicts, contains(AiClientConflictKind.existingCustomConfig));
+      await integrator.apply(gwPlan);
+      expect(await configFile.readAsString(), contains('[model_providers.ackwrap_profile]'));
+      expect(await legacyBak.readAsString(), 'legacy-backup');
+
+      // Explicit cleanup removes only ackwrap_profile and preserves legacy backup.
+      final cleanupPlan = await integrator.previewLegacyCodexCleanup();
+      expect(cleanupPlan.canApply, isTrue);
+      expect(cleanupPlan.hasChanges, isTrue);
+      await integrator.apply(cleanupPlan);
+      expect(await configFile.readAsString(), isNot(contains('[model_providers.ackwrap_profile]')));
+      expect(await configFile.readAsString(), contains('[model_providers.ackwrap_gateway]'));
+      expect(await legacyBak.readAsString(), 'legacy-backup');
+    });
+  });
+
+  group('Claude Code integration', () {
+    test('gateway, direct and official modes preserve unrelated settings and OAuth file', () async {
+      final settingsFile = homeFile('.claude/settings.json');
+      final oauthFile = homeFile('.claude.json');
+      await settingsFile.parent.create(recursive: true);
+      await oauthFile.writeAsString(jsonEncode({'oauthAccount': {'emailAddress': 'user@example.invalid'}}));
+      await settingsFile.writeAsString(
+        const JsonEncoder.withIndent('  ').convert({
+          'permissions': {'allow': ['Read']},
+          'env': {'EXISTING_FLAG': '1'},
+        }),
+      );
+
+      // Protocol mismatch blocks apply.
+      final mismatch = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.claudeCode,
+          mode: AiClientMode.gateway,
+          gatewayRunning: true,
+          gatewayProtocol: 'openai',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'gw-token',
+        ),
+      );
+      expect(mismatch.canApply, isFalse);
+      expect(mismatch.blockingIssue, AiClientConflictKind.protocolMismatch);
+
+      // Missing key blocks apply.
+      final missingKey = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.claudeCode,
+          mode: AiClientMode.gateway,
+          gatewayRunning: true,
+          gatewayProtocol: 'anthropic',
+          gatewayPort: 3426,
+        ),
+      );
+      expect(missingKey.canApply, isFalse);
+      expect(missingKey.blockingIssue, AiClientConflictKind.missingGatewayKey);
+
+      // Matching Anthropic gateway applies cleanly.
+      final gwPlan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.claudeCode,
+          mode: AiClientMode.gateway,
+          model: 'claude-sonnet-4-5',
+          gatewayRunning: true,
+          gatewayProtocol: 'anthropic',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'anthropic-gw-secret-key',
+        ),
+      );
+      expect(gwPlan.canApply, isTrue);
+      expect(gwPlan.preservesOfficialOAuth, isTrue);
+      expect(gwPlan.files.single.afterRedacted, isNot(contains('anthropic-gw-secret-key')));
+      await integrator.apply(gwPlan);
+
+      final decoded = jsonDecode(await settingsFile.readAsString()) as Map;
+      expect((decoded['permissions'] as Map)['allow'], ['Read']);
+      final env = decoded['env'] as Map;
+      expect(env['EXISTING_FLAG'], '1');
+      expect(env['ANTHROPIC_BASE_URL'], 'http://127.0.0.1:3426');
+      expect(env['ANTHROPIC_AUTH_TOKEN'], 'anthropic-gw-secret-key');
+      expect(env['ANTHROPIC_MODEL'], 'claude-sonnet-4-5');
+
+      final status = await integrator.inspect(AiCliClient.claudeCode, gatewayPort: 3426);
+      expect(status.detectedMode, AiClientDetectedMode.gateway);
+      expect(status.dependsOnGateway(3426), isTrue);
+      expect(status.hasOfficialOAuth, isTrue);
+
+      // Official mode removes only Anthropic overrides and leaves unrelated env + .claude.json intact.
+      final offPlan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.claudeCode,
+          mode: AiClientMode.official,
+        ),
+      );
+      await integrator.apply(offPlan);
+      final afterOff = jsonDecode(await settingsFile.readAsString()) as Map;
+      expect((afterOff['env'] as Map)['EXISTING_FLAG'], '1');
+      expect((afterOff['env'] as Map).containsKey('ANTHROPIC_BASE_URL'), isFalse);
+      expect((afterOff['env'] as Map).containsKey('ANTHROPIC_AUTH_TOKEN'), isFalse);
+      expect(oauthFile.existsSync(), isTrue);
+    });
+
+    test('official mode on absent config does not create empty files', () async {
+      final plan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.claudeCode,
+          mode: AiClientMode.official,
+        ),
+      );
+      expect(plan.canApply, isTrue);
+      expect(plan.hasChanges, isFalse);
+      await integrator.apply(plan);
+      expect(homeFile('.claude/settings.json').existsSync(), isFalse);
+    });
+
+    test('rejects insecure plaintext non-loopback direct URL', () async {
+      await expectLater(
+        integrator.preview(
+          const AiClientApplyRequest(
+            client: AiCliClient.claudeCode,
+            mode: AiClientMode.direct,
+            baseUrl: 'http://remote.example.invalid',
+            apiKey: 'secret-123',
+          ),
+        ),
+        throwsFormatException,
+      );
+    });
+  });
+}

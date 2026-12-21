@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../ackwrap_api.dart';
+import '../../ai_workbench/ai_client_integrator.dart';
 import '../../l10n/desktop_language.dart';
 import '../advanced_tool_widgets.dart';
 import 'ai_model_catalog.dart';
 
+part 'ai_clients_panel.dart';
 part 'ai_gateway_metrics.dart';
 part 'ai_library.dart';
 part 'ai_editors.dart';
@@ -27,9 +29,11 @@ class AiWorkbenchPage extends StatefulWidget {
     super.key,
     required this.call,
     this.refreshRevision = 0,
+    this.clientIntegrator,
   });
   final AiCall? call;
   final int refreshRevision;
+  final AiClientIntegrator? clientIntegrator;
   @override
   State<AiWorkbenchPage> createState() => _AiWorkbenchPageState();
 }
@@ -37,10 +41,16 @@ class AiWorkbenchPage extends StatefulWidget {
 class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   _Tab _tab = _Tab.overview;
   _Row _status = {}, _history = {};
+  List<AiClientStatus> _cliStatuses = const [];
   String? _error, _key, _historyError;
   bool _busy = false;
   int _revision = 0;
   final _port = TextEditingController(text: '3426');
+
+  AiClientIntegrator get _integrator =>
+      widget.clientIntegrator ?? const AiClientIntegrator();
+
+  void _updateState(VoidCallback fn) => setState(fn);
 
   bool get running => _status['running'] == true;
   bool get available => widget.call != null && _status['available'] == true;
@@ -71,6 +81,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   void initState() {
     super.initState();
     _refresh();
+    _refreshCliStatuses();
   }
 
   @override
@@ -146,6 +157,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           }
         }
       }
+      await _refreshCliStatuses();
     } catch (e) {
       if (!mounted || revision != _revision) return;
       if (propagate) rethrow;
@@ -217,11 +229,26 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   Future<void> _stop() async {
+    final dependent = await _integrator.dependentClients(_runningPort);
+    if (!mounted) return;
+    final warning = dependent.isEmpty
+        ? null
+        : strings.aiCliStopDependentWarning(
+            dependent.map((c) => c.displayName).join(', '),
+          );
     final yes = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text(strings.aiStop),
-        content: Text(strings.aiConfirm),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            Text(strings.aiConfirm),
+            if (warning != null) AckwrapNotice(message: warning, isError: true),
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d, false),
@@ -244,7 +271,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
   void _go(_Tab tab) {
     setState(() => _tab = tab);
-    if (tab == _Tab.history || tab == _Tab.usage || tab == _Tab.overview) {
+    if (tab == _Tab.clients) {
+      _refreshCliStatuses();
+    } else if (tab == _Tab.history ||
+        tab == _Tab.usage ||
+        tab == _Tab.overview) {
       _refresh();
     }
   }
@@ -478,6 +509,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ],
           child: Text(strings.aiClientHint),
         ),
+        _cliIntegrationsSection(),
       ];
     }
     final open = _status['protocol'] == 'openai';
@@ -530,6 +562,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ],
         ),
       ),
+      _cliIntegrationsSection(),
       _catalog(),
     ];
   }

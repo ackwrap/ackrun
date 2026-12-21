@@ -1,0 +1,1423 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:toml/toml.dart';
+
+import '../codex_toml.dart';
+
+enum AiCliClient {
+  codex('codex', 'Codex CLI', 'openai'),
+  claudeCode('claude', 'Claude Code', 'anthropic');
+
+  const AiCliClient(this.id, this.displayName, this.protocol);
+  final String id;
+  final String displayName;
+  final String protocol;
+}
+
+enum AiClientMode {
+  gateway('gateway'),
+  direct('direct'),
+  official('official');
+
+  const AiClientMode(this.id);
+  final String id;
+}
+
+enum AiClientDetectedMode {
+  unconfigured,
+  official,
+  gateway,
+  direct,
+  legacy,
+  invalid,
+}
+
+enum AiClientConflictKind {
+  existingCustomConfig,
+  legacyConfigDetected,
+  oauthPreserved,
+  protocolMismatch,
+  missingGatewayKey,
+  invalidExistingConfig,
+}
+
+enum AiClientConflictCode {
+  changedSincePreview,
+  modifiedExternally,
+  backupCorrupted,
+  symlinkRefused,
+}
+
+class AiClientConflictException implements Exception {
+  const AiClientConflictException(this.code, [this.detail = '']);
+  final AiClientConflictCode code;
+  final String detail;
+
+  @override
+  String toString() => 'AiClientConflictException($code${detail.isEmpty ? '' : ': $detail'})';
+}
+
+class AiClientStatus {
+  const AiClientStatus({
+    required this.client,
+    required this.configPath,
+    required this.configExists,
+    required this.parseError,
+    required this.hasOfficialOAuth,
+    required this.detectedMode,
+    required this.activeBaseUrl,
+    required this.activeModel,
+    required this.managedByAckwrap,
+    required this.hasBackup,
+    required this.hasLegacyConfig,
+  });
+
+  final AiCliClient client;
+  final String configPath;
+  final bool configExists;
+  final bool parseError;
+  final bool hasOfficialOAuth;
+  final AiClientDetectedMode detectedMode;
+  final String activeBaseUrl;
+  final String activeModel;
+  final bool managedByAckwrap;
+  final bool hasBackup;
+  final bool hasLegacyConfig;
+
+  bool dependsOnGateway(int? port) {
+    if (port == null || port <= 0 || activeBaseUrl.isEmpty) return false;
+    final uri = Uri.tryParse(activeBaseUrl);
+    if (uri == null || !AiClientIntegrator._isLoopbackHost(uri.host)) {
+      return false;
+    }
+    final effectivePort = uri.hasPort
+        ? uri.port
+        : (uri.scheme == 'https' ? 443 : 80);
+    return effectivePort == port;
+  }
+}
+
+class AiClientFilePreview {
+  const AiClientFilePreview({
+    required this.filePath,
+    required this.existed,
+    required this.changed,
+    required this.beforeRedacted,
+    required this.afterRedacted,
+  });
+
+  final String filePath;
+  final bool existed;
+  final bool changed;
+  final String beforeRedacted;
+  final String afterRedacted;
+}
+
+class _PlannedWrite {
+  const _PlannedWrite({
+    required this.file,
+    required this.existingContent,
+    required this.nextContent,
+    required this.baseFingerprint,
+    required this.preview,
+  });
+
+  final File file;
+  final String? existingContent;
+  final String nextContent;
+  final String? baseFingerprint;
+  final AiClientFilePreview preview;
+}
+
+class AiClientApplyPlan {
+  AiClientApplyPlan._(
+    this._writes, {
+    required this.client,
+    required this.mode,
+    required this.targetBaseUrl,
+    required this.targetModel,
+    required this.preservesOfficialOAuth,
+    required this.conflicts,
+    required this.blockingIssue,
+    required this.files,
+    this.isLegacyCleanup = false,
+  });
+
+  final AiCliClient client;
+  final AiClientMode mode;
+  final String targetBaseUrl;
+  final String targetModel;
+  final bool preservesOfficialOAuth;
+  final List<AiClientConflictKind> conflicts;
+  final AiClientConflictKind? blockingIssue;
+  final List<AiClientFilePreview> files;
+  final List<_PlannedWrite> _writes;
+  final bool isLegacyCleanup;
+
+  bool get canApply => blockingIssue == null;
+  bool get hasChanges => files.any((f) => f.changed);
+}
+
+class AiClientApplyRequest {
+  const AiClientApplyRequest({
+    required this.client,
+    required this.mode,
+    this.baseUrl = '',
+    this.apiKey = '',
+    this.model = '',
+    this.gatewayRunning = false,
+    this.gatewayProtocol = '',
+    this.gatewayPort,
+    this.gatewayAccessKey,
+  });
+
+  final AiCliClient client;
+  final AiClientMode mode;
+  final String baseUrl;
+  final String apiKey;
+  final String model;
+  final bool gatewayRunning;
+  final String gatewayProtocol;
+  final int? gatewayPort;
+  final String? gatewayAccessKey;
+}
+
+class AiClientIntegrator {
+  const AiClientIntegrator({this.homeDirectoryOverride});
+
+  static const String managedCodexProvider = 'ackwrap_gateway';
+  static const String legacyCodexProvider = 'ackwrap_profile';
+
+  static final RegExp _controlChars = RegExp(r'[\x00-\x1F\x7F]');
+  static final RegExp _whitespace = RegExp(r'\s');
+  static final RegExp _urlCredentials = RegExp(
+    r'([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s@"\x27]+):([^/\s@"\x27]+)@',
+  );
+  static final RegExp _bearerToken = RegExp(
+    r'(Bearer\s+)(?:\\.|[^"\x27\r\n\s])+',
+    caseSensitive: false,
+  );
+  static const List<String> _sensitiveKeyFragments = [
+    'key',
+    'token',
+    'secret',
+    'password',
+    'auth',
+    'cookie',
+    'credential',
+  ];
+
+  static int _tempSeq = 0;
+
+  final Directory? homeDirectoryOverride;
+
+  Directory? resolveHomeDirectory() {
+    if (homeDirectoryOverride != null) return homeDirectoryOverride;
+    final env = Platform.environment;
+    final candidate = Platform.isWindows
+        ? (env['USERPROFILE'] ?? env['HOME'])
+        : env['HOME'];
+    if (candidate == null || candidate.trim().isEmpty) return null;
+    return Directory(candidate.trim());
+  }
+
+  Future<List<AiClientStatus>> inspectAll({int? gatewayPort}) async => [
+    for (final client in AiCliClient.values)
+      await inspect(client, gatewayPort: gatewayPort),
+  ];
+
+  Future<AiClientStatus> inspect(
+    AiCliClient client, {
+    int? gatewayPort,
+  }) async {
+    final home = resolveHomeDirectory();
+    if (home == null) {
+      return AiClientStatus(
+        client: client,
+        configPath: '',
+        configExists: false,
+        parseError: false,
+        hasOfficialOAuth: false,
+        detectedMode: AiClientDetectedMode.unconfigured,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: false,
+        hasLegacyConfig: false,
+      );
+    }
+
+    if (client == AiCliClient.claudeCode) {
+      return _inspectClaude(home, gatewayPort: gatewayPort);
+    }
+    return _inspectCodex(home, gatewayPort: gatewayPort);
+  }
+
+  Future<List<AiCliClient>> dependentClients(int? gatewayPort) async {
+    if (gatewayPort == null || gatewayPort <= 0) return const [];
+    final statuses = await inspectAll(gatewayPort: gatewayPort);
+    return [
+      for (final status in statuses)
+        if (status.dependsOnGateway(gatewayPort)) status.client,
+    ];
+  }
+
+  AiClientStatus _inspectClaude(Directory home, {int? gatewayPort}) {
+    final settingsFile = _claudeSettingsFile(home);
+    final oauthFile = _claudeOAuthFile(home);
+    final raw = _readRegularOrNull(settingsFile);
+    final exists = raw != null;
+    final hasOAuth = _hasClaudeOAuth(oauthFile);
+    final hasBackup = _hasManagedBackup(settingsFile);
+    final hasLegacy = _hasLegacyBackup(settingsFile);
+
+    if (!exists) {
+      return AiClientStatus(
+        client: AiCliClient.claudeCode,
+        configPath: settingsFile.path,
+        configExists: false,
+        parseError: false,
+        hasOfficialOAuth: hasOAuth,
+        detectedMode: hasOAuth
+            ? AiClientDetectedMode.official
+            : AiClientDetectedMode.unconfigured,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: hasLegacy,
+      );
+    }
+
+    try {
+      final map = _decodeJsonObjectOrEmpty(raw);
+      final env = map['env'] is Map
+          ? Map<String, Object?>.from(map['env'] as Map)
+          : const <String, Object?>{};
+      final baseUrl = _str(env['ANTHROPIC_BASE_URL']);
+      final authToken = _str(env['ANTHROPIC_AUTH_TOKEN']);
+      final apiKey = _str(env['ANTHROPIC_API_KEY']);
+      final model = _str(env['ANTHROPIC_MODEL']);
+      final hasAnyOverride =
+          baseUrl.isNotEmpty || authToken.isNotEmpty || apiKey.isNotEmpty;
+      final pointsToGateway = _isLoopbackUrl(baseUrl, port: gatewayPort);
+      final metaMode = _readMetaMode(settingsFile);
+      final managed = metaMode != null && hasAnyOverride;
+
+      final AiClientDetectedMode mode;
+      if (!hasAnyOverride) {
+        mode = hasOAuth
+            ? AiClientDetectedMode.official
+            : AiClientDetectedMode.unconfigured;
+      } else if (pointsToGateway ||
+          (metaMode == AiClientMode.gateway.id && _isLoopbackUrl(baseUrl))) {
+        mode = AiClientDetectedMode.gateway;
+      } else {
+        mode = AiClientDetectedMode.direct;
+      }
+
+      return AiClientStatus(
+        client: AiCliClient.claudeCode,
+        configPath: settingsFile.path,
+        configExists: true,
+        parseError: false,
+        hasOfficialOAuth: hasOAuth,
+        detectedMode: mode,
+        activeBaseUrl: baseUrl,
+        activeModel: model,
+        managedByAckwrap: managed,
+        hasBackup: hasBackup,
+        hasLegacyConfig: hasLegacy,
+      );
+    } catch (_) {
+      return AiClientStatus(
+        client: AiCliClient.claudeCode,
+        configPath: settingsFile.path,
+        configExists: true,
+        parseError: true,
+        hasOfficialOAuth: hasOAuth,
+        detectedMode: AiClientDetectedMode.invalid,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: hasLegacy,
+      );
+    }
+  }
+
+  AiClientStatus _inspectCodex(Directory home, {int? gatewayPort}) {
+    final configFile = _codexConfigFile(home);
+    final authFile = _codexAuthFile(home);
+    final cfgRaw = _readRegularOrNull(configFile);
+    final authRaw = _readRegularOrNull(authFile);
+    final exists = cfgRaw != null;
+    final hasBackup =
+        _hasManagedBackup(configFile) || _hasManagedBackup(authFile);
+    var hasLegacy = _hasLegacyBackup(configFile) || _hasLegacyBackup(authFile);
+
+    var hasOAuth = false;
+    var hasApiKey = false;
+    var authParseError = false;
+    if (authRaw != null) {
+      try {
+        final authMap = _decodeJsonObjectOrEmpty(authRaw);
+        hasOAuth = authMap['tokens'] != null;
+        hasApiKey = _str(authMap['OPENAI_API_KEY']).isNotEmpty;
+      } catch (_) {
+        authParseError = true;
+      }
+    }
+
+    if (!exists) {
+      final mode = authParseError
+          ? AiClientDetectedMode.invalid
+          : hasApiKey
+          ? AiClientDetectedMode.direct
+          : hasOAuth
+          ? AiClientDetectedMode.official
+          : AiClientDetectedMode.unconfigured;
+      return AiClientStatus(
+        client: AiCliClient.codex,
+        configPath: configFile.path,
+        configExists: false,
+        parseError: authParseError,
+        hasOfficialOAuth: hasOAuth,
+        detectedMode: mode,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: hasLegacy,
+      );
+    }
+
+    try {
+      final doc = CodexToml.parse(cfgRaw);
+      final values = doc.values;
+      if (doc.contains('model_providers', legacyCodexProvider)) {
+        hasLegacy = true;
+      }
+      final providerName = _str(values['model_provider']);
+      final providers = values['model_providers'];
+      var baseUrl = '';
+      if (providerName.isEmpty) {
+        baseUrl = _str(values['base_url']);
+      } else if (providers is Map && providers[providerName] is Map) {
+        baseUrl = _str((providers[providerName] as Map)['base_url']);
+      }
+      final model = _str(values['model']);
+      final isManagedProvider = providerName == managedCodexProvider;
+      final isLegacyProvider = providerName == legacyCodexProvider;
+
+      final AiClientDetectedMode mode;
+      if (authParseError) {
+        mode = AiClientDetectedMode.invalid;
+      } else if (isLegacyProvider) {
+        mode = AiClientDetectedMode.legacy;
+      } else if (isManagedProvider) {
+        final metaMode = _readMetaMode(configFile);
+        if (_isLoopbackUrl(baseUrl, port: gatewayPort) ||
+            (metaMode == AiClientMode.gateway.id && _isLoopbackUrl(baseUrl))) {
+          mode = AiClientDetectedMode.gateway;
+        } else {
+          mode = AiClientDetectedMode.direct;
+        }
+      } else if (providerName.isNotEmpty || baseUrl.isNotEmpty || hasApiKey) {
+        mode = _isLoopbackUrl(baseUrl, port: gatewayPort)
+            ? AiClientDetectedMode.gateway
+            : AiClientDetectedMode.direct;
+      } else {
+        mode = hasOAuth
+            ? AiClientDetectedMode.official
+            : AiClientDetectedMode.unconfigured;
+      }
+
+      return AiClientStatus(
+        client: AiCliClient.codex,
+        configPath: configFile.path,
+        configExists: true,
+        parseError: authParseError,
+        hasOfficialOAuth: hasOAuth,
+        detectedMode: mode,
+        activeBaseUrl: baseUrl,
+        activeModel: model,
+        managedByAckwrap: isManagedProvider,
+        hasBackup: hasBackup,
+        hasLegacyConfig: hasLegacy,
+      );
+    } catch (_) {
+      return AiClientStatus(
+        client: AiCliClient.codex,
+        configPath: configFile.path,
+        configExists: true,
+        parseError: true,
+        hasOfficialOAuth: hasOAuth,
+        detectedMode: AiClientDetectedMode.invalid,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: hasLegacy,
+      );
+    }
+  }
+
+  Future<AiClientApplyPlan> preview(AiClientApplyRequest request) async {
+    final home = resolveHomeDirectory();
+    if (home == null) {
+      throw const FileSystemException('Home directory unavailable');
+    }
+
+    final conflicts = <AiClientConflictKind>[];
+    AiClientConflictKind? blocking;
+
+    String resolvedBaseUrl = '';
+    String resolvedKey = '';
+    final resolvedModel = request.model.trim();
+    if (resolvedModel.length > 256 || _controlChars.hasMatch(resolvedModel)) {
+      throw const FormatException('Model name contains invalid characters');
+    }
+
+    if (request.mode == AiClientMode.gateway) {
+      if (!request.gatewayRunning ||
+          request.gatewayPort == null ||
+          request.gatewayPort! < 1 ||
+          request.gatewayPort! > 65535 ||
+          request.gatewayProtocol != request.client.protocol) {
+        blocking = AiClientConflictKind.protocolMismatch;
+        conflicts.add(AiClientConflictKind.protocolMismatch);
+      } else if (request.gatewayAccessKey == null ||
+          request.gatewayAccessKey!.trim().isEmpty) {
+        blocking = AiClientConflictKind.missingGatewayKey;
+        conflicts.add(AiClientConflictKind.missingGatewayKey);
+      } else {
+        resolvedBaseUrl = request.client == AiCliClient.codex
+            ? 'http://127.0.0.1:${request.gatewayPort}/v1'
+            : 'http://127.0.0.1:${request.gatewayPort}';
+        resolvedKey = request.gatewayAccessKey!.trim();
+      }
+    } else if (request.mode == AiClientMode.direct) {
+      resolvedBaseUrl = _validateAndNormalizeBaseUrl(
+        request.baseUrl,
+        client: request.client,
+      );
+      resolvedKey = request.apiKey.trim();
+      if (_controlChars.hasMatch(resolvedKey) ||
+          _whitespace.hasMatch(resolvedKey)) {
+        throw const FormatException('API key contains invalid characters');
+      }
+      if (!_isLoopbackUrl(resolvedBaseUrl) && resolvedKey.isEmpty) {
+        throw const FormatException('API key is required for remote endpoints');
+      }
+    }
+
+    if (blocking != null) {
+      final status = await inspect(
+        request.client,
+        gatewayPort: request.gatewayPort,
+      );
+      if (status.hasOfficialOAuth) {
+        conflicts.add(AiClientConflictKind.oauthPreserved);
+      }
+      return AiClientApplyPlan._(
+        const [],
+        client: request.client,
+        mode: request.mode,
+        targetBaseUrl: resolvedBaseUrl,
+        targetModel: resolvedModel,
+        preservesOfficialOAuth: status.hasOfficialOAuth,
+        conflicts: conflicts,
+        blockingIssue: blocking,
+        files: const [],
+      );
+    }
+
+    if (request.client == AiCliClient.claudeCode) {
+      return _previewClaude(
+        home,
+        mode: request.mode,
+        baseUrl: resolvedBaseUrl,
+        apiKey: resolvedKey,
+        model: resolvedModel,
+        conflicts: conflicts,
+      );
+    }
+    return _previewCodex(
+      home,
+      mode: request.mode,
+      baseUrl: resolvedBaseUrl,
+      apiKey: resolvedKey,
+      model: resolvedModel,
+      conflicts: conflicts,
+    );
+  }
+
+  AiClientApplyPlan _previewClaude(
+    Directory home, {
+    required AiClientMode mode,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required List<AiClientConflictKind> conflicts,
+  }) {
+    final settingsFile = _claudeSettingsFile(home);
+    final oauthFile = _claudeOAuthFile(home);
+    _rejectSymlink(settingsFile);
+    final hasOAuth = _hasClaudeOAuth(oauthFile);
+    if (hasOAuth) conflicts.add(AiClientConflictKind.oauthPreserved);
+    if (_hasLegacyBackup(settingsFile)) {
+      conflicts.add(AiClientConflictKind.legacyConfigDetected);
+    }
+
+    final existing = _readRegularOrNull(settingsFile);
+    final Map<String, Object?> beforeMap;
+    try {
+      beforeMap = _decodeJsonObjectOrEmpty(existing ?? '');
+    } catch (_) {
+      conflicts.add(AiClientConflictKind.invalidExistingConfig);
+      return AiClientApplyPlan._(
+        const [],
+        client: AiCliClient.claudeCode,
+        mode: mode,
+        targetBaseUrl: baseUrl,
+        targetModel: model,
+        preservesOfficialOAuth: hasOAuth,
+        conflicts: conflicts,
+        blockingIssue: AiClientConflictKind.invalidExistingConfig,
+        files: const [],
+      );
+    }
+
+    final beforeEnv = beforeMap['env'] is Map
+        ? Map<String, Object?>.from(beforeMap['env'] as Map)
+        : <String, Object?>{};
+    final existingBase = _str(beforeEnv['ANTHROPIC_BASE_URL']);
+    final existingManaged = _readMetaMode(settingsFile) != null;
+    if (existingBase.isNotEmpty && !existingManaged) {
+      conflicts.add(AiClientConflictKind.existingCustomConfig);
+    }
+
+    final afterMap = Map<String, Object?>.from(beforeMap);
+    final nextEnv = Map<String, Object?>.from(beforeEnv);
+    if (mode == AiClientMode.official) {
+      nextEnv
+        ..remove('ANTHROPIC_BASE_URL')
+        ..remove('ANTHROPIC_AUTH_TOKEN')
+        ..remove('ANTHROPIC_API_KEY')
+        ..remove('ANTHROPIC_MODEL');
+    } else {
+      nextEnv['ANTHROPIC_BASE_URL'] = baseUrl;
+      nextEnv.remove('ANTHROPIC_API_KEY');
+      if (apiKey.isNotEmpty) {
+        nextEnv['ANTHROPIC_AUTH_TOKEN'] = apiKey;
+      } else {
+        nextEnv.remove('ANTHROPIC_AUTH_TOKEN');
+      }
+      if (model.isNotEmpty) {
+        nextEnv['ANTHROPIC_MODEL'] = model;
+      } else {
+        nextEnv.remove('ANTHROPIC_MODEL');
+      }
+    }
+
+    if (nextEnv.isEmpty) {
+      afterMap.remove('env');
+    } else {
+      afterMap['env'] = nextEnv;
+    }
+
+    const encoder = JsonEncoder.withIndent('  ');
+    if (mode == AiClientMode.official && existing == null) {
+      final preview = AiClientFilePreview(
+        filePath: settingsFile.path,
+        existed: false,
+        changed: false,
+        beforeRedacted: '',
+        afterRedacted: '',
+      );
+      return AiClientApplyPlan._(
+        const [],
+        client: AiCliClient.claudeCode,
+        mode: mode,
+        targetBaseUrl: baseUrl,
+        targetModel: model,
+        preservesOfficialOAuth: hasOAuth,
+        conflicts: conflicts,
+        blockingIssue: null,
+        files: [preview],
+      );
+    }
+
+    final nextContent = '${encoder.convert(afterMap)}\n';
+    final beforeRedacted = existing == null
+        ? ''
+        : '${encoder.convert(_redactJsonValue(beforeMap))}\n';
+    final afterRedacted = '${encoder.convert(_redactJsonValue(afterMap))}\n';
+    final preview = AiClientFilePreview(
+      filePath: settingsFile.path,
+      existed: existing != null,
+      changed: existing != nextContent,
+      beforeRedacted: beforeRedacted,
+      afterRedacted: afterRedacted,
+    );
+
+    return AiClientApplyPlan._(
+      [
+        _PlannedWrite(
+          file: settingsFile,
+          existingContent: existing,
+          nextContent: nextContent,
+          baseFingerprint: existing == null ? null : _sha256(existing),
+          preview: preview,
+        ),
+      ],
+      client: AiCliClient.claudeCode,
+      mode: mode,
+      targetBaseUrl: baseUrl,
+      targetModel: model,
+      preservesOfficialOAuth: hasOAuth,
+      conflicts: conflicts,
+      blockingIssue: null,
+      files: [preview],
+    );
+  }
+
+  AiClientApplyPlan _previewCodex(
+    Directory home, {
+    required AiClientMode mode,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required List<AiClientConflictKind> conflicts,
+  }) {
+    final configFile = _codexConfigFile(home);
+    final authFile = _codexAuthFile(home);
+    _rejectSymlink(configFile);
+    _rejectSymlink(authFile);
+
+    final cfgExisting = _readRegularOrNull(configFile);
+    final authExisting = _readRegularOrNull(authFile);
+
+    final CodexToml beforeToml;
+    final Map<String, Object?> authBefore;
+    try {
+      beforeToml = CodexToml.parse(cfgExisting ?? '');
+      authBefore = _decodeJsonObjectOrEmpty(authExisting ?? '');
+    } catch (_) {
+      conflicts.add(AiClientConflictKind.invalidExistingConfig);
+      return AiClientApplyPlan._(
+        const [],
+        client: AiCliClient.codex,
+        mode: mode,
+        targetBaseUrl: baseUrl,
+        targetModel: model,
+        preservesOfficialOAuth: false,
+        conflicts: conflicts,
+        blockingIssue: AiClientConflictKind.invalidExistingConfig,
+        files: const [],
+      );
+    }
+
+    final hasOAuth = authBefore['tokens'] != null;
+    if (hasOAuth) conflicts.add(AiClientConflictKind.oauthPreserved);
+
+    final hasLegacy =
+        beforeToml.contains('model_providers', legacyCodexProvider) ||
+        _hasLegacyBackup(configFile) ||
+        _hasLegacyBackup(authFile);
+    if (hasLegacy) conflicts.add(AiClientConflictKind.legacyConfigDetected);
+
+    final existingProvider = _str(beforeToml.values['model_provider']);
+    final existingBase = _str(beforeToml.values['base_url']);
+    if ((existingProvider.isNotEmpty &&
+            existingProvider != managedCodexProvider) ||
+        existingBase.isNotEmpty) {
+      conflicts.add(AiClientConflictKind.existingCustomConfig);
+    }
+
+    final String cfgNext;
+    final authAfter = Map<String, Object?>.from(authBefore);
+    if (mode == AiClientMode.official) {
+      cfgNext = beforeToml.replaceSection(
+        'model_providers',
+        managedCodexProvider,
+        topLevel: {
+          if (beforeToml.values.containsKey('model_provider'))
+            'model_provider': null,
+          if (beforeToml.values.containsKey('base_url')) 'base_url': null,
+        },
+      );
+      authAfter.remove('OPENAI_API_KEY');
+    } else {
+      final label = mode == AiClientMode.gateway
+          ? 'Ackwrap Gateway'
+          : 'Ackwrap Direct';
+      final section = [
+        '[model_providers.$managedCodexProvider]',
+        'name = ${jsonEncode(label)}',
+        'base_url = ${jsonEncode(baseUrl)}',
+        'wire_api = "responses"',
+        'requires_openai_auth = true',
+      ].join('\n');
+      cfgNext = beforeToml.replaceSection(
+        'model_providers',
+        managedCodexProvider,
+        topLevel: {
+          'model_provider': jsonEncode(managedCodexProvider),
+          if (model.isNotEmpty) 'model': jsonEncode(model),
+        },
+        section: section,
+      );
+      if (apiKey.isNotEmpty) {
+        authAfter['OPENAI_API_KEY'] = apiKey;
+      } else {
+        authAfter.remove('OPENAI_API_KEY');
+      }
+    }
+
+    const encoder = JsonEncoder.withIndent('  ');
+    final authNext = mode == AiClientMode.official && authExisting == null
+        ? null
+        : '${encoder.convert(authAfter)}\n';
+    final cfgChanged = mode == AiClientMode.official && cfgExisting == null
+        ? false
+        : cfgExisting != cfgNext;
+    final cfgPreview = AiClientFilePreview(
+      filePath: configFile.path,
+      existed: cfgExisting != null,
+      changed: cfgChanged,
+      beforeRedacted: cfgExisting == null ? '' : _redactToml(beforeToml),
+      afterRedacted: cfgNext.trim().isEmpty
+          ? ''
+          : _redactToml(CodexToml.parse(cfgNext)),
+    );
+    final authPreview = AiClientFilePreview(
+      filePath: authFile.path,
+      existed: authExisting != null,
+      changed: authNext != null && authExisting != authNext,
+      beforeRedacted: authExisting == null
+          ? ''
+          : '${encoder.convert(_redactCodexAuth(authBefore))}\n',
+      afterRedacted: authNext == null
+          ? ''
+          : '${encoder.convert(_redactCodexAuth(authAfter))}\n',
+    );
+
+    return AiClientApplyPlan._(
+      [
+        if (cfgChanged)
+          _PlannedWrite(
+            file: configFile,
+            existingContent: cfgExisting,
+            nextContent: cfgNext,
+            baseFingerprint: cfgExisting == null ? null : _sha256(cfgExisting),
+            preview: cfgPreview,
+          ),
+        if (authNext != null && authExisting != authNext)
+          _PlannedWrite(
+            file: authFile,
+            existingContent: authExisting,
+            nextContent: authNext,
+            baseFingerprint: authExisting == null ? null : _sha256(authExisting),
+            preview: authPreview,
+          ),
+      ],
+      client: AiCliClient.codex,
+      mode: mode,
+      targetBaseUrl: baseUrl,
+      targetModel: model,
+      preservesOfficialOAuth: hasOAuth,
+      conflicts: conflicts,
+      blockingIssue: null,
+      files: [cfgPreview, authPreview],
+    );
+  }
+
+  /// Explicitly initiated by the user to remove the deprecated
+  /// `[model_providers.ackwrap_profile]` section from Codex config.
+  Future<AiClientApplyPlan> previewLegacyCodexCleanup() async {
+    final home = resolveHomeDirectory();
+    if (home == null) {
+      throw const FileSystemException('Home directory unavailable');
+    }
+    final configFile = _codexConfigFile(home);
+    _rejectSymlink(configFile);
+    final cfgExisting = _readRegularOrNull(configFile);
+    final conflicts = <AiClientConflictKind>[
+      AiClientConflictKind.legacyConfigDetected,
+    ];
+    if (cfgExisting == null) {
+      return AiClientApplyPlan._(
+        const [],
+        client: AiCliClient.codex,
+        mode: AiClientMode.official,
+        targetBaseUrl: '',
+        targetModel: '',
+        preservesOfficialOAuth: false,
+        conflicts: conflicts,
+        blockingIssue: null,
+        files: const [],
+        isLegacyCleanup: true,
+      );
+    }
+    final CodexToml beforeToml;
+    try {
+      beforeToml = CodexToml.parse(cfgExisting);
+    } catch (_) {
+      conflicts.add(AiClientConflictKind.invalidExistingConfig);
+      return AiClientApplyPlan._(
+        const [],
+        client: AiCliClient.codex,
+        mode: AiClientMode.official,
+        targetBaseUrl: '',
+        targetModel: '',
+        preservesOfficialOAuth: false,
+        conflicts: conflicts,
+        blockingIssue: AiClientConflictKind.invalidExistingConfig,
+        files: const [],
+        isLegacyCleanup: true,
+      );
+    }
+
+    final cfgNext = beforeToml.replaceSection(
+      'model_providers',
+      legacyCodexProvider,
+      topLevel: {
+        if (beforeToml.values['model_provider'] == legacyCodexProvider)
+          'model_provider': null,
+      },
+    );
+    final preview = AiClientFilePreview(
+      filePath: configFile.path,
+      existed: true,
+      changed: cfgExisting != cfgNext,
+      beforeRedacted: _redactToml(beforeToml),
+      afterRedacted: cfgNext.trim().isEmpty
+          ? ''
+          : _redactToml(CodexToml.parse(cfgNext)),
+    );
+    return AiClientApplyPlan._(
+      [
+        _PlannedWrite(
+          file: configFile,
+          existingContent: cfgExisting,
+          nextContent: cfgNext,
+          baseFingerprint: _sha256(cfgExisting),
+          preview: preview,
+        ),
+      ],
+      client: AiCliClient.codex,
+      mode: AiClientMode.official,
+      targetBaseUrl: '',
+      targetModel: '',
+      preservesOfficialOAuth: false,
+      conflicts: conflicts,
+      blockingIssue: null,
+      files: [preview],
+      isLegacyCleanup: true,
+    );
+  }
+
+  Future<void> apply(AiClientApplyPlan plan) async {
+    if (!plan.canApply) {
+      throw StateError('Cannot apply a plan with blocking issues');
+    }
+    if (plan._writes.isEmpty) return;
+
+    // Optimistic concurrency check: refuse to overwrite if any target changed
+    // between preview() and apply().
+    for (final w in plan._writes) {
+      _rejectSymlink(w.file);
+      final current = _readRegularOrNull(w.file);
+      final currentFp = current == null ? null : _sha256(current);
+      if (currentFp != w.baseFingerprint) {
+        throw AiClientConflictException(
+          AiClientConflictCode.changedSincePreview,
+          w.file.path,
+        );
+      }
+    }
+
+    final changes = <_FileMutation>[];
+    for (final w in plan._writes) {
+      if (!w.preview.changed) continue;
+      final file = w.file;
+      final origFile = _origBackupFile(file);
+      final absentFile = _absentBackupFile(file);
+      final metaFile = _metaFile(file);
+      _rejectSymlink(origFile);
+      _rejectSymlink(absentFile);
+      _rejectSymlink(metaFile);
+
+      String? origHash;
+      if (!origFile.existsSync() && !absentFile.existsSync()) {
+        if (w.existingContent == null) {
+          changes.add(
+            _FileMutation(
+              file: absentFile,
+              before: null,
+              after: 'absent\n',
+            ),
+          );
+          origHash = null;
+        } else {
+          changes.add(
+            _FileMutation(
+              file: origFile,
+              before: null,
+              after: w.existingContent,
+            ),
+          );
+          origHash = _sha256(w.existingContent!);
+        }
+      } else {
+        origHash = _readOriginalHash(file);
+      }
+
+      final metaPayload =
+          '${const JsonEncoder.withIndent('  ').convert({
+            'orig_sha256': origHash,
+            'written_sha256': _sha256(w.nextContent),
+            'mode': plan.isLegacyCleanup ? 'legacy_cleanup' : plan.mode.id,
+          })}\n';
+      changes.add(
+        _FileMutation(
+          file: metaFile,
+          before: _readRegularOrNull(metaFile),
+          after: metaPayload,
+        ),
+      );
+      changes.add(
+        _FileMutation(
+          file: file,
+          before: w.existingContent,
+          after: w.nextContent,
+        ),
+      );
+    }
+
+    _commitAtomically(changes);
+  }
+
+  Future<bool> restore(AiCliClient client, {bool force = false}) async {
+    final home = resolveHomeDirectory();
+    if (home == null) return false;
+    final targets = client == AiCliClient.claudeCode
+        ? [_claudeSettingsFile(home)]
+        : [_codexConfigFile(home), _codexAuthFile(home)];
+
+    if (!targets.any(_hasManagedBackup)) return false;
+
+    final changes = <_FileMutation>[];
+    for (final file in targets) {
+      if (!_hasManagedBackup(file)) continue;
+      _rejectSymlink(file);
+      final origFile = _origBackupFile(file);
+      final absentFile = _absentBackupFile(file);
+      final metaFile = _metaFile(file);
+      _rejectSymlink(origFile);
+      _rejectSymlink(absentFile);
+      _rejectSymlink(metaFile);
+
+      if (origFile.existsSync() && absentFile.existsSync()) {
+        throw AiClientConflictException(
+          AiClientConflictCode.backupCorrupted,
+          file.path,
+        );
+      }
+
+      final current = _readRegularOrNull(file);
+      final metaRaw = _readRegularOrNull(metaFile);
+      if (!force) {
+        if (metaRaw == null) {
+          throw AiClientConflictException(
+            AiClientConflictCode.modifiedExternally,
+            file.path,
+          );
+        }
+        String? expectedWritten;
+        try {
+          final decoded = jsonDecode(metaRaw);
+          if (decoded is Map && decoded['written_sha256'] is String) {
+            expectedWritten = decoded['written_sha256'] as String;
+          }
+        } catch (_) {
+          throw AiClientConflictException(
+            AiClientConflictCode.backupCorrupted,
+            file.path,
+          );
+        }
+        final currentHash = current == null ? null : _sha256(current);
+        if (expectedWritten == null || currentHash != expectedWritten) {
+          throw AiClientConflictException(
+            AiClientConflictCode.modifiedExternally,
+            file.path,
+          );
+        }
+      }
+
+      final String? restoreContent = absentFile.existsSync()
+          ? null
+          : _readRegularOrNull(origFile);
+      if (!absentFile.existsSync() && restoreContent == null) {
+        throw AiClientConflictException(
+          AiClientConflictCode.backupCorrupted,
+          file.path,
+        );
+      }
+
+      changes.add(
+        _FileMutation(file: file, before: current, after: restoreContent),
+      );
+      if (origFile.existsSync()) {
+        changes.add(
+          _FileMutation(
+            file: origFile,
+            before: _readRegularOrNull(origFile),
+            after: null,
+          ),
+        );
+      }
+      if (absentFile.existsSync()) {
+        changes.add(
+          _FileMutation(
+            file: absentFile,
+            before: _readRegularOrNull(absentFile),
+            after: null,
+          ),
+        );
+      }
+      if (metaFile.existsSync()) {
+        changes.add(
+          _FileMutation(file: metaFile, before: metaRaw, after: null),
+        );
+      }
+    }
+
+    _commitAtomically(changes);
+    return true;
+  }
+
+  static File _claudeSettingsFile(Directory home) {
+    final sep = Platform.pathSeparator;
+    return File('${home.path}$sep.claude${sep}settings.json');
+  }
+
+  static File _claudeOAuthFile(Directory home) {
+    final sep = Platform.pathSeparator;
+    return File('${home.path}$sep.claude.json');
+  }
+
+  static File _codexConfigFile(Directory home) {
+    final sep = Platform.pathSeparator;
+    return File('${home.path}$sep.codex${sep}config.toml');
+  }
+
+  static File _codexAuthFile(Directory home) {
+    final sep = Platform.pathSeparator;
+    return File('${home.path}$sep.codex${sep}auth.json');
+  }
+
+  static File _origBackupFile(File target) =>
+      File('${target.path}.ackwrap.client.orig');
+
+  static File _absentBackupFile(File target) =>
+      File('${target.path}.ackwrap.client.absent');
+
+  static File _metaFile(File target) =>
+      File('${target.path}.ackwrap.client.meta');
+
+  static bool _hasManagedBackup(File target) =>
+      _origBackupFile(target).existsSync() ||
+      _absentBackupFile(target).existsSync();
+
+  static bool _hasLegacyBackup(File target) =>
+      File('${target.path}.ackwrap.baseline.bak').existsSync() ||
+      File('${target.path}.ackwrap.baseline.absent').existsSync();
+
+  static String? _readMetaMode(File target) {
+    final raw = _readRegularOrNull(_metaFile(target));
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map && decoded['mode'] is String
+          ? decoded['mode'] as String
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String? _readOriginalHash(File target) {
+    final absent = _absentBackupFile(target);
+    if (absent.existsSync()) return null;
+    final orig = _readRegularOrNull(_origBackupFile(target));
+    return orig == null ? null : _sha256(orig);
+  }
+
+  static bool _hasClaudeOAuth(File oauthFile) {
+    final raw = _readRegularOrNull(oauthFile);
+    if (raw == null) return false;
+    try {
+      final decoded = jsonDecode(_stripBom(raw));
+      if (decoded is! Map) return false;
+      return decoded['oauthAccount'] != null ||
+          decoded['claudeAiOauth'] != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String _validateAndNormalizeBaseUrl(
+    String raw, {
+    required AiCliClient client,
+  }) {
+    final trimmed = raw.trim().replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.isEmpty) {
+      return client == AiCliClient.codex
+          ? 'https://api.openai.com/v1'
+          : 'https://api.anthropic.com';
+    }
+    if (trimmed.length > 2048 || _controlChars.hasMatch(trimmed)) {
+      throw const FormatException('Base URL contains invalid characters');
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        (uri.scheme != 'http' && uri.scheme != 'https')) {
+      throw const FormatException('Invalid Base URL');
+    }
+    if (uri.scheme != 'https' && !_isLoopbackHost(uri.host)) {
+      throw const FormatException(
+        'Plaintext HTTP is only allowed for loopback addresses',
+      );
+    }
+    return trimmed;
+  }
+
+  static bool _isLoopbackHost(String host) {
+    final lower = host.toLowerCase();
+    if (lower == 'localhost' || lower == '127.0.0.1' || lower == '::1') {
+      return true;
+    }
+    final addr = InternetAddress.tryParse(host);
+    return addr != null && addr.isLoopback;
+  }
+
+  static bool _isLoopbackUrl(String raw, {int? port}) {
+    if (raw.isEmpty) return false;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !_isLoopbackHost(uri.host)) return false;
+    if (port == null || port <= 0) return true;
+    final effective = uri.hasPort
+        ? uri.port
+        : (uri.scheme == 'https' ? 443 : 80);
+    return effective == port;
+  }
+
+  static void _rejectSymlink(File file) {
+    final type = FileSystemEntity.typeSync(file.path, followLinks: false);
+    if (type == FileSystemEntityType.link) {
+      throw AiClientConflictException(
+        AiClientConflictCode.symlinkRefused,
+        file.path,
+      );
+    }
+  }
+
+  static String? _readRegularOrNull(File file) {
+    final type = FileSystemEntity.typeSync(file.path, followLinks: false);
+    if (type != FileSystemEntityType.file) return null;
+    try {
+      return file.readAsStringSync();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Map<String, Object?> _decodeJsonObjectOrEmpty(String raw) {
+    final cleaned = _stripBom(raw);
+    if (cleaned.trim().isEmpty) return <String, Object?>{};
+    final decoded = jsonDecode(cleaned);
+    if (decoded is! Map) {
+      throw const FormatException('Configuration root must be a JSON object');
+    }
+    return Map<String, Object?>.from(decoded);
+  }
+
+  static String _stripBom(String raw) =>
+      raw.startsWith('\uFEFF') ? raw.substring(1) : raw;
+
+  static String _str(Object? value) => value is String ? value.trim() : '';
+
+  static String _sha256(String content) =>
+      sha256.convert(utf8.encode(content)).toString();
+
+  static String _maskSecret(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.length <= 8) return '****';
+    return '${trimmed.substring(0, 4)}****${trimmed.substring(trimmed.length - 4)}';
+  }
+
+  static bool _isSensitiveKey(String key) {
+    final lower = key.toLowerCase();
+    for (final fragment in _sensitiveKeyFragments) {
+      if (lower.contains(fragment)) return true;
+    }
+    return false;
+  }
+
+  static String _redactInlineSecrets(String input) => input
+      .replaceAllMapped(_urlCredentials, (m) => '${m.group(1)}****@')
+      .replaceAllMapped(_bearerToken, (m) => '${m.group(1)}****');
+
+  static Object? _redactJsonValue(
+    Object? value, {
+    bool forceMask = false,
+    bool preserveTopLevelOAuthTokens = false,
+  }) {
+    if (value is Map) {
+      final result = <String, Object?>{};
+      for (final entry in value.entries) {
+        final key = entry.key.toString();
+        final child = entry.value;
+        if (preserveTopLevelOAuthTokens && key == 'tokens' && child != null) {
+          result[key] = '<preserved-oauth-tokens>';
+          continue;
+        }
+        final sensitive = forceMask || _isSensitiveKey(key);
+        if (sensitive) {
+          if (child is String) {
+            result[key] = _maskSecret(child);
+          } else if (child is Map || child is List) {
+            result[key] = _redactJsonValue(child, forceMask: true);
+          } else {
+            result[key] = child;
+          }
+        } else {
+          result[key] = _redactJsonValue(child);
+        }
+      }
+      return result;
+    }
+    if (value is List) {
+      return [
+        for (final item in value) _redactJsonValue(item, forceMask: forceMask),
+      ];
+    }
+    if (value is String) {
+      return forceMask ? _maskSecret(value) : _redactInlineSecrets(value);
+    }
+    return value;
+  }
+
+  static Map<String, Object?> _redactCodexAuth(Map<String, Object?> map) =>
+      _redactJsonValue(map, preserveTopLevelOAuthTokens: true)
+          as Map<String, Object?>;
+
+  static String _redactToml(CodexToml doc) =>
+      TomlDocument.fromMap(_redactJsonValue(doc.values) as Map).toString();
+
+  static void _commitAtomically(List<_FileMutation> mutations) {
+    final applied = <_FileMutation>[];
+    try {
+      for (final m in mutations) {
+        if (m.after == null) {
+          if (m.file.existsSync()) {
+            m.file.deleteSync();
+          }
+        } else {
+          m.file.parent.createSync(recursive: true);
+          _writeRestrictedAtomicSync(m.file, m.after!);
+        }
+        applied.add(m);
+      }
+    } catch (_) {
+      for (final m in applied.reversed) {
+        try {
+          if (m.before == null) {
+            if (m.file.existsSync()) m.file.deleteSync();
+          } else {
+            m.file.parent.createSync(recursive: true);
+            _writeRestrictedAtomicSync(m.file, m.before!);
+          }
+        } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
+  static File _uniqueSibling(File target, String suffix) => File(
+    '${target.path}.ackwrap.$pid.${DateTime.now().microsecondsSinceEpoch}.${_tempSeq++}.$suffix',
+  );
+
+  static void _writeRestrictedAtomicSync(File target, String content) {
+    final temp = _uniqueSibling(target, 'tmp');
+    var tempPlaced = false;
+    try {
+      temp.createSync(exclusive: true);
+      _restrictPermissionsSync(temp);
+      temp.writeAsStringSync(content, flush: true);
+
+      try {
+        temp.renameSync(target.path);
+        tempPlaced = true;
+      } on FileSystemException {
+        if (!target.existsSync()) rethrow;
+        final prev = _uniqueSibling(target, 'prev');
+        target.renameSync(prev.path);
+        try {
+          temp.renameSync(target.path);
+          tempPlaced = true;
+        } catch (_) {
+          if (prev.existsSync() && !target.existsSync()) {
+            try {
+              prev.renameSync(target.path);
+            } catch (_) {}
+          }
+          rethrow;
+        }
+        try {
+          if (prev.existsSync()) prev.deleteSync();
+        } catch (_) {}
+      }
+      _restrictPermissionsSync(target);
+    } finally {
+      if (!tempPlaced && temp.existsSync()) {
+        try {
+          temp.deleteSync();
+        } catch (_) {}
+      }
+    }
+  }
+
+  static void _restrictPermissionsSync(File file) {
+    if (Platform.isWindows) return;
+    final result = Process.runSync('chmod', ['600', file.path]);
+    if (result.exitCode != 0) {
+      throw FileSystemException(
+        'Failed to restrict permissions on ${file.path}: ${result.stderr}',
+        file.path,
+      );
+    }
+  }
+}
+
+class _FileMutation {
+  const _FileMutation({
+    required this.file,
+    required this.before,
+    required this.after,
+  });
+
+  final File file;
+  final String? before;
+  final String? after;
+}
