@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -84,13 +85,13 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 	} else if p.RoundRobin {
 		first = int((s.next.Add(1) - 1) % uint64(count))
 	}
+	order := s.orderEntries(p.Entries, first, count)
 
-	for attempt := 0; attempt < count; attempt++ {
+	for attempt, e := range order {
 		if r.Context().Err() != nil || s.lifetime.Err() != nil {
 			log.Status = 499
 			return
 		}
-		e := p.Entries[(first+attempt)%count]
 		log.Provider = e.Provider.Name
 		log.Attempts = attempt + 1
 
@@ -170,7 +171,15 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 			}
 		}
 
-		if attempt+1 < count && (statusCode == 429 || statusCode == 503) {
+		if statusCode == 429 {
+			s.markCooldown(e.Provider.ID, parseCooldownDuration(resp))
+		}
+		if attempt+1 < len(order) && (statusCode == 429 || statusCode == 503) {
+			if statusCode == 429 {
+				log.FailoverReason = "rate_limited"
+			} else {
+				log.FailoverReason = "unavailable"
+			}
 			resp.Body.Close()
 			continue
 		}
@@ -183,6 +192,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 			http.Error(w, http.StatusText(statusCode), statusCode)
 			return
 		}
+		s.clearCooldown(e.Provider.ID)
 
 		if mode != translateNone {
 			s.writeTranslatedResponse(w, resp, statusCode, mode, e, started, &log)
@@ -226,14 +236,60 @@ func (s *Server) sendAttempt(
 	return resp, resp.StatusCode, false
 }
 
-func (s *Server) recordUsage(e Entry, inTok, outTok int64, metered bool, log *model.AIRequest) {
-	if !metered {
+func (s *Server) orderEntries(entries []Entry, first, count int) []Entry {
+	if count <= 1 {
+		return entries[:count]
+	}
+	now := s.currentTime()
+	type candidate struct {
+		entry  Entry
+		expiry time.Time
+		pos    int
+	}
+	var ready, cooling []candidate
+	for i := 0; i < count; i++ {
+		e := entries[(first+i)%len(entries)]
+		exp := s.cooldownExpiry(e.Provider.ID)
+		if exp.After(now) {
+			cooling = append(cooling, candidate{entry: e, expiry: exp, pos: i})
+		} else {
+			ready = append(ready, candidate{entry: e, pos: i})
+		}
+	}
+	if len(cooling) == 0 {
+		out := make([]Entry, len(ready))
+		for i, c := range ready {
+			out[i] = c.entry
+		}
+		return out
+	}
+	// Try cooling members last, ordered by earliest expiry so all-cooling groups
+	// still have a deterministic recovery attempt.
+	sort.SliceStable(cooling, func(i, j int) bool {
+		return cooling[i].expiry.Before(cooling[j].expiry)
+	})
+	out := make([]Entry, 0, count)
+	for _, c := range ready {
+		out = append(out, c.entry)
+	}
+	for _, c := range cooling {
+		out = append(out, c.entry)
+	}
+	return out
+}
+
+func (s *Server) recordUsage(e Entry, stats usageStats, log *model.AIRequest) {
+	if !stats.reported {
 		return
 	}
-	s.input.Add(inTok)
-	s.output.Add(outTok)
+	s.input.Add(stats.input)
+	s.output.Add(stats.output)
+	s.cacheRead.Add(stats.cacheRead)
+	s.cacheWrite.Add(stats.cacheWrite)
 	s.metered.Add(1)
-	log.Input, log.Output, log.Metered = inTok, outTok, true
+	log.Input, log.Output = stats.input, stats.output
+	log.CacheRead, log.CacheWrite = stats.cacheRead, stats.cacheWrite
+	log.Metered = true
 	log.Priced = e.Provider.InputPrice > 0 && e.Provider.OutputPrice > 0
 	if log.Priced {
 		log.Cost = (float64(log.Input)*e.Provider.InputPrice + float64(log.Output)*e.Provider.OutputPrice) / 1e6
@@ -278,7 +334,7 @@ func (s *Server) writePassthroughResponse(
 		}
 		if err == io.EOF {
 			usage.finish()
-			s.recordUsage(e, usage.input, usage.output, usage.reported, log)
+			s.recordUsage(e, usage.stats(), log)
 			log.Status = code
 			return
 		}
@@ -324,7 +380,7 @@ func (s *Server) writeTranslatedResponse(
 		if err != nil {
 			panic(http.ErrAbortHandler)
 		}
-		s.recordUsage(e, inTok, outTok, metered, log)
+		s.recordUsage(e, usageStats{input: inTok, output: outTok, reported: metered}, log)
 		log.Status = code
 		return
 	}
@@ -362,6 +418,6 @@ func (s *Server) writeTranslatedResponse(
 		log.Status = 499
 		return
 	}
-	s.recordUsage(e, inTok, outTok, metered, log)
+	s.recordUsage(e, usageStats{input: inTok, output: outTok, reported: metered}, log)
 	log.Status = code
 }

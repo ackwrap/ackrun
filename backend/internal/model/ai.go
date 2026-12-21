@@ -25,10 +25,25 @@ type AIStatus struct {
 	Failed         int64        `json:"failed"`
 	Input          int64        `json:"input_tokens"`
 	Output         int64        `json:"output_tokens"`
+	CacheRead      int64        `json:"cache_read_tokens,omitempty"`
+	CacheWrite     int64        `json:"cache_write_tokens,omitempty"`
 	Metered        int64        `json:"metered"`
 	Instance       string       `json:"instance,omitempty"`
 	// Returned only to the local caller that started this instance.
 	AccessKey string `json:"access_key,omitempty"`
+}
+
+type AIProviderTestRequest struct {
+	ID string `json:"id"`
+}
+
+type AIProviderTestResult struct {
+	OK         bool   `json:"ok"`
+	Kind       string `json:"kind"`
+	LatencyMs  int64  `json:"latency_ms"`
+	StatusCode int    `json:"status_code,omitempty"`
+	ModelCount int    `json:"model_count,omitempty"`
+	Code       string `json:"code,omitempty"`
 }
 
 type AIProvider struct {
@@ -67,30 +82,35 @@ type AIEdit struct {
 	ClearKey bool       `json:"clear_key"`
 }
 type AIRequest struct {
-	Time     int64   `json:"time"`
-	Provider string  `json:"provider"`
-	Route    string  `json:"route"`
-	Model    string  `json:"model"`
-	Path     string  `json:"path"`
-	Status   int     `json:"status"`
-	Duration int64   `json:"duration_ms"`
-	First    int64   `json:"first_byte_ms"`
-	Input    int64   `json:"input_tokens"`
-	Output   int64   `json:"output_tokens"`
-	Metered  bool    `json:"metered"`
-	Cost     float64 `json:"cost"`
-	Priced   bool    `json:"priced"`
-	Attempts int     `json:"attempts"`
+	Time           int64   `json:"time"`
+	Provider       string  `json:"provider"`
+	Route          string  `json:"route"`
+	Model          string  `json:"model"`
+	Path           string  `json:"path"`
+	Status         int     `json:"status"`
+	Duration       int64   `json:"duration_ms"`
+	First          int64   `json:"first_byte_ms"`
+	Input          int64   `json:"input_tokens"`
+	Output         int64   `json:"output_tokens"`
+	CacheRead      int64   `json:"cache_read_tokens,omitempty"`
+	CacheWrite     int64   `json:"cache_write_tokens,omitempty"`
+	Metered        bool    `json:"metered"`
+	Cost           float64 `json:"cost"`
+	Priced         bool    `json:"priced"`
+	Attempts       int     `json:"attempts"`
+	FailoverReason string  `json:"failover_reason,omitempty"`
 }
 type AIDay struct {
-	Day     string  `json:"day"`
-	Count   int     `json:"count"`
-	Failed  int     `json:"failed"`
-	Input   int64   `json:"input_tokens"`
-	Output  int64   `json:"output_tokens"`
-	Cost    float64 `json:"cost"`
-	Priced  int     `json:"priced"`
-	Metered int     `json:"metered"`
+	Day        string  `json:"day"`
+	Count      int     `json:"count"`
+	Failed     int     `json:"failed"`
+	Input      int64   `json:"input_tokens"`
+	Output     int64   `json:"output_tokens"`
+	CacheRead  int64   `json:"cache_read_tokens,omitempty"`
+	CacheWrite int64   `json:"cache_write_tokens,omitempty"`
+	Cost       float64 `json:"cost"`
+	Priced     int     `json:"priced"`
+	Metered    int     `json:"metered"`
 }
 type AIHistory struct {
 	Recent []AIRequest `json:"recent"`

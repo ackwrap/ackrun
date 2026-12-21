@@ -133,7 +133,10 @@ func (s *Store) AIHistory() (model.AIHistory, error) {
 	}
 	days, err := s.db.Query(`SELECT date(ts/1000,'unixepoch','localtime'),count(*),
  sum(json_extract(data,'$.status')>=400),sum(json_extract(data,'$.input_tokens')),
- sum(json_extract(data,'$.output_tokens')),sum(json_extract(data,'$.cost')),
+ sum(json_extract(data,'$.output_tokens')),
+ coalesce(sum(json_extract(data,'$.cache_read_tokens')),0),
+ coalesce(sum(json_extract(data,'$.cache_write_tokens')),0),
+ sum(json_extract(data,'$.cost')),
  sum(json_extract(data,'$.priced')),sum(json_extract(data,'$.metered'))
  FROM ai_requests WHERE ts>=? GROUP BY 1 ORDER BY 1 DESC`, since)
 	if err != nil {
@@ -142,7 +145,7 @@ func (s *Store) AIHistory() (model.AIHistory, error) {
 	defer days.Close()
 	for days.Next() {
 		var d model.AIDay
-		if err = days.Scan(&d.Day, &d.Count, &d.Failed, &d.Input, &d.Output, &d.Cost, &d.Priced, &d.Metered); err != nil {
+		if err = days.Scan(&d.Day, &d.Count, &d.Failed, &d.Input, &d.Output, &d.CacheRead, &d.CacheWrite, &d.Cost, &d.Priced, &d.Metered); err != nil {
 			return h, err
 		}
 		h.Days = append(h.Days, d)

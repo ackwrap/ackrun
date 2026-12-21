@@ -33,6 +33,27 @@ func (a *AIGateway) Status() model.AIStatus {
 	return status
 }
 
+func (a *AIGateway) SetRealtime(rt *RealtimeService) {
+	a.realtime.Store(rt)
+}
+
+func (a *AIGateway) emit(eventType string, data any) {
+	if rt := a.realtime.Load(); rt != nil {
+		rt.Broadcast(eventType, data)
+	}
+}
+
+func gatewayEventPayload(s model.AIStatus) map[string]any {
+	return map[string]any{
+		"running":  s.Running,
+		"port":     s.Port,
+		"protocol": s.Protocol,
+		"source":   s.Source,
+		"model":    s.Model,
+		"instance": s.Instance,
+	}
+}
+
 func (a *AIGateway) Start(cfg model.AIStart) (model.AIStatus, string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -54,6 +75,7 @@ func (a *AIGateway) Start(cfg model.AIStart) (model.AIStatus, string) {
 	a.active = server
 	logging.Info("ai.gateway.start", "Started local AI gateway")
 	status := server.Status()
+	a.emit("ai.gateway", gatewayEventPayload(status))
 	status.AccessKey = key
 	return status, ""
 }
@@ -86,5 +108,6 @@ func (a *AIGateway) stop(closing bool) {
 		a.active.Close()
 		a.active = nil
 		logging.Info("ai.gateway.stop", "Stopped local AI gateway")
+		a.emit("ai.gateway", map[string]any{"running": false})
 	}
 }

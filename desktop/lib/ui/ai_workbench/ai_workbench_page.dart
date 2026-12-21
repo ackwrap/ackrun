@@ -41,6 +41,8 @@ class AiWorkbenchPage extends StatefulWidget {
 class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   _Tab _tab = _Tab.overview;
   _Row _status = {}, _history = {};
+  final Map<String, _Row> _providerTests = {};
+  String? _testingProviderId;
   List<AiClientStatus> _cliStatuses = const [];
   String? _error, _key, _historyError;
   bool _busy = false;
@@ -95,6 +97,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       _key = null;
       _status = {};
       _history = {};
+      _providerTests.clear();
+      _testingProviderId = null;
       _historyError = null;
       _error = null;
       _refresh();

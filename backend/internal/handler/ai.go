@@ -142,3 +142,19 @@ func (h *AIHandler) Switch(c *gin.Context) {
 	}
 	h.Status(c)
 }
+
+func (h *AIHandler) TestProvider(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var req model.AIProviderTestRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
+	if c.ContentType() != "application/json" || c.ShouldBindJSON(&req) != nil {
+		aiError(c, "AI_INVALID")
+		return
+	}
+	result, code := h.Gateway.TestProvider(c.Request.Context(), req.ID)
+	if code != "" {
+		aiError(c, code)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}

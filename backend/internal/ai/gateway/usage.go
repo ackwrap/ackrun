@@ -10,11 +10,18 @@ import (
 // Metering is best effort. Forward bytes before sampling, even on large events.
 const maxSample = 256 << 10
 
+type usageStats struct {
+	input, output         int64
+	cacheRead, cacheWrite int64
+	reported              bool
+}
+
 type meter struct {
-	line, data    []byte
-	skip          bool
-	input, output int64
-	reported      bool
+	line, data            []byte
+	skip                  bool
+	input, output         int64
+	cacheRead, cacheWrite int64
+	reported              bool
 }
 
 // SSE field handling adapted from yetone/magpie internal/gateway/sse.go
@@ -75,11 +82,18 @@ func (m *meter) flush() {
 	if m.skip || !bytes.Contains(m.data, []byte(`"usage"`)) {
 		return
 	}
+	type tokenDetails struct {
+		CachedTokens int64 `json:"cached_tokens"`
+	}
 	type usage struct {
-		Input      int64 `json:"input_tokens"`
-		Output     int64 `json:"output_tokens"`
-		Prompt     int64 `json:"prompt_tokens"`
-		Completion int64 `json:"completion_tokens"`
+		Input              int64         `json:"input_tokens"`
+		Output             int64         `json:"output_tokens"`
+		Prompt             int64         `json:"prompt_tokens"`
+		Completion         int64         `json:"completion_tokens"`
+		CacheReadInput     int64         `json:"cache_read_input_tokens"`
+		CacheCreationInput int64         `json:"cache_creation_input_tokens"`
+		PromptDetails      *tokenDetails `json:"prompt_tokens_details"`
+		InputDetails       *tokenDetails `json:"input_tokens_details"`
 	}
 	var frame struct {
 		Usage    *usage `json:"usage"`
@@ -101,6 +115,25 @@ func (m *meter) flush() {
 		m.reported = true
 		m.input = max(m.input, u.Input, u.Prompt)
 		m.output = max(m.output, u.Output, u.Completion)
+		cached := u.CacheReadInput
+		if u.PromptDetails != nil {
+			cached = max(cached, u.PromptDetails.CachedTokens)
+		}
+		if u.InputDetails != nil {
+			cached = max(cached, u.InputDetails.CachedTokens)
+		}
+		m.cacheRead = max(m.cacheRead, cached)
+		m.cacheWrite = max(m.cacheWrite, u.CacheCreationInput)
+	}
+}
+
+func (m *meter) stats() usageStats {
+	return usageStats{
+		input:      m.input,
+		output:     m.output,
+		cacheRead:  m.cacheRead,
+		cacheWrite: m.cacheWrite,
+		reported:   m.reported,
 	}
 }
 

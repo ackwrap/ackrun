@@ -1,6 +1,33 @@
 part of 'ai_workbench_page.dart';
 
 extension _Library on _AiWorkbenchPageState {
+  Future<void> _testProvider(String id) async {
+    final call = widget.call;
+    if (call == null || _testingProviderId != null) return;
+    final revision = _revision;
+    _updateState(() => _testingProviderId = id);
+    try {
+      final result = _Row.from(
+        await call(ManagementRoute.postAiTestProvider, body: {'id': id}) as Map,
+      );
+      if (!mounted || revision != _revision) return;
+      _updateState(() => _providerTests[id] = result);
+    } catch (e) {
+      if (!mounted || revision != _revision) return;
+      _updateState(
+        () => _providerTests[id] = {
+          'ok': false,
+          'code': advancedToolError(e),
+          'latency_ms': 0,
+        },
+      );
+    } finally {
+      if (mounted && _testingProviderId == id) {
+        _updateState(() => _testingProviderId = null);
+      }
+    }
+  }
+
   Future<void> _remove(_Row item, bool route) async {
     await showDialog<bool>(
       context: context,
@@ -157,6 +184,21 @@ extension _Library on _AiWorkbenchPageState {
                 if (models.length > 4) _tag(context, '+${models.length - 4}'),
               ],
             ),
+            if (_providerTests[id] case final probe?)
+              Text(
+                probe['ok'] == true
+                    ? strings.aiTestDirectoryOk(
+                        (probe['model_count'] as num? ?? 0).toInt(),
+                        (probe['latency_ms'] as num? ?? 0).toInt(),
+                      )
+                    : strings.aiTestDirectoryFailed(
+                        (probe['code'] as String?) ?? 'FAILED',
+                        (probe['latency_ms'] as num? ?? 0).toInt(),
+                      ),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: probe['ok'] == true ? t.success : t.error,
+                ),
+              ),
           ],
           Wrap(
             spacing: 8,
@@ -191,6 +233,17 @@ extension _Library on _AiWorkbenchPageState {
                         }
                       },
               ),
+              if (!route)
+                AckwrapActionButton(
+                  key: ValueKey('ai-provider-test-$id'),
+                  label: _testingProviderId == id
+                      ? strings.aiTesting
+                      : strings.aiTestProvider,
+                  icon: Icons.network_check_rounded,
+                  onPressed: _busy || _testingProviderId != null
+                      ? null
+                      : () => _testProvider(id),
+                ),
               if (!route)
                 AckwrapActionButton(
                   label: enabled ? strings.aiDisable : strings.aiEnable,

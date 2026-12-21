@@ -4198,6 +4198,31 @@
   "aiMessagesTranslatedClient": "Anthropic Messages (→ Chat)",
   "aiResponsesTranslatedClient": "OpenAI Responses (→ Messages)",
   "aiChatTranslatedClient": "OpenAI Chat (→ Messages)",
+  "aiTestProvider": "Test directory",
+  "aiTesting": "Testing...",
+  "aiTestDirectoryOk": "Directory reachable · {count} models · {ms} ms (does not prove inference quota)",
+  "@aiTestDirectoryOk": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "aiTestDirectoryFailed": "Directory check failed ({code}) · {ms} ms",
+  "@aiTestDirectoryFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      },
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "aiCacheTokens": "Cache",
   "ackTierTrustedCardTitle": "Trusted Center Signer",
   "ackTierTrustedCardDesc": "Pair with an AckTier center to hold the offline signing key on this device and manage network ACL policy and member approvals.",
   "ackTierTrustedPair": "Pair trusted center",

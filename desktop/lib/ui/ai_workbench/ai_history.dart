@@ -337,6 +337,12 @@ class _AiRequestsState extends State<_AiRequests> {
                 "↓ ${_count(r['input_tokens'])}   ↑ ${_count(r['output_tokens'])}",
                 style: secondary,
               ),
+            if ((r['cache_read_tokens'] as num? ?? 0) > 0 ||
+                (r['cache_write_tokens'] as num? ?? 0) > 0)
+              Text(
+                "${strings.aiCacheTokens} R ${_count(r['cache_read_tokens'] ?? 0)} / W ${_count(r['cache_write_tokens'] ?? 0)}",
+                style: secondary,
+              ),
             if (r['priced'] == true) Text(_cost(r['cost']), style: secondary),
             if (r['attempts'] > 1)
               Text(

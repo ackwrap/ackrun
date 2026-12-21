@@ -27,50 +27,42 @@ func (e Entry) authorize(req *http.Request, version string) {
 	}
 }
 
-// Models is an explicit management action. Do not count it as inference or
-// return provider-specific metadata to the desktop.
-func (s *Server) Models(parent context.Context) (model.AIModels, string) {
+func fetchModelsPage(ctx context.Context, client *http.Client, entry Entry, instance string) (model.AIModels, int, string) {
 	var empty model.AIModels
-	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
-	defer cancel()
-	detach := context.AfterFunc(s.lifetime, cancel)
-	defer detach()
-	plan := s.plan.Load()
-	entry := plan.Entries[0]
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, entry.Provider.BaseURL+"/models", nil)
 	if err != nil {
-		return empty, "AI_MODELS_FORMAT"
+		return empty, 0, "AI_MODELS_FORMAT"
 	}
 	req.Header.Set("Accept", "application/json")
 	entry.authorize(req, "")
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			return empty, "AI_MODELS_TIMEOUT"
+			return empty, 0, "AI_MODELS_TIMEOUT"
 		}
-		return empty, "AI_MODELS_FAILED"
+		return empty, 0, "AI_MODELS_FAILED"
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case 200:
 	case 401, 403:
-		return empty, "AI_MODELS_AUTH"
+		return empty, resp.StatusCode, "AI_MODELS_AUTH"
 	case 404, 405:
-		return empty, "AI_MODELS_FORMAT"
+		return empty, resp.StatusCode, "AI_MODELS_FORMAT"
 	case 408, 504:
-		return empty, "AI_MODELS_TIMEOUT"
+		return empty, resp.StatusCode, "AI_MODELS_TIMEOUT"
 	case 429:
-		return empty, "AI_MODELS_LIMIT"
+		return empty, resp.StatusCode, "AI_MODELS_LIMIT"
 	default:
-		return empty, "AI_MODELS_FAILED"
+		return empty, resp.StatusCode, "AI_MODELS_FAILED"
 	}
 	const limit = 2 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if ctx.Err() == context.DeadlineExceeded {
-		return empty, "AI_MODELS_TIMEOUT"
+		return empty, resp.StatusCode, "AI_MODELS_TIMEOUT"
 	}
 	if err != nil {
-		return empty, "AI_MODELS_FAILED"
+		return empty, resp.StatusCode, "AI_MODELS_FAILED"
 	}
 	var page struct {
 		Data []struct {
@@ -79,10 +71,10 @@ func (s *Server) Models(parent context.Context) (model.AIModels, string) {
 		More bool `json:"has_more"`
 	}
 	if len(data) > limit || json.Unmarshal(data, &page) != nil || page.Data == nil {
-		return empty, "AI_MODELS_FORMAT"
+		return empty, resp.StatusCode, "AI_MODELS_FORMAT"
 	}
 	seen := make(map[string]bool)
-	result := model.AIModels{Instance: s.instance, IDs: []string{}, More: page.More}
+	result := model.AIModels{Instance: instance, IDs: []string{}, More: page.More}
 	for _, item := range page.Data {
 		id := strings.TrimSpace(item.ID)
 		if id == "" || len(id) > 256 || strings.IndexFunc(id, unicode.IsControl) >= 0 || seen[id] {
@@ -96,11 +88,63 @@ func (s *Server) Models(parent context.Context) (model.AIModels, string) {
 		result.IDs = append(result.IDs, id)
 	}
 	if len(page.Data) > 0 && len(result.IDs) == 0 {
-		return empty, "AI_MODELS_FORMAT"
+		return empty, resp.StatusCode, "AI_MODELS_FORMAT"
+	}
+	sort.Strings(result.IDs)
+	return result, resp.StatusCode, ""
+}
+
+// ProbeProvider checks whether the provider's /models directory endpoint is
+// reachable and accepts the saved credential. Directory success does not
+// prove inference billing or model permissions.
+func ProbeProvider(parent context.Context, entry Entry) model.AIProviderTestResult {
+	started := time.Now()
+	if !ValidProvider(entry.Provider.BaseURL, entry.Provider.Protocol, entry.Key, 0) {
+		return model.AIProviderTestResult{
+			OK:        false,
+			Kind:      "directory",
+			LatencyMs: time.Since(started).Milliseconds(),
+			Code:      "AI_INVALID",
+		}
+	}
+	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
+	defer cancel()
+	client := &http.Client{
+		Transport: &http.Transport{
+			ForceAttemptHTTP2:     true,
+			TLSHandshakeTimeout:   6 * time.Second,
+			ResponseHeaderTimeout: 6 * time.Second,
+		},
+		Timeout:       6 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	defer client.CloseIdleConnections()
+	models, statusCode, code := fetchModelsPage(ctx, client, entry, "")
+	return model.AIProviderTestResult{
+		OK:         code == "",
+		Kind:       "directory",
+		LatencyMs:  time.Since(started).Milliseconds(),
+		StatusCode: statusCode,
+		ModelCount: len(models.IDs),
+		Code:       code,
+	}
+}
+
+// Models is an explicit management action. Do not count it as inference or
+// return provider-specific metadata to the desktop.
+func (s *Server) Models(parent context.Context) (model.AIModels, string) {
+	var empty model.AIModels
+	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
+	defer cancel()
+	detach := context.AfterFunc(s.lifetime, cancel)
+	defer detach()
+	plan := s.plan.Load()
+	result, _, code := fetchModelsPage(ctx, &s.client, plan.Entries[0], s.instance)
+	if code != "" {
+		return empty, code
 	}
 	if s.plan.Load() != plan {
 		return empty, "AI_CHANGED"
 	}
-	sort.Strings(result.IDs)
 	return result, ""
 }

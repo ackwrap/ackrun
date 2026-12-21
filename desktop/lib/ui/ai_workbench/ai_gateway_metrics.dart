@@ -81,6 +81,12 @@ class _GatewayMetrics extends StatelessWidget {
               '${strings.aiMetered}  ${_number(status['metered'])}',
               style: theme.bodySmall?.copyWith(color: t.secondary),
             ),
+            if ((status['cache_read_tokens'] as int? ?? 0) > 0 ||
+                (status['cache_write_tokens'] as int? ?? 0) > 0)
+              Text(
+                '${strings.aiCacheTokens}  R ${_number(status['cache_read_tokens'] ?? 0)} / W ${_number(status['cache_write_tokens'] ?? 0)}',
+                style: theme.bodySmall?.copyWith(color: t.secondary),
+              ),
           ],
         ),
         LayoutBuilder(

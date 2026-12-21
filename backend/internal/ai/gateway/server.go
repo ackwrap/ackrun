@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -32,16 +33,86 @@ type Plan struct {
 }
 
 type Server struct {
-	lifetime                                 context.Context
-	cancel                                   context.CancelFunc
-	http                                     *http.Server
-	client                                   http.Client
-	port                                     int
-	key, instance                            string
-	plan                                     atomic.Pointer[Plan]
-	next                                     atomic.Uint64
-	record                                   func(model.AIRequest)
-	requests, failed, input, output, metered atomic.Int64
+	lifetime                                                       context.Context
+	cancel                                                         context.CancelFunc
+	http                                                           *http.Server
+	client                                                         http.Client
+	port                                                           int
+	key, instance                                                  string
+	plan                                                           atomic.Pointer[Plan]
+	next                                                           atomic.Uint64
+	record                                                         func(model.AIRequest)
+	requests, failed, input, output, cacheRead, cacheWrite, metered atomic.Int64
+	cooldownMu                                                     sync.Mutex
+	cooldownUntil                                                  map[string]time.Time
+	now                                                            func() time.Time
+}
+
+func (s *Server) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+func (s *Server) markCooldown(providerID string, d time.Duration) {
+	if providerID == "" || d <= 0 {
+		return
+	}
+	until := s.currentTime().Add(d)
+	s.cooldownMu.Lock()
+	if s.cooldownUntil == nil {
+		s.cooldownUntil = make(map[string]time.Time)
+	}
+	if prev, ok := s.cooldownUntil[providerID]; !ok || until.After(prev) {
+		s.cooldownUntil[providerID] = until
+	}
+	s.cooldownMu.Unlock()
+}
+
+func (s *Server) clearCooldown(providerID string) {
+	if providerID == "" {
+		return
+	}
+	s.cooldownMu.Lock()
+	delete(s.cooldownUntil, providerID)
+	s.cooldownMu.Unlock()
+}
+
+func (s *Server) cooldownExpiry(providerID string) time.Time {
+	if providerID == "" {
+		return time.Time{}
+	}
+	s.cooldownMu.Lock()
+	until := s.cooldownUntil[providerID]
+	s.cooldownMu.Unlock()
+	return until
+}
+
+func parseCooldownDuration(resp *http.Response) time.Duration {
+	const (
+		defaultCooldown = 30 * time.Second
+		minCooldown     = time.Second
+		maxCooldown     = 5 * time.Minute
+	)
+	if resp == nil {
+		return defaultCooldown
+	}
+	raw := strings.TrimSpace(resp.Header.Get("Retry-After"))
+	if raw == "" {
+		return defaultCooldown
+	}
+	if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+		d := time.Duration(secs) * time.Second
+		if d < minCooldown {
+			return minCooldown
+		}
+		if d > maxCooldown {
+			return maxCooldown
+		}
+		return d
+	}
+	return defaultCooldown
 }
 
 func ValidProvider(base, protocol, key string, port int) bool {
@@ -137,7 +208,8 @@ func (s *Server) Status() model.AIStatus {
 	}
 	return model.AIStatus{Model: selected,
 		Available: true, Running: true, Port: s.port, Source: p.ID, Protocol: p.Entries[0].Provider.Protocol, Instance: s.instance,
-		Requests: s.requests.Load(), Failed: s.failed.Load(), Metered: s.metered.Load(), Input: s.input.Load(), Output: s.output.Load(),
+		Requests: s.requests.Load(), Failed: s.failed.Load(), Metered: s.metered.Load(),
+		Input: s.input.Load(), Output: s.output.Load(), CacheRead: s.cacheRead.Load(), CacheWrite: s.cacheWrite.Load(),
 	}
 }
 

@@ -26,4 +26,19 @@ func TestMeter(t *testing.T) {
 			t.Fatalf("got %d/%d want %d/%d", m.input, m.output, tc.in, tc.out)
 		}
 	}
+
+	// Verify cache read/write token extraction for both OpenAI and Anthropic formats.
+	var openAI meter
+	openAI.feed([]byte(`{"usage":{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":64}}}`), false)
+	openAI.finish()
+	if openAI.cacheRead != 64 || openAI.cacheWrite != 0 {
+		t.Fatalf("openai cache tokens got %d/%d", openAI.cacheRead, openAI.cacheWrite)
+	}
+
+	var anthropic meter
+	anthropic.feed([]byte("data: {\"message\":{\"usage\":{\"input_tokens\":50,\"cache_read_input_tokens\":32,\"cache_creation_input_tokens\":16}}}\n\ndata: {\"usage\":{\"output_tokens\":12}}\n\n"), true)
+	anthropic.finish()
+	if anthropic.cacheRead != 32 || anthropic.cacheWrite != 16 || anthropic.output != 12 {
+		t.Fatalf("anthropic cache tokens got read=%d write=%d out=%d", anthropic.cacheRead, anthropic.cacheWrite, anthropic.output)
+	}
 }

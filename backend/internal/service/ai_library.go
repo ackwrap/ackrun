@@ -3,10 +3,12 @@
 package service
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/ackwrap/ackrun/internal/ai/gateway"
@@ -17,9 +19,10 @@ import (
 )
 
 type aiLibrary struct {
-	db    *store.Store
-	paths *paths.Paths
-	ready bool
+	db       *store.Store
+	paths    *paths.Paths
+	realtime atomic.Pointer[RealtimeService]
+	ready    bool
 }
 
 func (a *AIGateway) Configure(db *store.Store, p *paths.Paths) { a.db = db; a.paths = p }
@@ -45,6 +48,7 @@ func (a *AIGateway) recorder() func(model.AIRequest) {
 		if err := a.db.RecordAI(r); err != nil {
 			logging.Error("ai.usage.write", "Cannot save request metadata")
 		}
+		a.emit("ai.request", r)
 	}
 }
 
@@ -228,7 +232,66 @@ func (a *AIGateway) Edit(edit model.AIEdit) string {
 		return "AI_STORE"
 	}
 	logging.Info("ai.workspace.change", "AI workspace updated (%s)", edit.Action)
+	if edit.Action == "route" || edit.Action == "delete_route" {
+		a.emit("ai.route", map[string]any{"action": edit.Action, "id": id})
+	} else {
+		a.emit("ai.provider", map[string]any{"action": edit.Action, "id": id})
+	}
 	return ""
+}
+
+func (a *AIGateway) TestProvider(ctx context.Context, id string) (model.AIProviderTestResult, string) {
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return model.AIProviderTestResult{}, "AI_UNAVAILABLE"
+	}
+	if strings.TrimSpace(id) == "" {
+		a.mu.Unlock()
+		return model.AIProviderTestResult{}, "AI_INVALID"
+	}
+	w, err := a.workspace()
+	if err != nil {
+		a.mu.Unlock()
+		return model.AIProviderTestResult{}, "AI_STORE"
+	}
+	p := aiProvider(w, id)
+	if p == nil {
+		a.mu.Unlock()
+		return model.AIProviderTestResult{}, "AI_CHANGED"
+	}
+	entry := gateway.Entry{Provider: *p}
+	if p.HasKey {
+		cipher, e := a.cipherForAI(w)
+		if e != nil {
+			a.mu.Unlock()
+			return model.AIProviderTestResult{}, "AI_SECRET"
+		}
+		data, nonce, e := a.db.AISecret(p.ID)
+		if e != nil || len(nonce) != cipher.aead.NonceSize() {
+			a.mu.Unlock()
+			return model.AIProviderTestResult{}, "AI_SECRET"
+		}
+		plain, e := cipher.decrypt(p.ID, p.Protocol+"|"+p.BaseURL, data, nonce)
+		if e != nil {
+			a.mu.Unlock()
+			return model.AIProviderTestResult{}, "AI_SECRET"
+		}
+		entry.Key = string(plain)
+		clearBytes(plain)
+	}
+	a.mu.Unlock()
+
+	result := gateway.ProbeProvider(ctx, entry)
+	logging.Info("ai.provider.test", "Provider directory check finished (ok=%t, status=%d, latency=%dms)", result.OK, result.StatusCode, result.LatencyMs)
+	a.emit("ai.provider", map[string]any{
+		"action":     "test",
+		"id":         id,
+		"ok":         result.OK,
+		"kind":       result.Kind,
+		"latency_ms": result.LatencyMs,
+	})
+	return result, ""
 }
 
 func (a *AIGateway) resolve(cfg model.AIStart) (gateway.Plan, string) {
@@ -299,5 +362,6 @@ func (a *AIGateway) Switch(id, modelID string) string {
 		return "AI_PROTOCOL"
 	}
 	logging.Info("ai.route.switch", "Updated active AI destination")
+	a.emit("ai.gateway", gatewayEventPayload(a.active.Status()))
 	return ""
 }

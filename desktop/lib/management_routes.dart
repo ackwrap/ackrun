@@ -18,6 +18,7 @@ enum ManagementRoute {
   postAiSwitch('POST', 'ai/gateway/switch'),
   getAiHistory('GET', 'ai/history'),
   getAiModels('GET', 'ai/models'),
+  postAiTestProvider('POST', 'ai/providers/test'),
   postAiStart('POST', 'ai/gateway/start'),
   postAiStop('POST', 'ai/gateway/stop'),
   getRuntime('GET', 'runtime'),

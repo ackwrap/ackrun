@@ -19,9 +19,28 @@ void main() {
         await tester.binding.setSurfaceSize(Size(width, 740));
         addTearDown(() => tester.binding.setSurfaceSize(null));
         var catalogCalls = 0;
+        var probeCalls = 0;
         var starts = 0;
         var running = false;
         Future<Object?> call(ManagementRoute route, {Object? body}) async {
+          if (route == ManagementRoute.postAiTestProvider) {
+            probeCalls++;
+            expect((body as Map)['id'], 'p1');
+            if (probeCalls == 1) {
+              return {
+                'ok': false,
+                'kind': 'directory',
+                'code': 'AI_MODELS_AUTH',
+                'latency_ms': 42,
+              };
+            }
+            return {
+              'ok': true,
+              'kind': 'directory',
+              'model_count': 3,
+              'latency_ms': 18,
+            };
+          }
           if (route == ManagementRoute.getAiModels) {
             catalogCalls++;
             if (catalogCalls == 1) {
@@ -92,6 +111,13 @@ void main() {
         }
 
         await tap(strings.aiProviders);
+        await tap(strings.aiTestProvider);
+        expect(
+          find.text(strings.aiTestDirectoryFailed('AI_MODELS_AUTH', 42)),
+          findsOneWidget,
+        );
+        await tap(strings.aiTestProvider);
+        expect(find.text(strings.aiTestDirectoryOk(3, 18)), findsOneWidget);
         await tap(strings.aiStart);
         await tap(strings.aiStart);
         expect(find.text('Port unavailable'), findsOneWidget);

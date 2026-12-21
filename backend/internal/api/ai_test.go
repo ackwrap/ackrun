@@ -37,6 +37,7 @@ func TestAIGatewayLifecycle(t *testing.T) {
 	router := gin.New()
 	router.POST("/start", requireLocalAI, h.Start)
 	router.POST("/stop", requireLocalAI, h.Stop)
+	router.POST("/providers/test", requireLocalAI, h.TestProvider)
 	router.GET("/status", h.Status)
 	call := func(path, body string, code int) model.AIStatus {
 		t.Helper()
@@ -75,7 +76,7 @@ func TestAIGatewayLifecycle(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/v1/models":
-			fmt.Fprint(w, "models")
+			fmt.Fprint(w, `{"data":[{"id":"m1"},{"id":"m2"}]}`)
 		case "/v1/responses":
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, "data: first\n\n")
@@ -110,6 +111,16 @@ func TestAIGatewayLifecycle(t *testing.T) {
 		}
 	}
 	providers := svc.Status().Workspace.Providers
+	// Directory probe works without starting the gateway and never leaks secrets.
+	testReq := httptest.NewRequest("POST", "http://127.0.0.1/providers/test", strings.NewReader(fmt.Sprintf(`{"id":"%s"}`, providers[0].ID)))
+	testReq.RemoteAddr = "127.0.0.1:12345"
+	testReq.Header.Set("Content-Type", "application/json")
+	testW := httptest.NewRecorder()
+	router.ServeHTTP(testW, testReq)
+	var testRes model.AIProviderTestResult
+	if testW.Code != 200 || json.Unmarshal(testW.Body.Bytes(), &testRes) != nil || !testRes.OK || testRes.Kind != "directory" || testRes.ModelCount != 2 || strings.Contains(testW.Body.String(), "fake-upstream") {
+		t.Fatalf("provider test got %d: %s", testW.Code, testW.Body.String())
+	}
 	cfg := fmt.Sprintf(`{"source":"%s","port":%d}`, providers[0].ID, port)
 	call("/start", "{}", 400)
 	call("/start", cfg, 409)
