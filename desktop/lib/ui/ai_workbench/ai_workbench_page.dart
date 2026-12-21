@@ -19,6 +19,7 @@ part 'ai_provider_presets.dart';
 part 'ai_model_picker.dart';
 part 'ai_gateway_settings.dart';
 part 'ai_route_topology.dart';
+part 'ai_usage_analytics.dart';
 
 typedef AiCall = Future<Object?> Function(
   ManagementRoute route, {
@@ -76,6 +77,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   String _modelSearch = '';
   bool _modelOnlyFav = false;
   final Set<AiCliClient> _cliRestartNeeded = {};
+  String _historyQuery = '';
+
+  void _openHistoryFiltered(String filter) {
+    setState(() {
+      _historyQuery = filter;
+      _tab = _Tab.history;
+    });
+  }
 
   void _toggleFavoriteModel(String key) {
     setState(() {
@@ -559,6 +568,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               recent: _rows(_history['recent']),
               settings: workspaceSettings,
             ),
+            _AiBudgetAndCacheCard(
+              days: _rows(_history['days']),
+              settings: workspaceSettings,
+            ),
+            _AiDimensionBreakdown(
+              history: _history,
+              onDrillDown: _openHistoryFiltered,
+            ),
             if (widget.call != null)
               _AiQuotasCard(
                 load: () => widget.call!(ManagementRoute.getAiQuotas),
@@ -573,10 +590,13 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                 AckwrapToastHost.show(this.context, toast);
               },
             ),
-            _ProviderTotals(rows: _rows(_history['recent'])),
           ],
           if (_tab == _Tab.history)
-            _AiRequests(rows: _rows(_history['recent'])),
+            _AiRequests(
+              rows: _rows(_history['recent']),
+              initialQuery: _historyQuery,
+              onQueryChanged: (q) => _historyQuery = q,
+            ),
           if (_tab == _Tab.settings) ..._gatewaySettingsPage(),
         ],
       ],

@@ -260,7 +260,25 @@ type AIDay struct {
 	SpeedSum        float64 `json:"speed_sum,omitempty"`
 	SpeedCount      int     `json:"speed_count,omitempty"`
 }
+type AIBreakdown struct {
+	Key            string  `json:"key"`
+	Count          int     `json:"count"`
+	Failed         int     `json:"failed"`
+	Failovers      int     `json:"failovers,omitempty"`
+	Input          int64   `json:"input_tokens"`
+	Output         int64   `json:"output_tokens"`
+	CacheRead      int64   `json:"cache_read_tokens,omitempty"`
+	CacheWrite     int64   `json:"cache_write_tokens,omitempty"`
+	Cost           float64 `json:"cost"`
+	AvgDurationMs  int64   `json:"avg_duration_ms,omitempty"`
+	AvgFirstByteMs int64   `json:"avg_first_byte_ms,omitempty"`
+	AvgSpeed       float64 `json:"avg_speed,omitempty"`
+}
 type AIHistory struct {
-	Recent []AIRequest `json:"recent"`
-	Days   []AIDay     `json:"days"`
+	Recent     []AIRequest   `json:"recent"`
+	Days       []AIDay       `json:"days"`
+	ByClient   []AIBreakdown `json:"by_client,omitempty"`
+	ByModel    []AIBreakdown `json:"by_model,omitempty"`
+	ByProvider []AIBreakdown `json:"by_provider,omitempty"`
+	ByRoute    []AIBreakdown `json:"by_route,omitempty"`
 }

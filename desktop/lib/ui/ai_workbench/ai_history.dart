@@ -130,6 +130,17 @@ class _AiTrendState extends State<_AiTrend> {
     final budgetExceeded =
         (dailyBudget > 0 && todaySpent >= dailyBudget) ||
         (monthlyBudget > 0 && monthSpent >= monthlyBudget);
+    final prevDays = [
+      for (int i = window * 2 - 1; i >= window; i--)
+        _date(DateTime(today.year, today.month, today.day - i)),
+    ];
+    num prevTotal(String field) =>
+        prevDays.fold<num>(0, (sum, day) => sum + value(day, field));
+    final prevCost = prevTotal('cost');
+    final curCost = total('cost');
+    final costDelta = prevCost > 0
+        ? '${curCost >= prevCost ? '+' : ''}${((curCost - prevCost) * 100 / prevCost).toStringAsFixed(1)}%'
+        : '';
     final totals = [
       (strings.aiRequests, _count(totalReq)),
       (strings.aiSuccessRate, successRate),
@@ -141,7 +152,12 @@ class _AiTrendState extends State<_AiTrend> {
         strings.aiOutput,
         total('metered') == 0 ? '—' : _count(total('output_tokens')),
       ),
-      (strings.aiSpent, total('priced') == 0 ? '—' : _cost(total('cost'))),
+      (
+        strings.aiSpent,
+        total('priced') == 0
+            ? '—'
+            : '${_cost(curCost)}${costDelta.isNotEmpty ? ' ($costDelta)' : ''}',
+      ),
       if (!widget.compact) (strings.aiAvgFirstByte, avgFirst),
       if (!widget.compact) (strings.aiAvgSpeed, avgSpeed),
     ];
@@ -283,22 +299,149 @@ class _AiTrendState extends State<_AiTrend> {
 }
 
 class _AiRequests extends StatefulWidget {
-  const _AiRequests({required this.rows, this.onAll});
+  const _AiRequests({
+    required this.rows,
+    this.onAll,
+    this.initialQuery = '',
+    this.onQueryChanged,
+  });
   final List<_Row> rows;
   final VoidCallback? onAll;
+  final String initialQuery;
+  final ValueChanged<String>? onQueryChanged;
   @override
   State<_AiRequests> createState() => _AiRequestsState();
 }
 
 class _AiRequestsState extends State<_AiRequests> {
-  String query = '';
+  late final TextEditingController _searchCtrl = TextEditingController(
+    text: widget.initialQuery,
+  );
+  late String query = widget.initialQuery.trim().toLowerCase();
   bool failed = false;
   int page = 0;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   @override
   void didUpdateWidget(_AiRequests oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.rows.length != widget.rows.length) page = 0;
+    if (oldWidget.initialQuery != widget.initialQuery &&
+        _searchCtrl.text != widget.initialQuery) {
+      _searchCtrl.text = widget.initialQuery;
+      query = widget.initialQuery.trim().toLowerCase();
+      page = 0;
+    }
   }
+
+  Future<void> _showRequestDetail(BuildContext context, _Row r) {
+    final t = AckwrapTokens.of(context);
+    final time = DateTime.fromMillisecondsSinceEpoch(r['time'])
+        .toIso8601String()
+        .substring(0, 19)
+        .replaceAll('T', ' ');
+    final steps = List<String>.from(r['decision_steps'] ?? []);
+    return showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(strings.aiRequestDetailTitle),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                _detailRow(strings.aiTime, time),
+                _detailRow(strings.aiStatus, '${r['status']}'),
+                if ((r['client'] as String? ?? '').isNotEmpty)
+                  _detailRow(strings.aiClients, r['client'] as String),
+                if ((r['key_name'] as String? ?? '').isNotEmpty)
+                  _detailRow(strings.aiCredentials, r['key_name'] as String),
+                if ((r['protocol'] as String? ?? '').isNotEmpty)
+                  _detailRow(strings.aiProtocol, r['protocol'] as String),
+                _detailRow('Path', '${r['path'] ?? ''}'),
+                if ((r['route'] as String? ?? '').isNotEmpty)
+                  _detailRow(strings.aiRouting, r['route'] as String),
+                _detailRow(strings.aiProviders, '${r['provider'] ?? ''}'),
+                if ((r['requested_model'] as String? ?? '').isNotEmpty)
+                  _detailRow(
+                    strings.aiRequestedModel,
+                    r['requested_model'] as String,
+                  ),
+                _detailRow(strings.aiModel, '${r['model'] ?? ''}'),
+                _detailRow(strings.aiDuration, '${r['duration_ms'] ?? 0} ms'),
+                _detailRow(strings.aiFirstByte, '${r['first_byte_ms'] ?? 0} ms'),
+                if ((r['tokens_per_sec'] as num? ?? 0) > 0)
+                  _detailRow(
+                    strings.aiAvgSpeed,
+                    '${(r['tokens_per_sec'] as num).toStringAsFixed(1)} tok/s',
+                  ),
+                _detailRow(
+                  strings.aiInput,
+                  _count(r['input_tokens'] as num? ?? 0),
+                ),
+                _detailRow(
+                  strings.aiOutput,
+                  _count(r['output_tokens'] as num? ?? 0),
+                ),
+                if ((r['cache_read_tokens'] as num? ?? 0) > 0 ||
+                    (r['cache_write_tokens'] as num? ?? 0) > 0)
+                  _detailRow(
+                    strings.aiCacheTokens,
+                    'R ${_count(r['cache_read_tokens'] ?? 0)} / W ${_count(r['cache_write_tokens'] ?? 0)}',
+                  ),
+                if (r['priced'] == true)
+                  _detailRow(strings.aiSpent, _cost(r['cost'] as num? ?? 0)),
+                _detailRow(strings.aiAttempts, '${r['attempts'] ?? 1}'),
+                if ((r['failover_reason'] as String? ?? '').isNotEmpty)
+                  _detailRow(
+                    strings.aiFailoverReason,
+                    r['failover_reason'] as String,
+                  ),
+                if (steps.isNotEmpty) ...[
+                  const Divider(height: 12),
+                  Text(
+                    strings.aiRouteDecisionsTitle,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  for (final step in steps)
+                    Text(
+                      '  • $step',
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: t.secondary),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d),
+            child: Text(strings.aiClose),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _detailRow(String label, String value) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SizedBox(
+        width: 130,
+        child: Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
+      ),
+      Expanded(child: SelectableText(value)),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -318,6 +461,7 @@ class _AiRequestsState extends State<_AiRequests> {
                 'protocol',
                 'path',
                 'failover_reason',
+                'key_name',
               ].any(
                 (key) => (r[key] ?? '').toString().toLowerCase().contains(
                   query,
@@ -356,13 +500,31 @@ class _AiRequestsState extends State<_AiRequests> {
         children: [
           if (!compact)
             TextField(
-              onChanged: (v) => setState(() {
-                query = v.trim().toLowerCase();
-                page = 0;
-              }),
+              key: const ValueKey('ai-history-search'),
+              controller: _searchCtrl,
+              onChanged: (v) {
+                setState(() {
+                  query = v.trim().toLowerCase();
+                  page = 0;
+                });
+                widget.onQueryChanged?.call(v);
+              },
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
                 hintText: strings.aiFilterRequests,
+                suffixIcon: query.isEmpty
+                    ? null
+                    : IconButton(
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() {
+                            query = '';
+                            page = 0;
+                          });
+                          widget.onQueryChanged?.call('');
+                        },
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      ),
               ),
             ),
           if (rows.isEmpty)
@@ -412,113 +574,87 @@ class _AiRequestsState extends State<_AiRequests> {
       r['provider'],
       r['model'],
     ].whereType<String>().where((e) => e.isNotEmpty).join('  /  ');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 5,
-      children: [
-        Row(
+    return InkWell(
+      key: ValueKey('ai-request-row-${r['time']}-${r['model']}'),
+      borderRadius: BorderRadius.circular(t.radiusSmall),
+      onTap: () => _showRequestDetail(context, r),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 5,
           children: [
-            Text(
-              '$status',
-              style: TextStyle(
-                color: status >= 400 ? t.error : t.success,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(target, maxLines: 2, overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: 8),
-            Text("${r['duration_ms']} ms", style: secondary),
-          ],
-        ),
-        Wrap(
-          spacing: 16,
-          runSpacing: 4,
-          children: [
-            Text(time, style: secondary),
-            if ((r['client'] as String? ?? '').isNotEmpty)
-              Text(r['client'] as String, style: secondary),
-            if (!compact) Text(r['path'], style: secondary),
-            if (!compact &&
-                (r['requested_model'] as String? ?? '').isNotEmpty &&
-                r['requested_model'] != r['model'])
-              Text("${r['requested_model']} → ${r['model']}", style: secondary),
-            if (!compact)
-              Text(
-                "${strings.aiFirstByte} ${r['first_byte_ms']} ms",
-                style: secondary,
-              ),
-            if ((r['tokens_per_sec'] as num? ?? 0) > 0)
-              Text(
-                "${(r['tokens_per_sec'] as num).toStringAsFixed(1)} tok/s",
-                style: secondary,
-              ),
-            if (r['metered'] == true)
-              Text(
-                "↓ ${_count(r['input_tokens'])}   ↑ ${_count(r['output_tokens'])}",
-                style: secondary,
-              ),
-            if ((r['cache_read_tokens'] as num? ?? 0) > 0 ||
-                (r['cache_write_tokens'] as num? ?? 0) > 0)
-              Text(
-                "${strings.aiCacheTokens} R ${_count(r['cache_read_tokens'] ?? 0)} / W ${_count(r['cache_write_tokens'] ?? 0)}",
-                style: secondary,
-              ),
-            if (r['priced'] == true) Text(_cost(r['cost']), style: secondary),
-            if (r['attempts'] > 1)
-              Text(
-                "${strings.aiAttempts} ${r['attempts']}"
-                "${(r['failover_reason'] as String? ?? '').isNotEmpty ? ' · ${r['failover_reason']}' : ''}",
-                style: TextStyle(color: t.warning),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _ProviderTotals extends StatelessWidget {
-  const _ProviderTotals({required this.rows});
-  final List<_Row> rows;
-  @override
-  Widget build(BuildContext context) {
-    final groups = <String, List<_Row>>{};
-    for (final r in rows) {
-      (groups[r['provider']] ??= []).add(r);
-    }
-    return AdvancedToolSection(
-      title: strings.aiByProvider,
-      description: strings.aiLast200,
-      actions: const [],
-      child: Column(
-        spacing: 12,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (rows.isEmpty) Text(strings.aiNothing),
-          for (final entry in groups.entries)
-            Wrap(
-              spacing: 22,
-              runSpacing: 6,
+            Row(
               children: [
-                Text(entry.key, style: Theme.of(context).textTheme.titleSmall),
-                Text('${strings.aiRequests}  ${entry.value.length}'),
                 Text(
-                  '${strings.aiFailed}  ${entry.value.where((r) => r['status'] >= 400).length}',
-                ),
-                if (entry.value.any((r) => r['metered'] == true))
-                  Text(
-                    "${_count(entry.value.fold<num>(0, (v, r) => v + r['input_tokens'] + r['output_tokens']))} Token",
+                  '$status',
+                  style: TextStyle(
+                    color: status >= 400 ? t.error : t.success,
+                    fontWeight: FontWeight.w600,
                   ),
-                if (entry.value.any((r) => r['priced'] == true))
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    target,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text("${r['duration_ms']} ms", style: secondary),
+              ],
+            ),
+            Wrap(
+              spacing: 16,
+              runSpacing: 4,
+              children: [
+                Text(time, style: secondary),
+                if ((r['client'] as String? ?? '').isNotEmpty)
+                  Text(r['client'] as String, style: secondary),
+                if ((r['key_name'] as String? ?? '').isNotEmpty)
+                  Text(r['key_name'] as String, style: secondary),
+                if (!compact) Text(r['path'], style: secondary),
+                if (!compact &&
+                    (r['requested_model'] as String? ?? '').isNotEmpty &&
+                    r['requested_model'] != r['model'])
                   Text(
-                    _cost(entry.value.fold<num>(0, (v, r) => v + r['cost'])),
+                    "${r['requested_model']} → ${r['model']}",
+                    style: secondary,
+                  ),
+                if (!compact)
+                  Text(
+                    "${strings.aiFirstByte} ${r['first_byte_ms']} ms",
+                    style: secondary,
+                  ),
+                if ((r['tokens_per_sec'] as num? ?? 0) > 0)
+                  Text(
+                    "${(r['tokens_per_sec'] as num).toStringAsFixed(1)} tok/s",
+                    style: secondary,
+                  ),
+                if (r['metered'] == true)
+                  Text(
+                    "↓ ${_count(r['input_tokens'])}   ↑ ${_count(r['output_tokens'])}",
+                    style: secondary,
+                  ),
+                if ((r['cache_read_tokens'] as num? ?? 0) > 0 ||
+                    (r['cache_write_tokens'] as num? ?? 0) > 0)
+                  Text(
+                    "${strings.aiCacheTokens} R ${_count(r['cache_read_tokens'] ?? 0)} / W ${_count(r['cache_write_tokens'] ?? 0)}",
+                    style: secondary,
+                  ),
+                if (r['priced'] == true)
+                  Text(_cost(r['cost']), style: secondary),
+                if (r['attempts'] > 1)
+                  Text(
+                    "${strings.aiAttempts} ${r['attempts']}"
+                    "${(r['failover_reason'] as String? ?? '').isNotEmpty ? ' · ${r['failover_reason']}' : ''}",
+                    style: TextStyle(color: t.warning),
                   ),
               ],
             ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -198,5 +198,45 @@ func (s *Store) AIHistory(windowDays int) (model.AIHistory, error) {
 		}
 		h.Days = append(h.Days, d)
 	}
-	return h, days.Err()
+	if err = days.Err(); err != nil {
+		return h, err
+	}
+	h.ByClient = s.aiBreakdown(since, "coalesce(nullif(json_extract(data,'$.client'),''),'unknown')")
+	h.ByModel = s.aiBreakdown(since, "coalesce(nullif(json_extract(data,'$.model'),''),'unknown')")
+	h.ByProvider = s.aiBreakdown(since, "coalesce(nullif(json_extract(data,'$.provider'),''),'unknown')")
+	h.ByRoute = s.aiBreakdown(since, "coalesce(json_extract(data,'$.route'),'')")
+	return h, nil
+}
+
+func (s *Store) aiBreakdown(since int64, groupExpr string) []model.AIBreakdown {
+	q := `SELECT ` + groupExpr + ` AS k,
+ count(*),
+ sum(json_extract(data,'$.status')>=400),
+ sum(CASE WHEN json_extract(data,'$.attempts')>1 THEN 1 ELSE 0 END),
+ coalesce(sum(json_extract(data,'$.input_tokens')),0),
+ coalesce(sum(json_extract(data,'$.output_tokens')),0),
+ coalesce(sum(json_extract(data,'$.cache_read_tokens')),0),
+ coalesce(sum(json_extract(data,'$.cache_write_tokens')),0),
+ coalesce(sum(json_extract(data,'$.cost')),0),
+ coalesce(avg(CASE WHEN json_extract(data,'$.duration_ms')>0 THEN json_extract(data,'$.duration_ms') END),0),
+ coalesce(avg(CASE WHEN json_extract(data,'$.first_byte_ms')>0 THEN json_extract(data,'$.first_byte_ms') END),0),
+ coalesce(avg(CASE WHEN json_extract(data,'$.tokens_per_sec')>0 THEN json_extract(data,'$.tokens_per_sec') END),0)
+ FROM ai_requests WHERE ts>=? GROUP BY 1 HAVING k != '' ORDER BY 9 DESC, 2 DESC LIMIT 32`
+	rows, err := s.db.Query(q, since)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := make([]model.AIBreakdown, 0, 8)
+	for rows.Next() {
+		var b model.AIBreakdown
+		var avgDur, avgFb float64
+		if err := rows.Scan(&b.Key, &b.Count, &b.Failed, &b.Failovers, &b.Input, &b.Output, &b.CacheRead, &b.CacheWrite, &b.Cost, &avgDur, &avgFb, &b.AvgSpeed); err != nil {
+			return out
+		}
+		b.AvgDurationMs = int64(avgDur)
+		b.AvgFirstByteMs = int64(avgFb)
+		out = append(out, b)
+	}
+	return out
 }

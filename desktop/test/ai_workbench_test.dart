@@ -455,8 +455,8 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-usage')));
       await tester.tap(find.byKey(const ValueKey('ai-tab-usage')));
       await tester.pumpAndSettle();
-      expect(find.text('200 ms'), findsOneWidget);
-      expect(find.text('40.0 tok/s'), findsOneWidget);
+      expect(find.text('200 ms'), findsWidgets);
+      expect(find.text('40.0 tok/s'), findsWidgets);
       await tester.ensureVisible(find.byKey(const ValueKey('ai-quotas-check')));
       await tester.tap(find.byKey(const ValueKey('ai-quotas-check')));
       await tester.pumpAndSettle();
@@ -920,6 +920,169 @@ void main() {
       await tester.pumpAndSettle();
       expect(pausedA, isTrue);
       expect(find.text(strings.aiRouteStatePaused), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Phase 5: multi-dimensional usage drill-down, cache metrics and request detail trace',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final home = Directory.systemTemp.createTempSync('ackwrap_ai_p5_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+
+      final now = DateTime.now();
+      final today = now.toIso8601String().substring(0, 10);
+      final reqTime = now.millisecondsSinceEpoch;
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        if (route == ManagementRoute.getAiHistory) {
+          return {
+            'days': [
+              {
+                'day': today,
+                'count': 5,
+                'failed': 1,
+                'input_tokens': 1000,
+                'output_tokens': 400,
+                'cache_read_tokens': 1000,
+                'cache_write_tokens': 200,
+                'cost': 1.5,
+                'priced': 5,
+                'metered': 5,
+              },
+            ],
+            'by_model': [
+              {
+                'key': 'claude-sonnet-4-5',
+                'count': 5,
+                'failed': 1,
+                'failovers': 1,
+                'input_tokens': 1000,
+                'output_tokens': 400,
+                'cost': 1.5,
+                'avg_duration_ms': 620,
+                'avg_speed': 42.5,
+              },
+            ],
+            'by_client': [
+              {
+                'key': 'claude-code',
+                'count': 5,
+                'failed': 1,
+                'cost': 1.5,
+              },
+            ],
+            'recent': [
+              {
+                'time': reqTime,
+                'client': 'claude-code',
+                'key_name': 'DevKey',
+                'protocol': 'anthropic',
+                'provider': 'Anthropic',
+                'route': 'Coding Group',
+                'requested_model': 'sonnet',
+                'model': 'claude-sonnet-4-5',
+                'path': '/v1/messages',
+                'status': 200,
+                'duration_ms': 620,
+                'first_byte_ms': 180,
+                'tokens_per_sec': 42.5,
+                'input_tokens': 1000,
+                'output_tokens': 400,
+                'cache_read_tokens': 1000,
+                'cache_write_tokens': 200,
+                'metered': true,
+                'cost': 1.5,
+                'priced': true,
+                'attempts': 2,
+                'failover_reason': 'rate_limited',
+                'decision_steps': [
+                  'strategy=latency',
+                  'attempt 1: Backup -> 429',
+                  'attempt 2: Anthropic/claude-sonnet-4-5 -> 200',
+                ],
+              },
+            ],
+          };
+        }
+        return {
+          'available': true,
+          'workspace': {
+            'providers': [],
+            'routes': [],
+            'settings': {
+              'retention_days': 30,
+              'daily_budget_usd': 5.0,
+              'monthly_budget_usd': 100.0,
+            },
+          },
+          'running': false,
+          'requests': 5,
+          'metered': 5,
+          'input_tokens': 1000,
+          'output_tokens': 400,
+          'failed': 1,
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(
+                call: call,
+                clientIntegrator: integrator,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Usage tab
+      await tester.tap(find.byKey(const ValueKey('ai-tab-usage')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-budget-cache-card')), findsOneWidget);
+      expect(find.text('50.0%'), findsOneWidget); // 1000 / (1000 + 1000) cache hit rate
+
+      // Switch dimension to Client, then back to Model and drill down
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-usage-dim-client')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-usage-dim-client')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-breakdown-row-client-claude-code')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ai-usage-dim-model')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-breakdown-row-model-claude-sonnet-4-5')));
+      await tester.pumpAndSettle();
+
+      // Automatically switched to History tab with query prefilled
+      final searchField = tester.widget<TextField>(
+        find.byKey(const ValueKey('ai-history-search')),
+      );
+      expect(searchField.controller?.text, 'claude-sonnet-4-5');
+
+      // Tap request row to open detail dialog with full decision steps
+      await tester.tap(
+        find.byKey(ValueKey('ai-request-row-$reqTime-claude-sonnet-4-5')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(strings.aiRequestDetailTitle), findsOneWidget);
+      expect(find.textContaining('attempt 2: Anthropic/claude-sonnet-4-5 -> 200'), findsOneWidget);
+      expect(find.text('DevKey'), findsWidgets);
+      await tester.tap(find.text(strings.aiClose));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
   );
