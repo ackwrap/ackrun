@@ -755,4 +755,172 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Phase 4: live routing topology, cooldown countdown, pause toggle and decision trace',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final home = Directory.systemTemp.createTempSync('ackwrap_ai_p4_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+
+      var pausedA = false;
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        if (route == ManagementRoute.postAiWorkspace &&
+            body is Map &&
+            body['action'] == 'route_seat_pause') {
+          pausedA = body['paused'] == true;
+        }
+        if (route == ManagementRoute.getAiHistory) {
+          return {'days': [], 'recent': []};
+        }
+        return {
+          'available': true,
+          'workspace': {
+            'providers': [
+              {
+                'id': 'pa',
+                'name': 'Kimi',
+                'protocol': 'anthropic',
+                'models': ['kimi-for-coding'],
+                'enabled': true,
+              },
+              {
+                'id': 'pb',
+                'name': 'DeepSeek',
+                'protocol': 'openai',
+                'models': ['deepseek-chat'],
+                'enabled': true,
+              },
+            ],
+            'routes': [
+              {
+                'id': 'r1',
+                'name': 'Coding Group',
+                'strategy': 'latency',
+                'members': [
+                  {'provider': 'pa', 'model': 'kimi-for-coding', 'weight': 1},
+                  {'provider': 'pb', 'model': 'deepseek-chat', 'weight': 1},
+                ],
+              },
+            ],
+          },
+          'source': 'r1',
+          'running': true,
+          'requests': 4,
+          'instance': 'p4-instance',
+          'metered': 4,
+          'input_tokens': 200,
+          'output_tokens': 100,
+          'failed': 1,
+          'port': 3426,
+          'protocol': 'anthropic',
+          'telemetry': {
+            'strategy': 'latency',
+            'route_name': 'Coding Group',
+            'in_flight': [
+              {
+                'id': 'req-1',
+                'client': 'codex',
+                'route': 'Coding Group',
+                'provider_id': 'pb',
+                'provider_name': 'DeepSeek',
+                'model': 'deepseek-chat',
+                'started_at': DateTime.now().millisecondsSinceEpoch,
+                'elapsed_ms': 320,
+                'attempt': 1,
+              },
+            ],
+            'members': [
+              {
+                'seat_key': 'pa|kimi-for-coding',
+                'provider_id': 'pa',
+                'provider_name': 'Kimi',
+                'model': 'kimi-for-coding',
+                'state': pausedA ? 'paused' : 'cooldown',
+                'cooldown_sec': pausedA ? 0 : 35,
+                'paused': pausedA,
+                'hits': 1,
+                'failed': 1,
+              },
+              {
+                'seat_key': 'pb|deepseek-chat',
+                'provider_id': 'pb',
+                'provider_name': 'DeepSeek',
+                'model': 'deepseek-chat',
+                'state': 'responding',
+                'in_flight': 1,
+                'hits': 3,
+                'failed': 0,
+                'avg_latency_ms': 410,
+                'avg_first_byte_ms': 140,
+              },
+            ],
+            'decisions': [
+              {
+                'time': DateTime.now().millisecondsSinceEpoch,
+                'client': 'codex',
+                'route': 'Coding Group',
+                'strategy': 'latency',
+                'selected_provider': 'DeepSeek',
+                'selected_model': 'deepseek-chat',
+                'attempts': 2,
+                'status': 200,
+                'duration_ms': 410,
+                'failover_reason': 'rate_limited',
+                'steps': [
+                  'strategy=latency',
+                  'attempt 1: Kimi/kimi-for-coding -> 429 (cooldown 35s)',
+                  'attempt 2: DeepSeek/deepseek-chat -> 200',
+                ],
+              },
+            ],
+          },
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(
+                call: call,
+                clientIntegrator: integrator,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Overview shows live request card
+      expect(find.textContaining('DeepSeek / deepseek-chat'), findsOneWidget);
+
+      // Routes tab shows topology, cooldown 35s, responding state, decision steps & pause button
+      await tester.tap(find.byKey(const ValueKey('ai-tab-routes')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-route-topology-section')), findsOneWidget);
+      expect(find.text(strings.aiRouteStateCooldown(35)), findsOneWidget);
+      expect(find.text(strings.aiRouteStateResponding), findsOneWidget);
+      expect(find.textContaining('attempt 1: Kimi/kimi-for-coding -> 429'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-seat-toggle-pa|kimi-for-coding')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('ai-seat-toggle-pa|kimi-for-coding')),
+      );
+      await tester.pumpAndSettle();
+      expect(pausedA, isTrue);
+      expect(find.text(strings.aiRouteStatePaused), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

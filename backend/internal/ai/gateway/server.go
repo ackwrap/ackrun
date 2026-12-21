@@ -59,6 +59,7 @@ type Server struct {
 	cooldownMu                                                      sync.Mutex
 	cooldownUntil                                                   map[string]time.Time
 	routes                                                          routeState
+	telemetry                                                       routeTelemetry
 	now                                                             func() time.Time
 }
 
@@ -247,7 +248,8 @@ func (s *Server) Status() model.AIStatus {
 	}
 	return model.AIStatus{Model: selected,
 		Available: true, Running: true, Port: s.port, Source: p.ID, Protocol: p.Entries[0].Provider.Protocol, Instance: s.instance,
-		Requests: s.requests.Load(), Failed: s.failed.Load(), Metered: s.metered.Load(),
+		Telemetry: s.TelemetrySnapshot(),
+		Requests:  s.requests.Load(), Failed: s.failed.Load(), Metered: s.metered.Load(),
 		Input: s.input.Load(), Output: s.output.Load(), CacheRead: s.cacheRead.Load(), CacheWrite: s.cacheWrite.Load(),
 	}
 }

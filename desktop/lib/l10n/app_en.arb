@@ -4312,6 +4312,34 @@
   "aiBindingSet": "Set binding",
   "aiBindingClear": "Clear binding",
   "aiBindingSaved": "Client gateway binding updated",
+  "aiTopologyTitle": "Live routing topology & member health",
+  "aiTopologyHint": "Visualizes active clients, routing strategy, member states (responding, rate-limited cooldown, paused, ready) and recent routing decisions.",
+  "aiLiveRequestsTitle": "Live requests",
+  "aiLiveRequestsIdle": "No requests in flight.",
+  "aiLiveRequestsCount": "{count} active requests in flight",
+  "@aiLiveRequestsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "aiRouteStateResponding": "Responding",
+  "aiRouteStateCooldown": "Cooldown {sec}s",
+  "@aiRouteStateCooldown": {
+    "placeholders": {
+      "sec": {
+        "type": "int"
+      }
+    }
+  },
+  "aiRouteStatePaused": "Paused",
+  "aiRouteStateReady": "Ready",
+  "aiRouteHits": "Hits",
+  "aiRoutePauseMember": "Pause",
+  "aiRouteResumeMember": "Resume",
+  "aiRouteDecisionsTitle": "Recent routing decisions",
+  "aiFailoverReason": "Failover reason",
   "ackTierTrustedCardTitle": "Trusted Center Signer",
   "ackTierTrustedCardDesc": "Pair with an AckTier center to hold the offline signing key on this device and manage network ACL policy and member approvals.",
   "ackTierTrustedPair": "Pair trusted center",

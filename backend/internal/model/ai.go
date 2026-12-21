@@ -28,11 +28,63 @@ type AIStatus struct {
 	CacheRead      int64        `json:"cache_read_tokens,omitempty"`
 	CacheWrite     int64        `json:"cache_write_tokens,omitempty"`
 	Metered        int64        `json:"metered"`
-	Instance       string       `json:"instance,omitempty"`
+	Instance       string            `json:"instance,omitempty"`
+	Telemetry      *AIRouteTelemetry `json:"telemetry,omitempty"`
 	// Returned only to the local caller that started this instance.
 	AccessKey string `json:"access_key,omitempty"`
 	// Returned once when a named gateway access key is created.
 	CreatedKey string `json:"created_key,omitempty"`
+}
+
+type AIInFlightRequest struct {
+	ID           string `json:"id"`
+	Client       string `json:"client"`
+	Route        string `json:"route,omitempty"`
+	ProviderID   string `json:"provider_id"`
+	ProviderName string `json:"provider_name"`
+	Model        string `json:"model"`
+	StartedAt    int64  `json:"started_at"`
+	ElapsedMs    int64  `json:"elapsed_ms"`
+	Attempt      int    `json:"attempt"`
+}
+
+type AIMemberHealth struct {
+	SeatKey        string `json:"seat_key"`
+	ProviderID     string `json:"provider_id"`
+	ProviderName   string `json:"provider_name"`
+	Model          string `json:"model"`
+	RouteName      string `json:"route_name,omitempty"`
+	State          string `json:"state"`
+	CooldownSec    int    `json:"cooldown_sec,omitempty"`
+	Paused         bool   `json:"paused,omitempty"`
+	InFlight       int    `json:"in_flight,omitempty"`
+	Hits           int64  `json:"hits"`
+	Failed         int64  `json:"failed"`
+	AvgLatencyMs   int64  `json:"avg_latency_ms,omitempty"`
+	AvgFirstByteMs int64  `json:"avg_first_byte_ms,omitempty"`
+}
+
+type AIRouteDecision struct {
+	Time             int64    `json:"time"`
+	Client           string   `json:"client"`
+	Route            string   `json:"route,omitempty"`
+	Strategy         string   `json:"strategy"`
+	RequestedModel   string   `json:"requested_model,omitempty"`
+	SelectedProvider string   `json:"selected_provider"`
+	SelectedModel    string   `json:"selected_model"`
+	Attempts         int      `json:"attempts"`
+	Status           int      `json:"status"`
+	DurationMs       int64    `json:"duration_ms"`
+	FailoverReason   string   `json:"failover_reason,omitempty"`
+	Steps            []string `json:"steps,omitempty"`
+}
+
+type AIRouteTelemetry struct {
+	Strategy  string              `json:"strategy,omitempty"`
+	RouteName string              `json:"route_name,omitempty"`
+	InFlight  []AIInFlightRequest `json:"in_flight"`
+	Members   []AIMemberHealth    `json:"members"`
+	Decisions []AIRouteDecision   `json:"decisions"`
 }
 
 type AIProviderTestRequest struct {
@@ -145,6 +197,7 @@ type AIEdit struct {
 	ID            string          `json:"id"`
 	APIKey        string          `json:"api_key"`
 	ClearKey      bool            `json:"clear_key"`
+	Paused        bool            `json:"paused,omitempty"`
 }
 type AIQuotaWindow struct {
 	Name        string  `json:"name"`
@@ -186,9 +239,10 @@ type AIRequest struct {
 	Metered        bool    `json:"metered"`
 	Cost           float64 `json:"cost"`
 	Priced         bool    `json:"priced"`
-	Attempts       int     `json:"attempts"`
-	FailoverReason string  `json:"failover_reason,omitempty"`
-	KeyName        string  `json:"key_name,omitempty"`
+	Attempts       int      `json:"attempts"`
+	FailoverReason string   `json:"failover_reason,omitempty"`
+	KeyName        string   `json:"key_name,omitempty"`
+	DecisionSteps  []string `json:"decision_steps,omitempty"`
 }
 type AIDay struct {
 	Day             string  `json:"day"`

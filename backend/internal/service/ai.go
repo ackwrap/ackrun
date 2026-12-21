@@ -85,6 +85,7 @@ func (a *AIGateway) Start(cfg model.AIStart) (model.AIStatus, string) {
 		return model.AIStatus{}, code
 	}
 	a.active = server
+	server.SetLiveEventHook(a.emit)
 	a.syncGatewayRuntimeLocked()
 	logging.Info("ai.gateway.start", "Started local AI gateway")
 	status := server.Status()

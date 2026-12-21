@@ -8,7 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -184,11 +186,35 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 		log.KeyName = auth.keyName
 	}
 	s.requests.Add(1)
+	var inFlightID string
+	var activeSeatKey string
+	var decisionSteps []string
 	defer func() {
 		if log.Status >= 400 {
 			s.failed.Add(1)
 		}
 		log.Duration = time.Since(started).Milliseconds()
+		if len(decisionSteps) > 0 {
+			log.DecisionSteps = decisionSteps
+		}
+		if !models && r.URL.Path != "/v1/messages/count_tokens" {
+			s.finishInFlight(inFlightID, activeSeatKey, log.Status, log.Duration, log.First, model.AIRouteDecision{
+				Time:             started.UnixMilli(),
+				Client:           log.Client,
+				Route:            p.Name,
+				Strategy:         p.effectiveStrategy(),
+				RequestedModel:   log.RequestedModel,
+				SelectedProvider: log.Provider,
+				SelectedModel:    log.Model,
+				Attempts:         log.Attempts,
+				Status:           log.Status,
+				DurationMs:       log.Duration,
+				FailoverReason:   log.FailoverReason,
+				Steps:            decisionSteps,
+			})
+		} else if inFlightID != "" {
+			s.finishInFlight(inFlightID, activeSeatKey, log.Status, log.Duration, log.First, model.AIRouteDecision{})
+		}
 		if auth.keyID != "" && !models && log.Status < 400 {
 			s.recordKeyUsage(auth.keyID, log.Cost)
 		}
@@ -239,7 +265,10 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 	if !models && p.effectiveStrategy() == "sticky" {
 		sessionKey = extractSessionKey(r, rawPayload)
 	}
-	order := s.selectEntries(p, models, requestedModel, sessionKey)
+	order, selectSteps := s.selectEntriesDetailed(p, models, requestedModel, sessionKey)
+	if !models {
+		decisionSteps = append(decisionSteps, selectSteps...)
+	}
 
 	for attempt, e := range order {
 		if r.Context().Err() != nil || s.lifetime.Err() != nil {
@@ -252,11 +281,20 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 		effectiveModel, spec, disabled := resolveEntryModel(e, requestedModel)
 		if !models && disabled {
 			log.Status = 403
+			decisionSteps = append(decisionSteps, fmt.Sprintf("reject %s/%s (disabled)", e.Provider.Name, effectiveModel))
 			http.Error(w, "Model disabled", 403)
 			return
 		}
 		if effectiveModel != "" {
 			log.Model = effectiveModel
+		}
+		if !models {
+			if inFlightID == "" {
+				inFlightID = s.startInFlight(log.Client, p.Name, e, log.Model, attempt+1)
+			} else {
+				s.updateInFlight(inFlightID, activeSeatKey, e, log.Model, attempt+1)
+			}
+			activeSeatKey = entrySeatKey(e)
 		}
 
 		mode := determineTranslateMode(r.URL.Path, isGeminiReq, models, e.Provider.Protocol)
@@ -302,7 +340,11 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 		}
 
 		if statusCode == 429 {
-			s.markCooldown(e.Provider.ID, parseCooldownDuration(resp))
+			cool := parseCooldownDuration(resp)
+			s.markCooldown(e.Provider.ID, cool)
+			decisionSteps = append(decisionSteps, fmt.Sprintf("attempt %d: %s/%s -> 429 (cooldown %ds)", attempt+1, e.Provider.Name, log.Model, int(cool.Seconds())))
+		} else if !models {
+			decisionSteps = append(decisionSteps, fmt.Sprintf("attempt %d: %s/%s -> %d", attempt+1, e.Provider.Name, log.Model, statusCode))
 		}
 		if attempt+1 < len(order) && (statusCode == 429 || statusCode == 503) {
 			if statusCode == 429 {
@@ -450,20 +492,50 @@ func geminiUpstreamPath(modelName string, stream bool) string {
 }
 
 func (s *Server) selectEntries(p *Plan, models bool, requestedModel, sessionKey string) []Entry {
+	entries, _ := s.selectEntriesDetailed(p, models, requestedModel, sessionKey)
+	return entries
+}
+
+func (s *Server) selectEntriesDetailed(p *Plan, models bool, requestedModel, sessionKey string) ([]Entry, []string) {
 	if models || len(p.Entries) <= 1 {
-		return p.Entries[:min(1, len(p.Entries))]
+		entries := p.Entries[:min(1, len(p.Entries))]
+		if models || len(entries) == 0 {
+			return entries, nil
+		}
+		return entries, []string{fmt.Sprintf("direct %s", entries[0].Provider.Name)}
 	}
 	now := s.currentTime()
-	seats := make([]routeSeat, len(p.Entries))
-	for i, e := range p.Entries {
+	steps := []string{fmt.Sprintf("strategy=%s", p.effectiveStrategy())}
+
+	// Filter out manually paused seats when at least one unpaused member exists.
+	candidates := make([]Entry, 0, len(p.Entries))
+	for _, e := range p.Entries {
+		if s.isSeatPaused(entrySeatKey(e)) {
+			steps = append(steps, fmt.Sprintf("skip %s/%s (paused)", e.Provider.Name, e.Model))
+			continue
+		}
+		candidates = append(candidates, e)
+	}
+	if len(candidates) == 0 {
+		candidates = p.Entries
+		steps = append(steps, "all members paused -> fallback to full pool")
+	}
+
+	seats := make([]routeSeat, len(candidates))
+	for i, e := range candidates {
 		exp := s.cooldownExpiry(e.Provider.ID)
 		_, spec, _ := resolveEntryModel(e, requestedModel)
 		inP, outP, cacheReadP, _ := entryPricing(e, spec)
 		ttft, tps := s.routes.speedOf(entrySeatKey(e), now)
+		resting := exp.After(now)
+		if resting {
+			sec := int(math.Ceil(exp.Sub(now).Seconds()))
+			steps = append(steps, fmt.Sprintf("deprioritize %s/%s (cooldown %ds)", e.Provider.Name, e.Model, sec))
+		}
 		seats[i] = routeSeat{
 			key:       entrySeatKey(e),
 			weight:    max(e.Weight, 1),
-			resting:   exp.After(now),
+			resting:   resting,
 			expiry:    exp,
 			ttftMs:    ttft,
 			tps:       tps,
@@ -477,7 +549,7 @@ func (s *Server) selectEntries(p *Plan, models bool, requestedModel, sessionKey 
 	var idxs []int
 	switch p.effectiveStrategy() {
 	case "round_robin":
-		first := int((s.next.Add(1) - 1) % uint64(len(p.Entries)))
+		first := int((s.next.Add(1) - 1) % uint64(len(candidates)))
 		idxs = orderRotatedWithCooldown(seats, first)
 	case "weighted":
 		best := s.routes.smoothWeightedPick(pool, seats)
@@ -487,12 +559,13 @@ func (s *Server) selectEntries(p *Plan, models bool, requestedModel, sessionKey 
 	case "latency":
 		idxs = s.routes.orderFastest(pool, seats)
 	case "sticky":
-		first := int((s.next.Add(1) - 1) % uint64(len(p.Entries)))
+		first := int((s.next.Add(1) - 1) % uint64(len(candidates)))
 		idxs = orderRotatedWithCooldown(seats, first)
 		if keptKey := s.routes.stickyLookup(sessionKey, now); keptKey != "" {
 			for i, seat := range seats {
 				if seat.key == keptKey && !seat.resting {
 					idxs = putIndexFirst(idxs, i)
+					steps = append(steps, fmt.Sprintf("sticky hit %s", candidates[i].Provider.Name))
 					break
 				}
 			}
@@ -503,9 +576,9 @@ func (s *Server) selectEntries(p *Plan, models bool, requestedModel, sessionKey 
 
 	out := make([]Entry, len(idxs))
 	for i, idx := range idxs {
-		out[i] = p.Entries[idx]
+		out[i] = candidates[idx]
 	}
-	return out
+	return out, steps
 }
 
 func orderRotatedWithCooldown(seats []routeSeat, first int) []int {

@@ -18,6 +18,7 @@ part 'ai_history.dart';
 part 'ai_provider_presets.dart';
 part 'ai_model_picker.dart';
 part 'ai_gateway_settings.dart';
+part 'ai_route_topology.dart';
 
 typedef AiCall = Future<Object?> Function(
   ManagementRoute route, {
@@ -533,6 +534,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                   : Text(strings.aiStartHint),
             ),
             if (_cliStatuses.isNotEmpty) _overviewClientsCard(),
+            _overviewLiveRequestsCard(),
             _AiTrend(
               days: _rows(_history['days']),
               recent: _rows(_history['recent']),
@@ -546,7 +548,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ],
           if (_tab == _Tab.providers) _library(false),
           if (_tab == _Tab.models) ..._modelPage(),
-          if (_tab == _Tab.routes) _library(true),
+          if (_tab == _Tab.routes) ...[
+            ..._routeTopologySections(),
+            _library(true),
+          ],
           if (_tab == _Tab.clients) ..._clients(),
           if (_tab == _Tab.usage) ...[
             _AiTrend(

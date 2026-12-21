@@ -346,6 +346,16 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 		logging.Info("ai.key.delete", "Revoked named AI gateway access key")
 		a.emit("ai.gateway", map[string]any{"action": "gateway_key_delete", "id": id})
 		return "", ""
+	case "route_seat_pause":
+		if a.active == nil {
+			return "", "AI_STOPPED"
+		}
+		if strings.TrimSpace(id) == "" {
+			return "", "AI_INVALID"
+		}
+		a.active.SetSeatPaused(strings.TrimSpace(id), edit.Paused)
+		logging.Info("ai.route.seat", "Updated route member pause state (%s paused=%t)", id, edit.Paused)
+		return "", ""
 	}
 	if edit.Action == "model_spec" {
 		p := aiProvider(w, id)
