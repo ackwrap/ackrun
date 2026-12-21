@@ -8,17 +8,21 @@ import '../codex_toml.dart';
 
 enum AiCliClient {
   codex('codex', 'Codex CLI', 'openai'),
-  claudeCode('claude', 'Claude Code', 'anthropic');
+  claudeCode('claude', 'Claude Code', 'anthropic'),
+  geminiCli('gemini', 'Gemini CLI', 'gemini'),
+  openCode('opencode', 'OpenCode', 'openai');
 
   const AiCliClient(this.id, this.displayName, this.protocol);
   final String id;
   final String displayName;
   final String protocol;
 
-  /// Both Codex CLI and Claude Code can use OpenAI-compatible and Anthropic
-  /// gateways through native passthrough or bidirectional protocol translation.
+  /// All supported CLIs can use OpenAI-compatible, Anthropic, and Gemini
+  /// gateways through native passthrough or 3x3 cross-protocol translation.
   bool supportsGatewayProtocol(String gatewayProtocol) =>
-      gatewayProtocol == 'openai' || gatewayProtocol == 'anthropic';
+      gatewayProtocol == 'openai' ||
+      gatewayProtocol == 'anthropic' ||
+      gatewayProtocol == 'gemini';
 }
 
 enum AiClientMode {
@@ -254,10 +258,12 @@ class AiClientIntegrator {
       );
     }
 
-    if (client == AiCliClient.claudeCode) {
-      return _inspectClaude(home, gatewayPort: gatewayPort);
-    }
-    return _inspectCodex(home, gatewayPort: gatewayPort);
+    return switch (client) {
+      AiCliClient.claudeCode => _inspectClaude(home, gatewayPort: gatewayPort),
+      AiCliClient.codex => _inspectCodex(home, gatewayPort: gatewayPort),
+      AiCliClient.geminiCli => _inspectGemini(home, gatewayPort: gatewayPort),
+      AiCliClient.openCode => _inspectOpenCode(home, gatewayPort: gatewayPort),
+    };
   }
 
   Future<List<AiCliClient>> dependentClients(int? gatewayPort) async {
@@ -499,9 +505,12 @@ class AiClientIntegrator {
         blocking = AiClientConflictKind.missingGatewayKey;
         conflicts.add(AiClientConflictKind.missingGatewayKey);
       } else {
-        resolvedBaseUrl = request.client == AiCliClient.codex
-            ? 'http://127.0.0.1:${request.gatewayPort}/v1'
-            : 'http://127.0.0.1:${request.gatewayPort}';
+        resolvedBaseUrl = switch (request.client) {
+          AiCliClient.codex ||
+          AiCliClient.openCode => 'http://127.0.0.1:${request.gatewayPort}/v1',
+          AiCliClient.claudeCode ||
+          AiCliClient.geminiCli => 'http://127.0.0.1:${request.gatewayPort}',
+        };
         resolvedKey = request.gatewayAccessKey!.trim();
       }
     } else if (request.mode == AiClientMode.direct) {
@@ -540,24 +549,40 @@ class AiClientIntegrator {
       );
     }
 
-    if (request.client == AiCliClient.claudeCode) {
-      return _previewClaude(
+    return switch (request.client) {
+      AiCliClient.claudeCode => _previewClaude(
         home,
         mode: request.mode,
         baseUrl: resolvedBaseUrl,
         apiKey: resolvedKey,
         model: resolvedModel,
         conflicts: conflicts,
-      );
-    }
-    return _previewCodex(
-      home,
-      mode: request.mode,
-      baseUrl: resolvedBaseUrl,
-      apiKey: resolvedKey,
-      model: resolvedModel,
-      conflicts: conflicts,
-    );
+      ),
+      AiCliClient.codex => _previewCodex(
+        home,
+        mode: request.mode,
+        baseUrl: resolvedBaseUrl,
+        apiKey: resolvedKey,
+        model: resolvedModel,
+        conflicts: conflicts,
+      ),
+      AiCliClient.geminiCli => _previewGemini(
+        home,
+        mode: request.mode,
+        baseUrl: resolvedBaseUrl,
+        apiKey: resolvedKey,
+        model: resolvedModel,
+        conflicts: conflicts,
+      ),
+      AiCliClient.openCode => _previewOpenCode(
+        home,
+        mode: request.mode,
+        baseUrl: resolvedBaseUrl,
+        apiKey: resolvedKey,
+        model: resolvedModel,
+        conflicts: conflicts,
+      ),
+    };
   }
 
   AiClientApplyPlan _previewClaude(
@@ -1010,9 +1035,12 @@ class AiClientIntegrator {
   Future<bool> restore(AiCliClient client, {bool force = false}) async {
     final home = resolveHomeDirectory();
     if (home == null) return false;
-    final targets = client == AiCliClient.claudeCode
-        ? [_claudeSettingsFile(home)]
-        : [_codexConfigFile(home), _codexAuthFile(home)];
+    final targets = switch (client) {
+      AiCliClient.claudeCode => [_claudeSettingsFile(home)],
+      AiCliClient.codex => [_codexConfigFile(home), _codexAuthFile(home)],
+      AiCliClient.geminiCli => [_geminiEnvFile(home)],
+      AiCliClient.openCode => [_openCodeConfigFile(home)],
+    };
 
     if (!targets.any(_hasManagedBackup)) return false;
 
@@ -1126,6 +1154,427 @@ class AiClientIntegrator {
     return File('${home.path}$sep.codex${sep}auth.json');
   }
 
+  static File _geminiEnvFile(Directory home) {
+    final sep = Platform.pathSeparator;
+    return File('${home.path}$sep.gemini$sep.env');
+  }
+
+  static File _geminiOAuthFile(Directory home) {
+    final sep = Platform.pathSeparator;
+    return File('${home.path}$sep.gemini${sep}oauth_creds.json');
+  }
+
+  static File _openCodeConfigFile(Directory home) {
+    final sep = Platform.pathSeparator;
+    return File('${home.path}$sep.config${sep}opencode${sep}opencode.json');
+  }
+
+  AiClientStatus _inspectGemini(Directory home, {int? gatewayPort}) {
+    final envFile = _geminiEnvFile(home);
+    final oauthFile = _geminiOAuthFile(home);
+    final raw = _readRegularOrNull(envFile);
+    final hasOAuth = _readRegularOrNull(oauthFile)?.trim().isNotEmpty == true;
+    final hasBackup = _hasManagedBackup(envFile);
+
+    if (raw == null) {
+      return AiClientStatus(
+        client: AiCliClient.geminiCli,
+        configPath: envFile.path,
+        configExists: false,
+        parseError: false,
+        hasOfficialOAuth: hasOAuth,
+        detectedMode: hasOAuth
+            ? AiClientDetectedMode.official
+            : AiClientDetectedMode.unconfigured,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: false,
+      );
+    }
+
+    final env = _parseDotEnv(raw);
+    final baseUrl = env['GOOGLE_GEMINI_BASE_URL'] ?? '';
+    final key = env['GEMINI_API_KEY'] ?? '';
+    final model = env['GEMINI_MODEL'] ?? '';
+    final hasOverride = baseUrl.isNotEmpty || key.isNotEmpty;
+    final metaMode = _readMetaMode(envFile);
+
+    final AiClientDetectedMode mode;
+    if (!hasOverride) {
+      mode = hasOAuth
+          ? AiClientDetectedMode.official
+          : AiClientDetectedMode.unconfigured;
+    } else if (_isLoopbackUrl(baseUrl, port: gatewayPort) ||
+        (metaMode == AiClientMode.gateway.id && _isLoopbackUrl(baseUrl))) {
+      mode = AiClientDetectedMode.gateway;
+    } else {
+      mode = AiClientDetectedMode.direct;
+    }
+
+    return AiClientStatus(
+      client: AiCliClient.geminiCli,
+      configPath: envFile.path,
+      configExists: true,
+      parseError: false,
+      hasOfficialOAuth: hasOAuth,
+      detectedMode: mode,
+      activeBaseUrl: baseUrl,
+      activeModel: model,
+      managedByAckwrap: metaMode != null && hasOverride,
+      hasBackup: hasBackup,
+      hasLegacyConfig: false,
+    );
+  }
+
+  AiClientApplyPlan _previewGemini(
+    Directory home, {
+    required AiClientMode mode,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required List<AiClientConflictKind> conflicts,
+  }) {
+    final envFile = _geminiEnvFile(home);
+    final oauthFile = _geminiOAuthFile(home);
+    _rejectSymlink(envFile);
+    final hasOAuth = _readRegularOrNull(oauthFile)?.trim().isNotEmpty == true;
+    if (hasOAuth) conflicts.add(AiClientConflictKind.oauthPreserved);
+
+    final existing = _readRegularOrNull(envFile);
+    if (mode == AiClientMode.official && existing == null) {
+      final preview = AiClientFilePreview(
+        filePath: envFile.path,
+        existed: false,
+        changed: false,
+        beforeRedacted: '',
+        afterRedacted: '',
+      );
+      return AiClientApplyPlan._(
+        const [],
+        client: AiCliClient.geminiCli,
+        mode: mode,
+        targetBaseUrl: baseUrl,
+        targetModel: model,
+        preservesOfficialOAuth: hasOAuth,
+        conflicts: conflicts,
+        blockingIssue: null,
+        files: [preview],
+      );
+    }
+
+    final beforeMap = _parseDotEnv(existing ?? '');
+    if ((beforeMap['GOOGLE_GEMINI_BASE_URL'] ?? '').isNotEmpty &&
+        _readMetaMode(envFile) == null) {
+      conflicts.add(AiClientConflictKind.existingCustomConfig);
+    }
+
+    final updates = <String, String?>{
+      'GOOGLE_GEMINI_BASE_URL': mode == AiClientMode.official ? null : baseUrl,
+      'GEMINI_API_KEY': mode == AiClientMode.official || apiKey.isEmpty
+          ? null
+          : apiKey,
+      'GEMINI_MODEL': mode == AiClientMode.official || model.isEmpty
+          ? null
+          : model,
+    };
+    final nextContent = _updateDotEnv(existing ?? '', updates);
+    final preview = AiClientFilePreview(
+      filePath: envFile.path,
+      existed: existing != null,
+      changed: existing != nextContent,
+      beforeRedacted: existing == null ? '' : _redactDotEnv(existing),
+      afterRedacted: _redactDotEnv(nextContent),
+    );
+    return AiClientApplyPlan._(
+      [
+        _PlannedWrite(
+          file: envFile,
+          existingContent: existing,
+          nextContent: nextContent,
+          baseFingerprint: existing == null ? null : _sha256(existing),
+          preview: preview,
+        ),
+      ],
+      client: AiCliClient.geminiCli,
+      mode: mode,
+      targetBaseUrl: baseUrl,
+      targetModel: model,
+      preservesOfficialOAuth: hasOAuth,
+      conflicts: conflicts,
+      blockingIssue: null,
+      files: [preview],
+    );
+  }
+
+  AiClientStatus _inspectOpenCode(Directory home, {int? gatewayPort}) {
+    final cfgFile = _openCodeConfigFile(home);
+    final raw = _readRegularOrNull(cfgFile);
+    final hasBackup = _hasManagedBackup(cfgFile);
+    if (raw == null) {
+      return AiClientStatus(
+        client: AiCliClient.openCode,
+        configPath: cfgFile.path,
+        configExists: false,
+        parseError: false,
+        hasOfficialOAuth: false,
+        detectedMode: AiClientDetectedMode.unconfigured,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: false,
+      );
+    }
+    try {
+      final root = _decodeJsonObjectOrEmpty(raw);
+      final providers = root['provider'] is Map
+          ? root['provider'] as Map
+          : const <Object?, Object?>{};
+      final managed = providers[managedCodexProvider] is Map
+          ? providers[managedCodexProvider] as Map
+          : null;
+      final options = managed?['options'] is Map
+          ? managed!['options'] as Map
+          : const <Object?, Object?>{};
+      final baseUrl = _str(options['baseURL']);
+      final model = _str(root['model']);
+      final metaMode = _readMetaMode(cfgFile);
+
+      final AiClientDetectedMode mode;
+      if (managed == null || baseUrl.isEmpty) {
+        mode = providers.isNotEmpty
+            ? AiClientDetectedMode.direct
+            : AiClientDetectedMode.unconfigured;
+      } else if (_isLoopbackUrl(baseUrl, port: gatewayPort) ||
+          (metaMode == AiClientMode.gateway.id && _isLoopbackUrl(baseUrl))) {
+        mode = AiClientDetectedMode.gateway;
+      } else {
+        mode = AiClientDetectedMode.direct;
+      }
+
+      return AiClientStatus(
+        client: AiCliClient.openCode,
+        configPath: cfgFile.path,
+        configExists: true,
+        parseError: false,
+        hasOfficialOAuth: false,
+        detectedMode: mode,
+        activeBaseUrl: baseUrl,
+        activeModel: model,
+        managedByAckwrap: managed != null,
+        hasBackup: hasBackup,
+        hasLegacyConfig: false,
+      );
+    } catch (_) {
+      return AiClientStatus(
+        client: AiCliClient.openCode,
+        configPath: cfgFile.path,
+        configExists: true,
+        parseError: true,
+        hasOfficialOAuth: false,
+        detectedMode: AiClientDetectedMode.invalid,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: false,
+      );
+    }
+  }
+
+  AiClientApplyPlan _previewOpenCode(
+    Directory home, {
+    required AiClientMode mode,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required List<AiClientConflictKind> conflicts,
+  }) {
+    final cfgFile = _openCodeConfigFile(home);
+    _rejectSymlink(cfgFile);
+    final existing = _readRegularOrNull(cfgFile);
+    if (mode == AiClientMode.official && existing == null) {
+      final preview = AiClientFilePreview(
+        filePath: cfgFile.path,
+        existed: false,
+        changed: false,
+        beforeRedacted: '',
+        afterRedacted: '',
+      );
+      return AiClientApplyPlan._(
+        const [],
+        client: AiCliClient.openCode,
+        mode: mode,
+        targetBaseUrl: baseUrl,
+        targetModel: model,
+        preservesOfficialOAuth: false,
+        conflicts: conflicts,
+        blockingIssue: null,
+        files: [preview],
+      );
+    }
+    final Map<String, Object?> beforeMap;
+    try {
+      beforeMap = _decodeJsonObjectOrEmpty(existing ?? '');
+    } catch (_) {
+      conflicts.add(AiClientConflictKind.invalidExistingConfig);
+      return AiClientApplyPlan._(
+        const [],
+        client: AiCliClient.openCode,
+        mode: mode,
+        targetBaseUrl: baseUrl,
+        targetModel: model,
+        preservesOfficialOAuth: false,
+        conflicts: conflicts,
+        blockingIssue: AiClientConflictKind.invalidExistingConfig,
+        files: const [],
+      );
+    }
+
+    final afterMap = Map<String, Object?>.from(beforeMap);
+    final providers = beforeMap['provider'] is Map
+        ? Map<String, Object?>.from(beforeMap['provider'] as Map)
+        : <String, Object?>{};
+    final existingModel = _str(beforeMap['model']);
+    if (existingModel.isNotEmpty &&
+        !existingModel.startsWith('$managedCodexProvider/')) {
+      conflicts.add(AiClientConflictKind.existingCustomConfig);
+    }
+
+    if (mode == AiClientMode.official) {
+      providers.remove(managedCodexProvider);
+      if (providers.isEmpty) {
+        afterMap.remove('provider');
+      } else {
+        afterMap['provider'] = providers;
+      }
+      if (existingModel.startsWith('$managedCodexProvider/')) {
+        afterMap.remove('model');
+      }
+    } else {
+      final effectiveModel = model.isEmpty ? 'default' : model;
+      providers[managedCodexProvider] = {
+        'npm': '@ai-sdk/openai-compatible',
+        'name': mode == AiClientMode.gateway
+            ? 'Ackwrap Gateway'
+            : 'Ackwrap Direct',
+        'options': {
+          'baseURL': baseUrl,
+          if (apiKey.isNotEmpty) 'apiKey': apiKey,
+        },
+        'models': {
+          effectiveModel: {'name': effectiveModel},
+        },
+      };
+      afterMap['provider'] = providers;
+      if (model.isNotEmpty) {
+        afterMap['model'] = '$managedCodexProvider/$model';
+      }
+    }
+
+    const encoder = JsonEncoder.withIndent('  ');
+    final nextContent = '${encoder.convert(afterMap)}\n';
+    final preview = AiClientFilePreview(
+      filePath: cfgFile.path,
+      existed: existing != null,
+      changed: existing != nextContent,
+      beforeRedacted: existing == null
+          ? ''
+          : '${encoder.convert(_redactJsonValue(beforeMap))}\n',
+      afterRedacted: '${encoder.convert(_redactJsonValue(afterMap))}\n',
+    );
+    return AiClientApplyPlan._(
+      [
+        _PlannedWrite(
+          file: cfgFile,
+          existingContent: existing,
+          nextContent: nextContent,
+          baseFingerprint: existing == null ? null : _sha256(existing),
+          preview: preview,
+        ),
+      ],
+      client: AiCliClient.openCode,
+      mode: mode,
+      targetBaseUrl: baseUrl,
+      targetModel: model,
+      preservesOfficialOAuth: false,
+      conflicts: conflicts,
+      blockingIssue: null,
+      files: [preview],
+    );
+  }
+
+  static Map<String, String> _parseDotEnv(String raw) {
+    final result = <String, String>{};
+    for (final line in _stripBom(raw).split(RegExp(r'\r?\n'))) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
+      final eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      final key = trimmed.substring(0, eq).trim();
+      var value = trimmed.substring(eq + 1).trim();
+      if ((value.startsWith('"') && value.endsWith('"')) ||
+          (value.startsWith("'") && value.endsWith("'"))) {
+        if (value.length >= 2) value = value.substring(1, value.length - 1);
+      }
+      result[key] = value;
+    }
+    return result;
+  }
+
+  static String _updateDotEnv(String raw, Map<String, String?> updates) {
+    final newline = raw.contains('\r\n') ? '\r\n' : '\n';
+    final remaining = Map<String, String?>.from(updates);
+    final lines = <String>[];
+    if (raw.isNotEmpty) {
+      for (final line in _stripBom(raw).split(RegExp(r'\r?\n'))) {
+        final trimmed = line.trim();
+        final eq = trimmed.indexOf('=');
+        if (trimmed.isNotEmpty && !trimmed.startsWith('#') && eq > 0) {
+          final key = trimmed.substring(0, eq).trim();
+          if (remaining.containsKey(key)) {
+            final next = remaining.remove(key);
+            if (next != null) {
+              lines.add('$key=$next');
+            }
+            continue;
+          }
+        }
+        lines.add(line);
+      }
+    }
+    while (lines.isNotEmpty && lines.last.isEmpty) {
+      lines.removeLast();
+    }
+    for (final entry in remaining.entries) {
+      if (entry.value != null) {
+        lines.add('${entry.key}=${entry.value}');
+      }
+    }
+    if (lines.isEmpty) return '';
+    return '${lines.join(newline)}$newline';
+  }
+
+  static String _redactDotEnv(String raw) {
+    final lines = <String>[];
+    for (final line in _stripBom(raw).split(RegExp(r'\r?\n'))) {
+      final trimmed = line.trim();
+      final eq = trimmed.indexOf('=');
+      if (trimmed.isNotEmpty && !trimmed.startsWith('#') && eq > 0) {
+        final key = trimmed.substring(0, eq).trim();
+        final value = trimmed.substring(eq + 1).trim();
+        if (_isSensitiveKey(key)) {
+          lines.add('$key=${_maskSecret(value)}');
+          continue;
+        }
+      }
+      lines.add(_redactInlineSecrets(line));
+    }
+    return lines.join('\n');
+  }
+
   static File _origBackupFile(File target) =>
       File('${target.path}.ackwrap.client.orig');
 
@@ -1182,9 +1631,11 @@ class AiClientIntegrator {
   }) {
     final trimmed = raw.trim().replaceAll(RegExp(r'/+$'), '');
     if (trimmed.isEmpty) {
-      return client == AiCliClient.codex
-          ? 'https://api.openai.com/v1'
-          : 'https://api.anthropic.com';
+      return switch (client) {
+        AiCliClient.codex || AiCliClient.openCode => 'https://api.openai.com/v1',
+        AiCliClient.claudeCode => 'https://api.anthropic.com',
+        AiCliClient.geminiCli => 'https://generativelanguage.googleapis.com',
+      };
     }
     if (trimmed.length > 2048 || _controlChars.hasMatch(trimmed)) {
       throw const FormatException('Base URL contains invalid characters');

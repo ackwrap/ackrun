@@ -154,14 +154,24 @@ extension _Library on _AiWorkbenchPageState {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  item['strategy'] == 'priority'
-                      ? strings.aiPriority
-                      : strings.aiRound,
+                  switch (item['strategy']) {
+                    'priority' => strings.aiPriority,
+                    'round_robin' => strings.aiRound,
+                    'weighted' => strings.aiStrategyWeighted,
+                    'cost' => strings.aiStrategyCost,
+                    'latency' => strings.aiStrategyLatency,
+                    'sticky' => strings.aiStrategySticky,
+                    _ => '${item['strategy'] ?? ''}',
+                  },
                   style: TextStyle(color: t.accent),
                 ),
                 for (final (i, m) in members.indexed) ...[
                   if (i > 0) const Icon(Icons.arrow_forward_rounded, size: 16),
-                  _tag(context, '${_name(m['provider'])} / ${m['model']}'),
+                  _tag(
+                    context,
+                    '${_name(m['provider'])} / ${m['model']}'
+                    '${(m['weight'] as num? ?? 1) > 1 ? ' ×${m['weight']}' : ''}',
+                  ),
                 ],
               ],
             )
@@ -172,7 +182,11 @@ extension _Library on _AiWorkbenchPageState {
               children: [
                 _tag(
                   context,
-                  item['protocol'] == 'openai' ? strings.aiOpen : 'Anthropic',
+                  switch (item['protocol']) {
+                    'openai' => strings.aiOpen,
+                    'anthropic' => 'Anthropic',
+                    _ => strings.aiGemini,
+                  },
                 ),
                 _tag(
                   context,

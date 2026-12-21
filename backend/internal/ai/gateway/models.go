@@ -16,14 +16,21 @@ import (
 )
 
 func (e Entry) authorize(req *http.Request, version string) {
-	if e.Provider.Protocol == "anthropic" {
+	switch e.Provider.Protocol {
+	case "anthropic":
 		if version == "" {
 			version = "2023-06-01"
 		}
 		req.Header.Set("Anthropic-Version", version)
 		req.Header.Set("X-Api-Key", e.Key)
-	} else if e.Key != "" {
-		req.Header.Set("Authorization", "Bearer "+e.Key)
+	case "gemini":
+		if e.Key != "" {
+			req.Header.Set("x-goog-api-key", e.Key)
+		}
+	default:
+		if e.Key != "" {
+			req.Header.Set("Authorization", "Bearer "+e.Key)
+		}
 	}
 }
 
@@ -68,15 +75,25 @@ func fetchModelsPage(ctx context.Context, client *http.Client, entry Entry, inst
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
 		More bool `json:"has_more"`
 	}
-	if len(data) > limit || json.Unmarshal(data, &page) != nil || page.Data == nil {
+	if len(data) > limit || json.Unmarshal(data, &page) != nil || (page.Data == nil && page.Models == nil) {
 		return empty, resp.StatusCode, "AI_MODELS_FORMAT"
 	}
 	seen := make(map[string]bool)
 	result := model.AIModels{Instance: instance, IDs: []string{}, More: page.More}
+	rawIDs := make([]string, 0, len(page.Data)+len(page.Models))
 	for _, item := range page.Data {
-		id := strings.TrimSpace(item.ID)
+		rawIDs = append(rawIDs, item.ID)
+	}
+	for _, item := range page.Models {
+		rawIDs = append(rawIDs, strings.TrimPrefix(item.Name, "models/"))
+	}
+	for _, rawID := range rawIDs {
+		id := strings.TrimSpace(rawID)
 		if id == "" || len(id) > 256 || strings.IndexFunc(id, unicode.IsControl) >= 0 || seen[id] {
 			continue
 		}
@@ -87,7 +104,7 @@ func fetchModelsPage(ctx context.Context, client *http.Client, entry Entry, inst
 		seen[id] = true
 		result.IDs = append(result.IDs, id)
 	}
-	if len(page.Data) > 0 && len(result.IDs) == 0 {
+	if len(rawIDs) > 0 && len(result.IDs) == 0 {
 		return empty, resp.StatusCode, "AI_MODELS_FORMAT"
 	}
 	sort.Strings(result.IDs)

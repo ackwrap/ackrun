@@ -24,28 +24,41 @@ type Entry struct {
 	Provider model.AIProvider
 	Key      string
 	Model    string
+	Weight   int
 }
 
 type Plan struct {
 	ID, Name   string
+	Strategy   string
 	RoundRobin bool
 	Entries    []Entry
 }
 
+func (p *Plan) effectiveStrategy() string {
+	if p.Strategy != "" {
+		return p.Strategy
+	}
+	if p.RoundRobin {
+		return "round_robin"
+	}
+	return "priority"
+}
+
 type Server struct {
-	lifetime                                                       context.Context
-	cancel                                                         context.CancelFunc
-	http                                                           *http.Server
-	client                                                         http.Client
-	port                                                           int
-	key, instance                                                  string
-	plan                                                           atomic.Pointer[Plan]
-	next                                                           atomic.Uint64
-	record                                                         func(model.AIRequest)
+	lifetime                                                        context.Context
+	cancel                                                          context.CancelFunc
+	http                                                            *http.Server
+	client                                                          http.Client
+	port                                                            int
+	key, instance                                                   string
+	plan                                                            atomic.Pointer[Plan]
+	next                                                            atomic.Uint64
+	record                                                          func(model.AIRequest)
 	requests, failed, input, output, cacheRead, cacheWrite, metered atomic.Int64
-	cooldownMu                                                     sync.Mutex
-	cooldownUntil                                                  map[string]time.Time
-	now                                                            func() time.Time
+	cooldownMu                                                      sync.Mutex
+	cooldownUntil                                                   map[string]time.Time
+	routes                                                          routeState
+	now                                                             func() time.Time
 }
 
 func (s *Server) currentTime() time.Time {
@@ -118,7 +131,7 @@ func parseCooldownDuration(resp *http.Response) time.Duration {
 func ValidProvider(base, protocol, key string, port int) bool {
 	u, err := url.Parse(base)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" ||
-		(protocol != "openai" && protocol != "anthropic") || strings.ContainsAny(key, " \r\n\t") {
+		(protocol != "openai" && protocol != "anthropic" && protocol != "gemini") || strings.ContainsAny(key, " \r\n\t") {
 		return false
 	}
 	ip, _ := netip.ParseAddr(u.Hostname())
@@ -147,7 +160,7 @@ func (p *Plan) valid(port int) bool {
 		return false
 	}
 	for _, e := range p.Entries {
-		if e.Provider.Protocol != p.Entries[0].Provider.Protocol || !ValidProvider(e.Provider.BaseURL, e.Provider.Protocol, e.Key, port) {
+		if !ValidProvider(e.Provider.BaseURL, e.Provider.Protocol, e.Key, port) {
 			return false
 		}
 	}
@@ -190,7 +203,8 @@ func (s *Server) Uses(id string) bool {
 	return false
 }
 
-// Requests already in flight keep their original destinations.
+// Switch updates the active plan in place while keeping in-flight requests on
+// their original destination.
 func (s *Server) Switch(p Plan) bool {
 	if !p.valid(s.port) || p.Entries[0].Provider.Protocol != s.plan.Load().Entries[0].Provider.Protocol {
 		return false
@@ -198,6 +212,15 @@ func (s *Server) Switch(p Plan) bool {
 	s.plan.Store(&p)
 	s.next.Store(0)
 	return true
+}
+
+// RefreshPlan refreshes metadata (such as disabled model specs or pricing) on
+// the active plan without disrupting routing counters.
+func (s *Server) RefreshPlan(p Plan) {
+	if !p.valid(s.port) {
+		return
+	}
+	s.plan.Store(&p)
 }
 
 func (s *Server) Status() model.AIStatus {
@@ -221,14 +244,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		token = r.Header.Get("X-Api-Key")
 	}
+	if token == "" {
+		token = r.Header.Get("x-goog-api-key")
+	}
 	if r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.key)) != 1 {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}
+	if wantsResponsesWebSocket(r) {
+		s.serveResponsesWebSocket(w, r)
+		return
+	}
+
 	p := s.plan.Load()
 	path := r.URL.Path
-	models := path == "/v1/models" && r.Method == http.MethodGet
-	allowed := path == "/v1/responses" || path == "/v1/chat/completions" || path == "/v1/messages"
+	models := (path == "/v1/models" || path == "/v1beta/models") && r.Method == http.MethodGet
+	_, _, isGeminiAction := parseGeminiAction(path)
+	allowed := path == "/v1/responses" || path == "/v1/chat/completions" || path == "/v1/messages" || isGeminiAction
 	if p.Entries[0].Provider.Protocol == "anthropic" {
 		allowed = allowed || path == "/v1/messages/count_tokens"
 	}

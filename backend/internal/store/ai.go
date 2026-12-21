@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Store) InitAI() error {
-	for _, stmt := range []string{aiProvidersSchema, aiRoutesSchema, aiRequestsSchema,
+	for _, stmt := range []string{aiProvidersSchema, aiRoutesSchema, aiRequestsSchema, aiSettingsSchema,
 		"CREATE INDEX IF NOT EXISTS ai_requests_time ON ai_requests(ts)"} {
 		if _, err := s.db.Exec(stmt); err != nil {
 			return err
@@ -20,7 +20,11 @@ func (s *Store) InitAI() error {
 }
 
 func (s *Store) AIWorkspace() (*model.AIWorkspace, error) {
-	result := &model.AIWorkspace{Providers: []model.AIProvider{}, Routes: []model.AIRoute{}}
+	result := &model.AIWorkspace{
+		Providers: []model.AIProvider{},
+		Routes:    []model.AIRoute{},
+		Settings:  model.AISettings{RetentionDays: 30},
+	}
 	rows, err := s.db.Query("SELECT config,coalesce(length(ciphertext),0)>0 FROM ai_providers ORDER BY rowid")
 	if err != nil {
 		return nil, err
@@ -59,7 +63,29 @@ func (s *Store) AIWorkspace() (*model.AIWorkspace, error) {
 		}
 		result.Routes = append(result.Routes, r)
 	}
-	return result, routes.Err()
+	if err = routes.Err(); err != nil {
+		return nil, err
+	}
+	var cfgData []byte
+	if err = s.db.QueryRow("SELECT config FROM ai_settings WHERE id=1").Scan(&cfgData); err == nil && len(cfgData) > 0 {
+		var cfg model.AISettings
+		if json.Unmarshal(cfgData, &cfg) == nil {
+			if cfg.RetentionDays < 1 || cfg.RetentionDays > 365 {
+				cfg.RetentionDays = 30
+			}
+			result.Settings = cfg
+		}
+	}
+	return result, nil
+}
+
+func (s *Store) SaveAISettings(cfg model.AISettings) error {
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec("INSERT INTO ai_settings(id,config) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config", data)
+	return err
 }
 
 func (s *Store) AISecret(id string) ([]byte, []byte, error) {
@@ -94,7 +120,10 @@ func (s *Store) DeleteAIItem(id string, route bool) error {
 	return err
 }
 
-func (s *Store) RecordAI(r model.AIRequest) error {
+func (s *Store) RecordAI(r model.AIRequest, retentionDays int) error {
+	if retentionDays < 1 || retentionDays > 365 {
+		retentionDays = 30
+	}
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -103,14 +132,29 @@ func (s *Store) RecordAI(r model.AIRequest) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec("DELETE FROM ai_requests WHERE ts<?", time.Now().AddDate(0, 0, -30).UnixMilli())
+	_, err = s.db.Exec("DELETE FROM ai_requests WHERE ts<?", time.Now().AddDate(0, 0, -retentionDays).UnixMilli())
 	return err
 }
 
-func (s *Store) AIHistory() (model.AIHistory, error) {
+func (s *Store) AIBudgetSpend() (dailyUSD, monthlyUSD float64) {
+	now := time.Now()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).UnixMilli()
+	_ = s.db.QueryRow("SELECT coalesce(sum(json_extract(data,'$.cost')),0) FROM ai_requests WHERE ts>=?", dayStart).Scan(&dailyUSD)
+	_ = s.db.QueryRow("SELECT coalesce(sum(json_extract(data,'$.cost')),0) FROM ai_requests WHERE ts>=?", monthStart).Scan(&monthlyUSD)
+	return dailyUSD, monthlyUSD
+}
+
+func (s *Store) AIHistory(windowDays int) (model.AIHistory, error) {
+	if windowDays < 1 {
+		windowDays = 30
+	}
+	if windowDays > 365 {
+		windowDays = 365
+	}
 	h := model.AIHistory{Recent: []model.AIRequest{}, Days: []model.AIDay{}}
 	now := time.Now()
-	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -29).UnixMilli()
+	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -(windowDays - 1)).UnixMilli()
 	rows, err := s.db.Query("SELECT data FROM ai_requests WHERE ts>=? ORDER BY ts DESC,id DESC LIMIT 200", since)
 	if err != nil {
 		return h, err

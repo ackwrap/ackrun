@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
@@ -107,7 +108,23 @@ func aiError(c *gin.Context, code string) {
 
 func (h *AIHandler) History(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	result, code := h.Gateway.History()
+	days := 30
+	if raw := c.Query("days"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 1 && parsed <= 365 {
+			days = parsed
+		}
+	}
+	result, code := h.Gateway.History(days)
+	if code != "" {
+		aiError(c, code)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+func (h *AIHandler) Quotas(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	result, code := h.Gateway.Quotas(c.Request.Context())
 	if code != "" {
 		aiError(c, code)
 		return

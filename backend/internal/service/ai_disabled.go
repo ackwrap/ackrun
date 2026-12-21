@@ -30,7 +30,12 @@ func (*AIGateway) Configure(*store.Store, *paths.Paths) {}
 func (*AIGateway) SetRealtime(*RealtimeService)         {}
 func (*AIGateway) Edit(model.AIEdit) string             { return "AI_UNAVAILABLE" }
 func (*AIGateway) Switch(string, string) string         { return "AI_UNAVAILABLE" }
-func (*AIGateway) History() (model.AIHistory, string)   { return model.AIHistory{}, "AI_UNAVAILABLE" }
+func (*AIGateway) History(int) (model.AIHistory, string) {
+	return model.AIHistory{}, "AI_UNAVAILABLE"
+}
+func (*AIGateway) Quotas(context.Context) (model.AIQuotas, string) {
+	return model.AIQuotas{}, "AI_UNAVAILABLE"
+}
 func (*AIGateway) TestProvider(context.Context, string) (model.AIProviderTestResult, string) {
 	return model.AIProviderTestResult{}, "AI_UNAVAILABLE"
 }

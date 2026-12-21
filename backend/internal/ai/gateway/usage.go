@@ -79,7 +79,7 @@ func (m *meter) field(line []byte) {
 
 func (m *meter) flush() {
 	defer func() { m.data = m.data[:0]; m.skip = false }()
-	if m.skip || !bytes.Contains(m.data, []byte(`"usage"`)) {
+	if m.skip || (!bytes.Contains(m.data, []byte(`"usage"`)) && !bytes.Contains(m.data, []byte(`"usageMetadata"`))) {
 		return
 	}
 	type tokenDetails struct {
@@ -103,6 +103,7 @@ func (m *meter) flush() {
 		Message struct {
 			Usage *usage `json:"usage"`
 		} `json:"message"`
+		UsageMetadata *geminiUsageMetadata `json:"usageMetadata"`
 	}
 	if json.Unmarshal(m.data, &frame) != nil {
 		return
@@ -124,6 +125,13 @@ func (m *meter) flush() {
 		}
 		m.cacheRead = max(m.cacheRead, cached)
 		m.cacheWrite = max(m.cacheWrite, u.CacheCreationInput)
+	}
+	if gm := frame.UsageMetadata; gm != nil {
+		s := geminiUsageToStats(gm)
+		m.reported = true
+		m.input = max(m.input, s.input)
+		m.output = max(m.output, s.output)
+		m.cacheRead = max(m.cacheRead, s.cacheRead)
 	}
 }
 

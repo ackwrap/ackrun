@@ -46,21 +46,39 @@ type AIProviderTestResult struct {
 	Code       string `json:"code,omitempty"`
 }
 
+type AIModelSpec struct {
+	ID              string  `json:"id"`
+	Alias           string  `json:"alias,omitempty"`
+	ContextWindow   int     `json:"context_window,omitempty"`
+	SupportsTools   bool    `json:"supports_tools,omitempty"`
+	SupportsVision  bool    `json:"supports_vision,omitempty"`
+	InputPrice      float64 `json:"input_price,omitempty"`
+	OutputPrice     float64 `json:"output_price,omitempty"`
+	CacheReadPrice  float64 `json:"cache_read_price,omitempty"`
+	CacheWritePrice float64 `json:"cache_write_price,omitempty"`
+	Disabled        bool    `json:"disabled,omitempty"`
+}
+
 type AIProvider struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Protocol    string   `json:"protocol"`
-	BaseURL     string   `json:"base_url"`
-	HasKey      bool     `json:"has_key"`
-	Enabled     bool     `json:"enabled"`
-	Models      []string `json:"models"`
-	InputPrice  float64  `json:"input_price"`
-	OutputPrice float64  `json:"output_price"`
+	ID              string        `json:"id"`
+	Name            string        `json:"name"`
+	Protocol        string        `json:"protocol"`
+	BaseURL         string        `json:"base_url"`
+	HasKey          bool          `json:"has_key"`
+	Enabled         bool          `json:"enabled"`
+	Models          []string      `json:"models"`
+	ModelCatalog    []AIModelSpec `json:"model_catalog,omitempty"`
+	InputPrice      float64       `json:"input_price"`
+	OutputPrice     float64       `json:"output_price"`
+	CacheReadPrice  float64       `json:"cache_read_price,omitempty"`
+	CacheWritePrice float64       `json:"cache_write_price,omitempty"`
+	TimeoutSec      int           `json:"timeout_sec,omitempty"`
 }
 
 type AITarget struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
+	Weight   int    `json:"weight,omitempty"`
 }
 type AIRoute struct {
 	ID       string     `json:"id"`
@@ -68,28 +86,60 @@ type AIRoute struct {
 	Strategy string     `json:"strategy"`
 	Members  []AITarget `json:"members"`
 }
+type AISettings struct {
+	RetentionDays    int     `json:"retention_days"`
+	DailyBudgetUSD   float64 `json:"daily_budget_usd,omitempty"`
+	MonthlyBudgetUSD float64 `json:"monthly_budget_usd,omitempty"`
+}
 type AIWorkspace struct {
 	Providers []AIProvider `json:"providers"`
 	Routes    []AIRoute    `json:"routes"`
+	Settings  AISettings   `json:"settings"`
 }
 type AIEdit struct {
-	Model    string     `json:"model"`
-	Action   string     `json:"action"`
-	Provider AIProvider `json:"provider"`
-	Route    AIRoute    `json:"route"`
-	ID       string     `json:"id"`
-	APIKey   string     `json:"api_key"`
-	ClearKey bool       `json:"clear_key"`
+	Model     string      `json:"model"`
+	ModelSpec AIModelSpec `json:"model_spec"`
+	Action    string      `json:"action"`
+	Provider  AIProvider  `json:"provider"`
+	Route     AIRoute     `json:"route"`
+	Settings  AISettings  `json:"settings"`
+	ID        string      `json:"id"`
+	APIKey    string      `json:"api_key"`
+	ClearKey  bool        `json:"clear_key"`
+}
+type AIQuotaWindow struct {
+	Name        string  `json:"name"`
+	UsedPercent float64 `json:"used_percent"`
+	Amount      float64 `json:"amount,omitempty"`
+	Limit       float64 `json:"limit,omitempty"`
+	Unit        string  `json:"unit,omitempty"`
+	ResetsAt    int64   `json:"resets_at,omitempty"`
+	Aside       bool    `json:"aside,omitempty"`
+}
+type AIProviderQuota struct {
+	ProviderID   string          `json:"provider_id"`
+	ProviderName string          `json:"provider_name"`
+	Supported    bool            `json:"supported"`
+	Plan         string          `json:"plan,omitempty"`
+	Windows      []AIQuotaWindow `json:"windows,omitempty"`
+	Error        string          `json:"error,omitempty"`
+}
+type AIQuotas struct {
+	Providers []AIProviderQuota `json:"providers"`
 }
 type AIRequest struct {
 	Time           int64   `json:"time"`
+	Client         string  `json:"client,omitempty"`
+	Protocol       string  `json:"protocol,omitempty"`
 	Provider       string  `json:"provider"`
 	Route          string  `json:"route"`
+	RequestedModel string  `json:"requested_model,omitempty"`
 	Model          string  `json:"model"`
 	Path           string  `json:"path"`
 	Status         int     `json:"status"`
 	Duration       int64   `json:"duration_ms"`
 	First          int64   `json:"first_byte_ms"`
+	TokensPerSec   float64 `json:"tokens_per_sec,omitempty"`
 	Input          int64   `json:"input_tokens"`
 	Output         int64   `json:"output_tokens"`
 	CacheRead      int64   `json:"cache_read_tokens,omitempty"`

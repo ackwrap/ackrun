@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,10 +32,12 @@ class AiWorkbenchPage extends StatefulWidget {
     required this.call,
     this.refreshRevision = 0,
     this.clientIntegrator,
+    this.realtimeEvents,
   });
   final AiCall? call;
   final int refreshRevision;
   final AiClientIntegrator? clientIntegrator;
+  final Stream<RealtimeEvent>? realtimeEvents;
   @override
   State<AiWorkbenchPage> createState() => _AiWorkbenchPageState();
 }
@@ -48,6 +52,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   bool _busy = false;
   int _revision = 0;
   final _port = TextEditingController(text: '3426');
+  StreamSubscription<RealtimeEvent>? _realtimeSub;
+  Timer? _realtimeDebounce;
 
   AiClientIntegrator get _integrator =>
       widget.clientIntegrator ?? const AiClientIntegrator();
@@ -58,6 +64,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   bool get available => widget.call != null && _status['available'] == true;
   List<_Row> get providers => _rows(_status['workspace']?['providers']);
   List<_Row> get routes => _rows(_status['workspace']?['routes']);
+  _Row get workspaceSettings =>
+      _status['workspace']?['settings'] is Map
+      ? _Row.from(_status['workspace']!['settings'] as Map)
+      : const {'retention_days': 30};
   String get source => _status['source'] ?? '';
   String get _destination => [
     _name(source),
@@ -82,13 +92,28 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   @override
   void initState() {
     super.initState();
+    _subscribeRealtime();
     _refresh();
     _refreshCliStatuses();
+  }
+
+  void _subscribeRealtime() {
+    _realtimeSub?.cancel();
+    _realtimeSub = widget.realtimeEvents?.listen((event) {
+      if (!event.type.startsWith('ai.')) return;
+      _realtimeDebounce?.cancel();
+      _realtimeDebounce = Timer(const Duration(milliseconds: 300), () {
+        if (mounted && !_busy) _refresh();
+      });
+    });
   }
 
   @override
   void didUpdateWidget(AiWorkbenchPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.realtimeEvents != oldWidget.realtimeEvents) {
+      _subscribeRealtime();
+    }
     // The parent keys this page by connectionIdentity. Rebuilding the same
     // connection may create another callback without changing the gateway.
     if ((widget.call == null) != (oldWidget.call == null)) {
@@ -109,6 +134,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
   @override
   void dispose() {
+    _realtimeDebounce?.cancel();
+    _realtimeSub?.cancel();
     _port.dispose();
     super.dispose();
   }
@@ -373,7 +400,12 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                   ? _GatewayMetrics(status: _status)
                   : Text(strings.aiStartHint),
             ),
-            _AiTrend(days: _rows(_history['days']), compact: true),
+            _AiTrend(
+              days: _rows(_history['days']),
+              recent: _rows(_history['recent']),
+              settings: workspaceSettings,
+              compact: true,
+            ),
             _AiRequests(
               rows: _rows(_history['recent']),
               onAll: () => _go(_Tab.history),
@@ -384,7 +416,25 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           if (_tab == _Tab.routes) _library(true),
           if (_tab == _Tab.clients) ..._clients(),
           if (_tab == _Tab.usage) ...[
-            _AiTrend(days: _rows(_history['days'])),
+            _AiTrend(
+              days: _rows(_history['days']),
+              recent: _rows(_history['recent']),
+              settings: workspaceSettings,
+            ),
+            if (widget.call != null)
+              _AiQuotasCard(
+                load: () => widget.call!(ManagementRoute.getAiQuotas),
+              ),
+            _AiBudgetSettingsCard(
+              settings: workspaceSettings,
+              busy: _busy,
+              save: (cfg) async {
+                final toast = strings.aiSettingsSaved;
+                await _edit({'action': 'settings', 'settings': cfg});
+                if (!mounted) return;
+                AckwrapToastHost.show(this.context, toast);
+              },
+            ),
             _ProviderTotals(rows: _rows(_history['recent'])),
           ],
           if (_tab == _Tab.history)
@@ -434,6 +484,24 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     );
   }
 
+  _Row? _modelSpecOf(_Row provider, String modelId) {
+    for (final s in _rows(provider['model_catalog'])) {
+      if (s['id'] == modelId) return s;
+    }
+    return null;
+  }
+
+  Future<void> _openModelSpec(_Row provider, String modelId) => showDialog<bool>(
+    context: context,
+    builder: (_) => _ModelSpecEditor(
+      providerId: provider['id'] as String,
+      modelId: modelId,
+      spec: _modelSpecOf(provider, modelId),
+      save: _edit,
+      active: () => mounted,
+    ),
+  );
+
   List<Widget> _modelPage() {
     final saved = [
       for (final p in providers)
@@ -456,41 +524,75 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           children: [
             if (saved.isEmpty) Text(strings.aiNoSavedModels),
             for (final (p, id) in saved)
-              Row(
-                children: [
-                  Icon(
-                    Icons.view_in_ar_outlined,
-                    size: 18,
-                    color: AckwrapTokens.of(context).accent,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(id, style: Theme.of(context).textTheme.titleSmall),
-                        Text(
-                          "${p['name']}  ·  ${p['protocol']}",
-                          style: Theme.of(context).textTheme.bodySmall,
+              Builder(
+                builder: (context) {
+                  final spec = _modelSpecOf(p, id);
+                  final isDisabled = spec?['disabled'] == true;
+                  final alias = spec?['alias'] as String? ?? '';
+                  final ctxWindow = (spec?['context_window'] as num? ?? 0)
+                      .toInt();
+                  return Row(
+                    children: [
+                      Icon(
+                        Icons.view_in_ar_outlined,
+                        size: 18,
+                        color: isDisabled
+                            ? AckwrapTokens.of(context).secondary
+                            : AckwrapTokens.of(context).accent,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 2,
+                          children: [
+                            Text(
+                              alias.isEmpty ? id : '$id  ($alias)',
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                Text(
+                                  "${p['name']}  ·  ${p['protocol']}",
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                if (ctxWindow > 0)
+                                  _tag(context, '${_count(ctxWindow)} ctx'),
+                                if (spec?['supports_tools'] == true)
+                                  _tag(context, strings.aiModelTools),
+                                if (spec?['supports_vision'] == true)
+                                  _tag(context, strings.aiModelVision),
+                                if (isDisabled)
+                                  _tag(context, strings.aiModelDisabled),
+                              ],
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: strings.aiCopyId,
-                    onPressed: () => _copy(id, strings.aiIdCopied),
-                    icon: const Icon(Icons.copy_rounded, size: 16),
-                  ),
-                  if (source == p['id'] && _status['model'] == id)
-                    _tag(context, strings.aiActive, active: true)
-                  else
-                    AckwrapActionButton(
-                      label: running ? strings.aiSwitch : strings.aiStart,
-                      onPressed: p['enabled'] == true && !_busy
-                          ? () => _activate(p, model: id)
-                          : null,
-                    ),
-                ],
+                      ),
+                      IconButton(
+                        tooltip: strings.aiModelSpecEdit,
+                        onPressed: _busy ? null : () => _openModelSpec(p, id),
+                        icon: const Icon(Icons.tune_rounded, size: 17),
+                      ),
+                      IconButton(
+                        tooltip: strings.aiCopyId,
+                        onPressed: () => _copy(id, strings.aiIdCopied),
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                      ),
+                      if (source == p['id'] && _status['model'] == id)
+                        _tag(context, strings.aiActive, active: true)
+                      else
+                        AckwrapActionButton(
+                          label: running ? strings.aiSwitch : strings.aiStart,
+                          onPressed: p['enabled'] == true && !isDisabled && !_busy
+                              ? () => _activate(p, model: id)
+                              : null,
+                        ),
+                    ],
+                  );
+                },
               ),
           ],
         ),
@@ -516,7 +618,27 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         _cliIntegrationsSection(),
       ];
     }
-    final open = _status['protocol'] == 'openai';
+    final proto = _status['protocol'] as String? ?? 'openai';
+    final capabilityLabels = switch (proto) {
+      'openai' => [
+        strings.aiOpenClient,
+        strings.aiChatClient,
+        strings.aiMessagesTranslatedClient,
+        strings.aiGeminiTranslatedClient,
+      ],
+      'anthropic' => [
+        strings.aiMessagesClient,
+        strings.aiResponsesTranslatedClient,
+        strings.aiChatTranslatedClient,
+        strings.aiGeminiTranslatedClient,
+      ],
+      _ => [
+        strings.aiGeminiTranslatedClient,
+        strings.aiOpenClient,
+        strings.aiChatClient,
+        strings.aiMessagesClient,
+      ],
+    };
     return [
       AdvancedToolSection(
         title: '${strings.aiClient} · $_destination',
@@ -530,19 +652,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               spacing: 12,
               runSpacing: 8,
               children: [
-                for (final label
-                    in open
-                        ? [
-                            strings.aiOpenClient,
-                            strings.aiChatClient,
-                            strings.aiMessagesTranslatedClient,
-                          ]
-                        : [
-                            strings.aiMessagesClient,
-                            strings.aiResponsesTranslatedClient,
-                            strings.aiChatTranslatedClient,
-                          ])
-                  _tag(context, label),
+                for (final label in capabilityLabels) _tag(context, label),
               ],
             ),
             Wrap(

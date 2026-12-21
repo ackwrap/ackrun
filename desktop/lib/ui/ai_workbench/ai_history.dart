@@ -8,8 +8,15 @@ String _cost(num value) => 'USD ${value.toStringAsFixed(value < 0.01 ? 5 : 2)}';
 String _date(DateTime d) => d.toIso8601String().substring(0, 10);
 
 class _AiTrend extends StatefulWidget {
-  const _AiTrend({required this.days, this.compact = false});
+  const _AiTrend({
+    required this.days,
+    this.recent = const [],
+    this.settings = const {},
+    this.compact = false,
+  });
   final List<_Row> days;
+  final List<_Row> recent;
+  final _Row settings;
   final bool compact;
   @override
   State<_AiTrend> createState() => _AiTrendState();
@@ -33,8 +40,42 @@ class _AiTrendState extends State<_AiTrend> {
       final sum = value(day, 'input_tokens') + value(day, 'output_tokens');
       return sum > n ? sum : n;
     });
+    final totalReq = total('count');
+    final totalFailed = total('failed');
+    final successRate = totalReq > 0
+        ? '${((totalReq - totalFailed) * 100 / totalReq).toStringAsFixed(1)}%'
+        : '—';
+    final firstBytes = [
+      for (final r in widget.recent)
+        if ((r['first_byte_ms'] as num? ?? 0) > 0)
+          (r['first_byte_ms'] as num).toDouble(),
+    ];
+    final speeds = [
+      for (final r in widget.recent)
+        if ((r['tokens_per_sec'] as num? ?? 0) > 0)
+          (r['tokens_per_sec'] as num).toDouble(),
+    ];
+    final avgFirst = firstBytes.isEmpty
+        ? '—'
+        : '${(firstBytes.reduce((a, b) => a + b) / firstBytes.length).round()} ms';
+    final avgSpeed = speeds.isEmpty
+        ? '—'
+        : '${(speeds.reduce((a, b) => a + b) / speeds.length).toStringAsFixed(1)} tok/s';
+    final todaySpent = value(_date(today), 'cost');
+    final monthPrefix = _date(today).substring(0, 7);
+    final monthSpent = widget.days
+        .where((d) => (d['day'] as String? ?? '').startsWith(monthPrefix))
+        .fold<num>(0, (sum, d) => sum + (d['cost'] as num? ?? 0));
+    final dailyBudget = (widget.settings['daily_budget_usd'] as num? ?? 0)
+        .toDouble();
+    final monthlyBudget = (widget.settings['monthly_budget_usd'] as num? ?? 0)
+        .toDouble();
+    final budgetExceeded =
+        (dailyBudget > 0 && todaySpent >= dailyBudget) ||
+        (monthlyBudget > 0 && monthSpent >= monthlyBudget);
     final totals = [
-      (strings.aiRequests, _count(total('count'))),
+      (strings.aiRequests, _count(totalReq)),
+      (strings.aiSuccessRate, successRate),
       (
         strings.aiInput,
         total('metered') == 0 ? '—' : _count(total('input_tokens')),
@@ -44,18 +85,21 @@ class _AiTrendState extends State<_AiTrend> {
         total('metered') == 0 ? '—' : _count(total('output_tokens')),
       ),
       (strings.aiSpent, total('priced') == 0 ? '—' : _cost(total('cost'))),
+      if (!widget.compact) (strings.aiAvgFirstByte, avgFirst),
+      if (!widget.compact) (strings.aiAvgSpeed, avgSpeed),
     ];
     return AdvancedToolSection(
       title: strings.aiTrend,
       description: strings.aiPriceNote,
       actions: [
-        for (final n in [1, 7, 30])
+        for (final n in [1, 7, 30, 90])
           AckwrapChoice(
-            label: n == 1
-                ? strings.aiToday
-                : n == 7
-                ? strings.aiLast7
-                : strings.aiLast30,
+            label: switch (n) {
+              1 => strings.aiToday,
+              7 => strings.aiLast7,
+              30 => strings.aiLast30,
+              _ => strings.aiLast90,
+            },
             selected: n == window,
             onPressed: () => setState(() => window = n),
           ),
@@ -64,6 +108,8 @@ class _AiTrendState extends State<_AiTrend> {
         spacing: 12,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (budgetExceeded)
+            AckwrapNotice(message: strings.aiBudgetExceeded, isError: true),
           Wrap(
             spacing: 26,
             runSpacing: 10,
@@ -326,10 +372,21 @@ class _AiRequestsState extends State<_AiRequests> {
           runSpacing: 4,
           children: [
             Text(time, style: secondary),
+            if ((r['client'] as String? ?? '').isNotEmpty)
+              Text(r['client'] as String, style: secondary),
             if (!compact) Text(r['path'], style: secondary),
+            if (!compact &&
+                (r['requested_model'] as String? ?? '').isNotEmpty &&
+                r['requested_model'] != r['model'])
+              Text("${r['requested_model']} → ${r['model']}", style: secondary),
             if (!compact)
               Text(
                 "${strings.aiFirstByte} ${r['first_byte_ms']} ms",
+                style: secondary,
+              ),
+            if ((r['tokens_per_sec'] as num? ?? 0) > 0)
+              Text(
+                "${(r['tokens_per_sec'] as num).toStringAsFixed(1)} tok/s",
                 style: secondary,
               ),
             if (r['metered'] == true)
@@ -346,7 +403,8 @@ class _AiRequestsState extends State<_AiRequests> {
             if (r['priced'] == true) Text(_cost(r['cost']), style: secondary),
             if (r['attempts'] > 1)
               Text(
-                "${strings.aiAttempts} ${r['attempts']}",
+                "${strings.aiAttempts} ${r['attempts']}"
+                "${(r['failover_reason'] as String? ?? '').isNotEmpty ? ' · ${r['failover_reason']}' : ''}",
                 style: TextStyle(color: t.warning),
               ),
           ],
@@ -398,4 +456,219 @@ class _ProviderTotals extends StatelessWidget {
       ),
     );
   }
+}
+
+class _AiQuotasCard extends StatefulWidget {
+  const _AiQuotasCard({required this.load});
+  final Future<Object?> Function() load;
+
+  @override
+  State<_AiQuotasCard> createState() => _AiQuotasCardState();
+}
+
+class _AiQuotasCardState extends State<_AiQuotasCard> {
+  List<_Row>? _providers;
+  String? _error;
+  bool _busy = false;
+
+  Future<void> _check() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final res = _Row.from(await widget.load() as Map);
+      if (mounted) setState(() => _providers = _rows(res['providers']));
+    } catch (e) {
+      if (mounted) setState(() => _error = advancedToolError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return AdvancedToolSection(
+      title: strings.aiQuotasTitle,
+      description: strings.aiQuotasHint,
+      actions: [
+        AckwrapActionButton(
+          key: const ValueKey('ai-quotas-check'),
+          label: strings.aiQuotasCheck,
+          icon: Icons.data_usage_rounded,
+          onPressed: _busy ? null : _check,
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          if (_busy) const LinearProgressIndicator(),
+          if (_error != null) AckwrapNotice(message: _error!, isError: true),
+          if (_providers != null)
+            for (final p in _providers!)
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  border: Border.all(color: t.line),
+                  borderRadius: BorderRadius.circular(t.radiusSmall),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 6,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            p['provider_name'] as String? ?? '',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ),
+                        _tag(
+                          context,
+                          p['supported'] == true
+                              ? ((p['plan'] as String? ?? '').isNotEmpty
+                                    ? p['plan'] as String
+                                    : strings.aiActive)
+                              : strings.aiQuotasUnsupported,
+                          active:
+                              p['supported'] == true &&
+                              (p['error'] as String? ?? '').isEmpty,
+                        ),
+                      ],
+                    ),
+                    if ((p['error'] as String? ?? '').isNotEmpty)
+                      Text(
+                        p['error'] as String,
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodySmall?.copyWith(color: t.error),
+                      ),
+                    for (final w in _rows(p['windows'])) ...[
+                      Row(
+                        children: [
+                          Expanded(child: Text(w['name'] as String? ?? '')),
+                          Text(
+                            '${(w['used_percent'] as num? ?? 0).toStringAsFixed(1)}%',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                      LinearProgressIndicator(
+                        value: ((w['used_percent'] as num? ?? 0) / 100)
+                            .clamp(0.0, 1.0)
+                            .toDouble(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AiBudgetSettingsCard extends StatefulWidget {
+  const _AiBudgetSettingsCard({
+    required this.settings,
+    required this.save,
+    required this.busy,
+  });
+  final _Row settings;
+  final Future<void> Function(_Row) save;
+  final bool busy;
+
+  @override
+  State<_AiBudgetSettingsCard> createState() => _AiBudgetSettingsCardState();
+}
+
+class _AiBudgetSettingsCardState extends State<_AiBudgetSettingsCard> {
+  late final _retention = TextEditingController(
+    text: '${(widget.settings['retention_days'] as num? ?? 30).toInt()}',
+  );
+  late final _daily = TextEditingController(
+    text: '${widget.settings['daily_budget_usd'] ?? 0}',
+  );
+  late final _monthly = TextEditingController(
+    text: '${widget.settings['monthly_budget_usd'] ?? 0}',
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _retention.dispose();
+    _daily.dispose();
+    _monthly.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final days = int.tryParse(_retention.text.trim()) ?? 0;
+    final daily = double.tryParse(_daily.text.trim());
+    final monthly = double.tryParse(_monthly.text.trim());
+    if (days < 1 ||
+        days > 365 ||
+        daily == null ||
+        monthly == null ||
+        daily < 0 ||
+        monthly < 0) {
+      setState(() => _error = strings.aiRequired);
+      return;
+    }
+    setState(() => _error = null);
+    try {
+      await widget.save({
+        'retention_days': days,
+        'daily_budget_usd': daily,
+        'monthly_budget_usd': monthly,
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = advancedToolError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AdvancedToolSection(
+    title: strings.aiBudgetSettings,
+    description: strings.aiPriceNote,
+    actions: [
+      AckwrapActionButton(
+        label: strings.aiSaveSettings,
+        icon: Icons.save_outlined,
+        onPressed: widget.busy ? null : _submit,
+      ),
+    ],
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        if (_error != null) AckwrapNotice(message: _error!, isError: true),
+        AckwrapFormColumns(
+          columns: 3,
+          children: [
+            advancedTextField(
+              strings.aiRetentionDays,
+              _retention,
+              enabled: !widget.busy,
+              keyboardType: TextInputType.number,
+            ),
+            advancedTextField(
+              strings.aiDailyBudget,
+              _daily,
+              enabled: !widget.busy,
+            ),
+            advancedTextField(
+              strings.aiMonthlyBudget,
+              _monthly,
+              enabled: !widget.busy,
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
 }

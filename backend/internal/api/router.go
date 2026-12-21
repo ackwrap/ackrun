@@ -69,6 +69,7 @@ func RegisterRoutes(
 		v1.POST("/ai/workspace", requireLocalAI, aiH.Edit)
 		v1.POST("/ai/gateway/switch", requireLocalAI, aiH.Switch)
 		v1.GET("/ai/history", requireLocalAI, aiH.History)
+		v1.GET("/ai/quotas", requireLocalAI, aiH.Quotas)
 		v1.GET("/ai/models", requireLocalAI, aiH.Models)
 		v1.POST("/ai/providers/test", requireLocalAI, aiH.TestProvider)
 		v1.POST("/ai/gateway/start", requireLocalAI, aiH.Start)

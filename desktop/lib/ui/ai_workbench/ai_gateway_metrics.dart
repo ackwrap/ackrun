@@ -68,9 +68,11 @@ class _GatewayMetrics extends StatelessWidget {
                     Icon(Icons.circle, size: 8, color: t.success),
                     const SizedBox(width: 7),
                     Text(
-                      status['protocol'] == 'openai'
-                          ? strings.aiOpen
-                          : 'Anthropic',
+                      switch (status['protocol']) {
+                        'openai' => strings.aiOpen,
+                        'anthropic' => 'Anthropic',
+                        _ => strings.aiGemini,
+                      },
                       style: theme.bodySmall?.copyWith(color: t.success),
                     ),
                   ],

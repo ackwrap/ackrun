@@ -22,12 +22,33 @@ class _ProviderEditorState extends State<_ProviderEditor> {
   late final output = TextEditingController(
     text: old?['output_price']?.toString(),
   );
+  late final cacheRead = TextEditingController(
+    text: old?['cache_read_price']?.toString(),
+  );
+  late final cacheWrite = TextEditingController(
+    text: old?['cache_write_price']?.toString(),
+  );
+  late final timeoutSec = TextEditingController(
+    text: (old?['timeout_sec'] as num? ?? 0) > 0
+        ? '${old!['timeout_sec']}'
+        : '',
+  );
   final keyText = TextEditingController();
   late String protocol = old?['protocol'] ?? 'openai';
   bool clear = false;
   @override
   void dispose() {
-    for (final c in [name, address, models, input, output, keyText]) {
+    for (final c in [
+      name,
+      address,
+      models,
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      timeoutSec,
+      keyText,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -40,6 +61,16 @@ class _ProviderEditorState extends State<_ProviderEditor> {
       throw ApiException(strings.aiRequired);
     }
     return result;
+  }
+
+  int timeoutValue() {
+    final v = timeoutSec.text.trim();
+    if (v.isEmpty) return 0;
+    final parsed = int.tryParse(v);
+    if (parsed == null || parsed < 0 || parsed > 1800) {
+      throw ApiException(strings.aiRequired);
+    }
+    return parsed;
   }
 
   Future<bool> submit() async {
@@ -59,12 +90,17 @@ class _ProviderEditorState extends State<_ProviderEditor> {
       'clear_key': clear,
       'provider': {
         if (old != null) 'id': old!['id'],
+        if (old?['model_catalog'] != null)
+          'model_catalog': old!['model_catalog'],
         'name': name.text.trim(),
         'protocol': protocol,
         'base_url': uri.toString(),
         'enabled': old?['enabled'] ?? true,
         'input_price': price(input),
         'output_price': price(output),
+        'cache_read_price': price(cacheRead),
+        'cache_write_price': price(cacheWrite),
+        'timeout_sec': timeoutValue(),
         'models': models.text
             .split('\n')
             .map((e) => e.trim())
@@ -89,9 +125,13 @@ class _ProviderEditorState extends State<_ProviderEditor> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final mode in ['openai', 'anthropic'])
+            for (final mode in ['openai', 'anthropic', 'gemini'])
               AckwrapChoice(
-                label: mode == 'openai' ? strings.aiOpen : 'Anthropic',
+                label: switch (mode) {
+                  'openai' => strings.aiOpen,
+                  'anthropic' => 'Anthropic',
+                  _ => strings.aiGemini,
+                },
                 selected: mode == protocol,
                 onPressed: () {
                   if (!saving && protocol != mode) {
@@ -109,9 +149,11 @@ class _ProviderEditorState extends State<_ProviderEditor> {
           strings.aiAddress,
           address,
           key: const ValueKey('ai-url'),
-          hint: protocol == 'openai'
-              ? 'https://api.openai.com/v1'
-              : 'https://api.anthropic.com/v1',
+          hint: switch (protocol) {
+            'openai' => 'https://api.openai.com/v1',
+            'anthropic' => 'https://api.anthropic.com/v1',
+            _ => 'https://generativelanguage.googleapis.com/v1beta',
+          },
           enabled: !saving,
         ),
         advancedTextField(
@@ -152,7 +194,188 @@ class _ProviderEditorState extends State<_ProviderEditor> {
             advancedTextField(strings.aiPriceOut, output, enabled: !saving),
           ],
         ),
+        AckwrapFormColumns(
+          columns: 2,
+          children: [
+            advancedTextField(
+              strings.aiPriceCacheRead,
+              cacheRead,
+              enabled: !saving,
+            ),
+            advancedTextField(
+              strings.aiPriceCacheWrite,
+              cacheWrite,
+              enabled: !saving,
+            ),
+          ],
+        ),
+        advancedTextField(
+          strings.aiTimeoutSec,
+          timeoutSec,
+          enabled: !saving,
+          keyboardType: TextInputType.number,
+        ),
         Text(strings.aiPriceHint, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    ),
+  );
+}
+
+class _ModelSpecEditor extends StatefulWidget {
+  const _ModelSpecEditor({
+    required this.providerId,
+    required this.modelId,
+    this.spec,
+    required this.save,
+    required this.active,
+  });
+  final String providerId;
+  final String modelId;
+  final _Row? spec;
+  final Future<bool> Function(_Row) save;
+  final bool Function() active;
+
+  @override
+  State<_ModelSpecEditor> createState() => _ModelSpecEditorState();
+}
+
+class _ModelSpecEditorState extends State<_ModelSpecEditor> {
+  _Row? get s => widget.spec;
+  late final alias = TextEditingController(text: s?['alias'] as String? ?? '');
+  late final contextWindow = TextEditingController(
+    text: (s?['context_window'] as num? ?? 0) > 0
+        ? '${s!['context_window']}'
+        : '',
+  );
+  late final inPrice = TextEditingController(
+    text: (s?['input_price'] as num? ?? 0) > 0 ? '${s!['input_price']}' : '',
+  );
+  late final outPrice = TextEditingController(
+    text: (s?['output_price'] as num? ?? 0) > 0 ? '${s!['output_price']}' : '',
+  );
+  late final cacheRead = TextEditingController(
+    text: (s?['cache_read_price'] as num? ?? 0) > 0
+        ? '${s!['cache_read_price']}'
+        : '',
+  );
+  late final cacheWrite = TextEditingController(
+    text: (s?['cache_write_price'] as num? ?? 0) > 0
+        ? '${s!['cache_write_price']}'
+        : '',
+  );
+  late bool supportsTools = s?['supports_tools'] == true;
+  late bool supportsVision = s?['supports_vision'] == true;
+  late bool disabled = s?['disabled'] == true;
+
+  @override
+  void dispose() {
+    for (final c in [
+      alias,
+      contextWindow,
+      inPrice,
+      outPrice,
+      cacheRead,
+      cacheWrite,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  double _num(TextEditingController c) {
+    final v = c.text.trim();
+    if (v.isEmpty) return 0;
+    final n = double.tryParse(v);
+    if (n == null || !n.isFinite || n < 0) {
+      throw ApiException(strings.aiRequired);
+    }
+    return n;
+  }
+
+  Future<bool> _submit() {
+    final ctxText = contextWindow.text.trim();
+    final ctxVal = ctxText.isEmpty ? 0 : int.tryParse(ctxText);
+    if (ctxVal == null || ctxVal < 0) {
+      throw ApiException(strings.aiRequired);
+    }
+    return widget.save({
+      'action': 'model_spec',
+      'id': widget.providerId,
+      'model_spec': {
+        'id': widget.modelId,
+        'alias': alias.text.trim(),
+        'context_window': ctxVal,
+        'supports_tools': supportsTools,
+        'supports_vision': supportsVision,
+        'input_price': _num(inPrice),
+        'output_price': _num(outPrice),
+        'cache_read_price': _num(cacheRead),
+        'cache_write_price': _num(cacheWrite),
+        'disabled': disabled,
+      },
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AdvancedEditDialog<bool>(
+    title: '${strings.aiModelSpecEdit} · ${widget.modelId}',
+    active: widget.active,
+    submit: _submit,
+    content: (saving) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        advancedTextField(strings.aiModelAlias, alias, enabled: !saving),
+        advancedTextField(
+          strings.aiModelContext,
+          contextWindow,
+          enabled: !saving,
+          keyboardType: TextInputType.number,
+        ),
+        AckwrapFormColumns(
+          columns: 2,
+          children: [
+            advancedTextField(strings.aiPriceIn, inPrice, enabled: !saving),
+            advancedTextField(strings.aiPriceOut, outPrice, enabled: !saving),
+          ],
+        ),
+        AckwrapFormColumns(
+          columns: 2,
+          children: [
+            advancedTextField(
+              strings.aiPriceCacheRead,
+              cacheRead,
+              enabled: !saving,
+            ),
+            advancedTextField(
+              strings.aiPriceCacheWrite,
+              cacheWrite,
+              enabled: !saving,
+            ),
+          ],
+        ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: supportsTools,
+          onChanged: saving
+              ? null
+              : (v) => setState(() => supportsTools = v == true),
+          title: Text(strings.aiModelTools),
+        ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: supportsVision,
+          onChanged: saving
+              ? null
+              : (v) => setState(() => supportsVision = v == true),
+          title: Text(strings.aiModelVision),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: disabled,
+          onChanged: saving ? null : (v) => setState(() => disabled = v),
+          title: Text(strings.aiModelDisabled),
+        ),
       ],
     ),
   );
@@ -174,18 +397,29 @@ class _RouteEditor extends StatefulWidget {
 }
 
 class _Member {
-  _Member(this.provider, String model)
-    : model = TextEditingController(text: model);
+  _Member(this.provider, String model, int weight)
+    : model = TextEditingController(text: model),
+      weight = TextEditingController(text: '${weight < 1 ? 1 : weight}');
   String provider;
   final TextEditingController model;
+  final TextEditingController weight;
 }
 
 class _RouteEditorState extends State<_RouteEditor> {
+  static const _strategies = [
+    'priority',
+    'round_robin',
+    'weighted',
+    'cost',
+    'latency',
+    'sticky',
+  ];
+
   late final name = TextEditingController(text: widget.item?['name']);
   late String strategy = widget.item?['strategy'] ?? 'priority';
   late final members = [
     for (final m in _rows(widget.item?['members']))
-      _Member(m['provider'], m['model']),
+      _Member(m['provider'], m['model'], (m['weight'] as num? ?? 1).toInt()),
   ];
   final removed = <_Member>[];
   @override
@@ -196,7 +430,7 @@ class _RouteEditorState extends State<_RouteEditor> {
 
   void _add() {
     final p = widget.providers.where((p) => p['enabled'] == true).firstOrNull;
-    if (p != null) members.add(_Member(p['id'], ''));
+    if (p != null) members.add(_Member(p['id'], '', 1));
   }
 
   @override
@@ -204,6 +438,7 @@ class _RouteEditorState extends State<_RouteEditor> {
     name.dispose();
     for (final m in [...members, ...removed]) {
       m.model.dispose();
+      m.weight.dispose();
     }
     super.dispose();
   }
@@ -214,19 +449,36 @@ class _RouteEditorState extends State<_RouteEditor> {
         members.any((m) => m.model.text.trim().isEmpty)) {
       throw ApiException(strings.aiRequired);
     }
+    final memberPayloads = <Map<String, Object?>>[];
+    for (final m in members) {
+      final w = int.tryParse(m.weight.text.trim()) ?? 1;
+      if (w < 1 || w > 1000) throw ApiException(strings.aiRequired);
+      memberPayloads.add({
+        'provider': m.provider,
+        'model': m.model.text.trim(),
+        'weight': w,
+      });
+    }
     return widget.save({
       'action': 'route',
       'route': {
         if (widget.item != null) 'id': widget.item!['id'],
         'name': name.text.trim(),
         'strategy': strategy,
-        'members': [
-          for (final m in members)
-            {'provider': m.provider, 'model': m.model.text.trim()},
-        ],
+        'members': memberPayloads,
       },
     });
   }
+
+  String _strategyLabel(String s) => switch (s) {
+    'priority' => strings.aiPriority,
+    'round_robin' => strings.aiRound,
+    'weighted' => strings.aiStrategyWeighted,
+    'cost' => strings.aiStrategyCost,
+    'latency' => strings.aiStrategyLatency,
+    'sticky' => strings.aiStrategySticky,
+    _ => s,
+  };
 
   Widget _member(_Member m, int i, bool saving) {
     final provider = widget.providers.firstWhere((p) => p['id'] == m.provider);
@@ -311,6 +563,13 @@ class _RouteEditorState extends State<_RouteEditor> {
                   ),
           ),
         ),
+        if (strategy == 'weighted')
+          advancedTextField(
+            strings.aiWeight,
+            m.weight,
+            enabled: !saving,
+            keyboardType: TextInputType.number,
+          ),
       ],
     );
   }
@@ -327,12 +586,11 @@ class _RouteEditorState extends State<_RouteEditor> {
         advancedTextField(strings.aiName, name, enabled: !saving),
         Wrap(
           spacing: 8,
+          runSpacing: 8,
           children: [
-            for (final mode in ['priority', 'round_robin'])
+            for (final mode in _strategies)
               AckwrapChoice(
-                label: mode == 'priority'
-                    ? strings.aiPriority
-                    : strings.aiRound,
+                label: _strategyLabel(mode),
                 selected: strategy == mode,
                 onPressed: () {
                   if (!saving) setState(() => strategy = mode);

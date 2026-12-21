@@ -585,6 +585,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
           ? session.managementTransport?.callManagement
           : null,
       refreshRevision: _refreshRevision,
+      realtimeEvents: session.workspaceUpdates,
     ),
     DesktopPage.ackTier => switch (_ackTier) {
       final api? => AckTierPage(

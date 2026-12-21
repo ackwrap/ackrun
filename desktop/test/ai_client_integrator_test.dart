@@ -359,4 +359,84 @@ void main() {
       );
     });
   });
+
+  group('Gemini CLI and OpenCode integration', () {
+    test('Gemini CLI preserves oauth_creds.json, masks key and restores .env cleanly', () async {
+      final oauthFile = homeFile('.gemini/oauth_creds.json');
+      await oauthFile.parent.create(recursive: true);
+      await oauthFile.writeAsString('{"refresh_token":"google-oauth-secret"}');
+
+      final initial = await integrator.inspect(AiCliClient.geminiCli, gatewayPort: 3426);
+      expect(initial.hasOfficialOAuth, isTrue);
+      expect(initial.detectedMode, AiClientDetectedMode.official);
+
+      final plan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.geminiCli,
+          mode: AiClientMode.gateway,
+          model: 'gemini-2.5-pro',
+          gatewayRunning: true,
+          gatewayProtocol: 'openai',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'gemini-gw-secret-key',
+        ),
+      );
+      expect(plan.canApply, isTrue);
+      expect(plan.preservesOfficialOAuth, isTrue);
+      expect(plan.files.single.afterRedacted, isNot(contains('gemini-gw-secret-key')));
+      await integrator.apply(plan);
+
+      final envFile = homeFile('.gemini/.env');
+      final written = await envFile.readAsString();
+      expect(written, contains('GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3426'));
+      expect(written, contains('GEMINI_API_KEY=gemini-gw-secret-key'));
+      expect(written, contains('GEMINI_MODEL=gemini-2.5-pro'));
+
+      final after = await integrator.inspect(AiCliClient.geminiCli, gatewayPort: 3426);
+      expect(after.detectedMode, AiClientDetectedMode.gateway);
+      expect(after.dependsOnGateway(3426), isTrue);
+      expect(oauthFile.existsSync(), isTrue);
+
+      expect(await integrator.restore(AiCliClient.geminiCli), isTrue);
+      expect(envFile.existsSync(), isFalse);
+      expect(oauthFile.existsSync(), isTrue);
+    });
+
+    test('OpenCode preserves unrelated providers, masks preview and restores cleanly', () async {
+      final cfgFile = homeFile('.config/opencode/opencode.json');
+      await cfgFile.parent.create(recursive: true);
+      final orig = '${const JsonEncoder.withIndent('  ').convert({
+        'theme': 'dark',
+        'provider': {'existing': {'name': 'KeepMe'}},
+      })}\n';
+      await cfgFile.writeAsString(orig);
+
+      final plan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.openCode,
+          mode: AiClientMode.gateway,
+          model: 'gpt-5',
+          gatewayRunning: true,
+          gatewayProtocol: 'gemini',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'opencode-gw-secret-key',
+        ),
+      );
+      expect(plan.canApply, isTrue);
+      expect(plan.files.single.afterRedacted, isNot(contains('opencode-gw-secret-key')));
+      await integrator.apply(plan);
+
+      final decoded = jsonDecode(await cfgFile.readAsString()) as Map;
+      expect(decoded['theme'], 'dark');
+      expect((decoded['provider'] as Map)['existing'], isNotNull);
+      expect(decoded['model'], 'ackwrap_gateway/gpt-5');
+
+      final after = await integrator.inspect(AiCliClient.openCode, gatewayPort: 3426);
+      expect(after.detectedMode, AiClientDetectedMode.gateway);
+      expect(after.dependsOnGateway(3426), isTrue);
+
+      expect(await integrator.restore(AiCliClient.openCode), isTrue);
+      expect(await cfgFile.readAsString(), orig);
+    });
+  });
 }

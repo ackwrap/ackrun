@@ -4,10 +4,12 @@ package gateway
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -23,11 +25,156 @@ const (
 	translateResponsesToChat
 	translateChatToMessages
 	translateResponsesToMessages
+	translateGeminiToChat
+	translateGeminiToMessages
+	translateChatToGemini
+	translateResponsesToGemini
+	translateMessagesToGemini
 )
+
+func detectClientProtocol(path string) string {
+	switch {
+	case strings.HasPrefix(path, "/v1/messages"):
+		return "anthropic"
+	case strings.HasPrefix(path, "/v1/responses"):
+		return "responses"
+	case strings.HasPrefix(path, "/v1beta/"):
+		return "gemini"
+	default:
+		return "openai"
+	}
+}
+
+func inferClientLabel(r *http.Request) string {
+	ua := strings.ToLower(r.Header.Get("User-Agent"))
+	switch {
+	case strings.Contains(ua, "codex"):
+		return "codex"
+	case strings.Contains(ua, "claude"):
+		return "claude-code"
+	case strings.Contains(ua, "gemini"):
+		return "gemini-cli"
+	case strings.Contains(ua, "opencode"):
+		return "opencode"
+	}
+	switch detectClientProtocol(r.URL.Path) {
+	case "anthropic":
+		return "anthropic-client"
+	case "responses":
+		return "responses-client"
+	case "gemini":
+		return "gemini-client"
+	default:
+		return "openai-client"
+	}
+}
+
+func extractSessionKey(r *http.Request, payload []byte) string {
+	for _, h := range []string{"X-Session-ID", "X-Conversation-ID", "Session-Id"} {
+		if v := strings.TrimSpace(r.Header.Get(h)); v != "" {
+			return "hdr:" + v
+		}
+	}
+	if len(payload) == 0 {
+		return ""
+	}
+	var head struct {
+		Conversation string          `json:"conversation"`
+		SessionID    string          `json:"session_id"`
+		User         string          `json:"user"`
+		Instructions string          `json:"instructions"`
+		System       json.RawMessage `json:"system"`
+	}
+	if json.Unmarshal(payload, &head) != nil {
+		return ""
+	}
+	if head.Conversation != "" {
+		return "conv:" + head.Conversation
+	}
+	if head.SessionID != "" {
+		return "sess:" + head.SessionID
+	}
+	if head.User != "" {
+		return "user:" + head.User
+	}
+	if head.Instructions != "" || len(head.System) > 0 {
+		h := sha256.New()
+		h.Write([]byte(head.Instructions))
+		h.Write(head.System)
+		return "sys:" + hex.EncodeToString(h.Sum(nil)[:8])
+	}
+	return ""
+}
+
+func findModelSpec(p model.AIProvider, requested string) (*model.AIModelSpec, bool) {
+	if requested == "" {
+		return nil, false
+	}
+	for i := range p.ModelCatalog {
+		spec := &p.ModelCatalog[i]
+		if spec.ID == requested || (spec.Alias != "" && strings.EqualFold(spec.Alias, requested)) {
+			return spec, true
+		}
+	}
+	return nil, false
+}
+
+func resolveEntryModel(e Entry, requested string) (effective string, spec *model.AIModelSpec, disabled bool) {
+	target := requested
+	if e.Model != "" {
+		target = e.Model
+	}
+	if sp, ok := findModelSpec(e.Provider, target); ok {
+		if sp.Disabled {
+			return sp.ID, sp, true
+		}
+		return sp.ID, sp, false
+	}
+	if requested != "" && requested != target {
+		if sp, ok := findModelSpec(e.Provider, requested); ok && sp.Disabled {
+			return sp.ID, sp, true
+		}
+	}
+	return target, nil, false
+}
+
+func entrySeatKey(e Entry) string {
+	return e.Provider.ID + "|" + e.Model
+}
+
+func entryPricing(e Entry, spec *model.AIModelSpec) (inPrice, outPrice, cacheReadPrice, cacheWritePrice float64) {
+	inPrice = e.Provider.InputPrice
+	outPrice = e.Provider.OutputPrice
+	cacheReadPrice = e.Provider.CacheReadPrice
+	cacheWritePrice = e.Provider.CacheWritePrice
+	if spec != nil {
+		if spec.InputPrice > 0 {
+			inPrice = spec.InputPrice
+		}
+		if spec.OutputPrice > 0 {
+			outPrice = spec.OutputPrice
+		}
+		if spec.CacheReadPrice > 0 {
+			cacheReadPrice = spec.CacheReadPrice
+		}
+		if spec.CacheWritePrice > 0 {
+			cacheWritePrice = spec.CacheWritePrice
+		}
+	}
+	return
+}
 
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models bool) {
 	started := time.Now()
-	log := model.AIRequest{Time: started.UnixMilli(), Path: r.URL.Path, Route: p.Name, Status: 502}
+	clientProto := detectClientProtocol(r.URL.Path)
+	log := model.AIRequest{
+		Time:     started.UnixMilli(),
+		Client:   inferClientLabel(r),
+		Protocol: clientProto,
+		Path:     r.URL.Path,
+		Route:    p.Name,
+		Status:   502,
+	}
 	s.requests.Add(1)
 	defer func() {
 		if log.Status >= 400 {
@@ -39,8 +186,12 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 		}
 	}()
 
+	geminiPathModel, geminiAction, isGeminiReq := parseGeminiAction(r.URL.Path)
+	geminiStream := geminiAction == "streamGenerateContent"
+
 	var rawPayload []byte
 	var fields map[string]json.RawMessage
+	requestedModel := geminiPathModel
 	if !models {
 		var err error
 		rawPayload, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
@@ -49,43 +200,30 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 			http.Error(w, "Cannot read request", 413)
 			return
 		}
-		if p.Entries[0].Model != "" {
-			if json.Unmarshal(rawPayload, &fields) != nil || fields == nil {
-				log.Status = 400
-				http.Error(w, "Invalid request", 400)
-				return
+		if !isGeminiReq {
+			if p.Entries[0].Model != "" {
+				if json.Unmarshal(rawPayload, &fields) != nil || fields == nil {
+					log.Status = 400
+					http.Error(w, "Invalid request", 400)
+					return
+				}
 			}
-		} else {
 			var head struct {
 				Model string `json:"model"`
 			}
 			if json.Unmarshal(rawPayload, &head) == nil && len(head.Model) <= 256 && !strings.Contains(head.Model, "://") && strings.IndexFunc(head.Model, unicode.IsControl) < 0 {
-				log.Model = head.Model
+				requestedModel = head.Model
 			}
 		}
+		log.RequestedModel = requestedModel
+		log.Model = requestedModel
 	}
 
-	directTranslate := translateNone
-	if !models {
-		proto := p.Entries[0].Provider.Protocol
-		switch {
-		case r.URL.Path == "/v1/messages" && proto == "openai":
-			directTranslate = translateMessagesToChat
-		case r.URL.Path == "/v1/chat/completions" && proto == "anthropic":
-			directTranslate = translateChatToMessages
-		case r.URL.Path == "/v1/responses" && proto == "anthropic":
-			directTranslate = translateResponsesToMessages
-		}
+	sessionKey := ""
+	if !models && p.effectiveStrategy() == "sticky" {
+		sessionKey = extractSessionKey(r, rawPayload)
 	}
-
-	count := len(p.Entries)
-	first := 0
-	if models {
-		count = 1
-	} else if p.RoundRobin {
-		first = int((s.next.Add(1) - 1) % uint64(count))
-	}
-	order := s.orderEntries(p.Entries, first, count)
+	order := s.selectEntries(p, models, requestedModel, sessionKey)
 
 	for attempt, e := range order {
 		if r.Context().Err() != nil || s.lifetime.Err() != nil {
@@ -95,54 +233,31 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 		log.Provider = e.Provider.Name
 		log.Attempts = attempt + 1
 
-		mode := directTranslate
-		var attemptPayload []byte
-		var upstreamPath string
-		switch mode {
-		case translateMessagesToChat:
-			body, _, modelName, err := translateMessagesToChatRequest(rawPayload, e.Model)
-			if err != nil {
-				log.Status = 400
-				http.Error(w, "Invalid request", 400)
-				return
-			}
-			log.Model = modelName
-			attemptPayload = body
-			upstreamPath = "/chat/completions"
-		case translateChatToMessages:
-			body, _, modelName, err := translateChatToMessagesRequest(rawPayload, e.Model)
-			if err != nil {
-				log.Status = 400
-				http.Error(w, "Invalid request", 400)
-				return
-			}
-			log.Model = modelName
-			attemptPayload = body
-			upstreamPath = "/messages"
-		case translateResponsesToMessages:
-			body, _, modelName, err := translateResponsesToMessagesRequest(rawPayload, e.Model)
-			if err != nil {
-				log.Status = 400
-				http.Error(w, "Invalid request", 400)
-				return
-			}
-			log.Model = modelName
-			attemptPayload = body
-			upstreamPath = "/messages"
-		default:
-			attemptPayload = rawPayload
-			upstreamPath = strings.TrimPrefix(r.URL.Path, "/v1")
-			if fields != nil {
-				log.Model = e.Model
-				fields["model"], _ = json.Marshal(e.Model)
-				var err error
-				attemptPayload, err = json.Marshal(fields)
-				if err != nil {
-					log.Status = 400
-					http.Error(w, "Invalid request", 400)
-					return
-				}
-			}
+		effectiveModel, spec, disabled := resolveEntryModel(e, requestedModel)
+		if !models && disabled {
+			log.Status = 403
+			http.Error(w, "Model disabled", 403)
+			return
+		}
+		if effectiveModel != "" {
+			log.Model = effectiveModel
+		}
+
+		mode := determineTranslateMode(r.URL.Path, isGeminiReq, models, e.Provider.Protocol)
+		attemptPayload, upstreamPath, err := buildAttemptPayload(
+			mode,
+			r.URL.Path,
+			rawPayload,
+			fields,
+			e,
+			effectiveModel,
+			geminiPathModel,
+			geminiStream,
+		)
+		if err != nil {
+			log.Status = 400
+			http.Error(w, "Invalid request", 400)
+			return
 		}
 
 		resp, statusCode, done := s.sendAttempt(w, r, e, upstreamPath, attemptPayload, &log)
@@ -151,13 +266,12 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 		}
 
 		// Native same-protocol /v1/responses stays transparent when supported;
-		// only fall back to Responses -> Chat when the upstream explicitly
-		// rejects /v1/responses as unsupported before any response body is sent.
+		// fall back to Responses -> Chat only on explicit 404/405/501 before body.
 		if mode == translateNone && !models && r.URL.Path == "/v1/responses" &&
 			e.Provider.Protocol == "openai" &&
 			(statusCode == 404 || statusCode == 405 || statusCode == 501) {
 			resp.Body.Close()
-			body, _, modelName, err := translateResponsesToChatRequest(rawPayload, e.Model)
+			body, _, modelName, err := translateResponsesToChatRequest(rawPayload, effectiveModel)
 			if err != nil {
 				log.Status = 400
 				http.Error(w, "Invalid request", 400)
@@ -193,15 +307,222 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 			return
 		}
 		s.clearCooldown(e.Provider.ID)
+		if sessionKey != "" {
+			s.routes.stickyBind(sessionKey, entrySeatKey(e), s.currentTime())
+		}
 
 		if mode != translateNone {
-			s.writeTranslatedResponse(w, resp, statusCode, mode, e, started, &log)
+			s.writeTranslatedResponse(w, resp, statusCode, mode, e, spec, started, &log)
 			return
 		}
 
-		s.writePassthroughResponse(w, resp, statusCode, models, e, started, &log)
+		s.writePassthroughResponse(w, resp, statusCode, models, e, spec, started, &log)
 		return
 	}
+}
+
+func determineTranslateMode(path string, isGeminiReq, models bool, upstreamProto string) translateMode {
+	if models {
+		return translateNone
+	}
+	if isGeminiReq {
+		switch upstreamProto {
+		case "openai":
+			return translateGeminiToChat
+		case "anthropic":
+			return translateGeminiToMessages
+		default:
+			return translateNone
+		}
+	}
+	switch {
+	case path == "/v1/messages" && upstreamProto == "openai":
+		return translateMessagesToChat
+	case path == "/v1/messages" && upstreamProto == "gemini":
+		return translateMessagesToGemini
+	case path == "/v1/chat/completions" && upstreamProto == "anthropic":
+		return translateChatToMessages
+	case path == "/v1/chat/completions" && upstreamProto == "gemini":
+		return translateChatToGemini
+	case path == "/v1/responses" && upstreamProto == "anthropic":
+		return translateResponsesToMessages
+	case path == "/v1/responses" && upstreamProto == "gemini":
+		return translateResponsesToGemini
+	default:
+		return translateNone
+	}
+}
+
+func buildAttemptPayload(
+	mode translateMode,
+	reqPath string,
+	rawPayload []byte,
+	fields map[string]json.RawMessage,
+	e Entry,
+	effectiveModel string,
+	geminiPathModel string,
+	geminiStream bool,
+) ([]byte, string, error) {
+	switch mode {
+	case translateMessagesToChat:
+		body, _, _, err := translateMessagesToChatRequest(rawPayload, effectiveModel)
+		return body, "/chat/completions", err
+	case translateChatToMessages:
+		body, _, _, err := translateChatToMessagesRequest(rawPayload, effectiveModel)
+		return body, "/messages", err
+	case translateResponsesToMessages:
+		body, _, _, err := translateResponsesToMessagesRequest(rawPayload, effectiveModel)
+		return body, "/messages", err
+	case translateGeminiToChat:
+		body, _, _, err := translateGeminiToChatRequest(rawPayload, geminiPathModel, geminiStream, effectiveModel)
+		return body, "/chat/completions", err
+	case translateGeminiToMessages:
+		chatBody, _, _, err := translateGeminiToChatRequest(rawPayload, geminiPathModel, geminiStream, effectiveModel)
+		if err != nil {
+			return nil, "", err
+		}
+		body, _, _, err := translateChatToMessagesRequest(chatBody, effectiveModel)
+		return body, "/messages", err
+	case translateChatToGemini:
+		body, stream, modelName, err := translateChatToGeminiRequest(rawPayload, effectiveModel)
+		return body, geminiUpstreamPath(modelName, stream), err
+	case translateResponsesToGemini:
+		chatBody, _, _, err := translateResponsesToChatRequest(rawPayload, effectiveModel)
+		if err != nil {
+			return nil, "", err
+		}
+		body, stream, modelName, err := translateChatToGeminiRequest(chatBody, effectiveModel)
+		return body, geminiUpstreamPath(modelName, stream), err
+	case translateMessagesToGemini:
+		chatBody, _, _, err := translateMessagesToChatRequest(rawPayload, effectiveModel)
+		if err != nil {
+			return nil, "", err
+		}
+		body, stream, modelName, err := translateChatToGeminiRequest(chatBody, effectiveModel)
+		return body, geminiUpstreamPath(modelName, stream), err
+	default:
+		if strings.HasPrefix(reqPath, "/v1beta/") {
+			if geminiPathModel != "" && effectiveModel != "" && effectiveModel != geminiPathModel {
+				return rawPayload, geminiUpstreamPath(effectiveModel, geminiStream), nil
+			}
+			return rawPayload, strings.TrimPrefix(reqPath, "/v1beta"), nil
+		}
+		upstreamPath := strings.TrimPrefix(reqPath, "/v1")
+		if effectiveModel != "" && (fields != nil || e.Model != "" || (len(rawPayload) > 0 && e.Provider.ModelCatalog != nil)) {
+			var copyFields map[string]json.RawMessage
+			if fields != nil {
+				copyFields = make(map[string]json.RawMessage, len(fields))
+				for k, v := range fields {
+					copyFields[k] = v
+				}
+			} else if json.Unmarshal(rawPayload, &copyFields) != nil {
+				return rawPayload, upstreamPath, nil
+			}
+			copyFields["model"], _ = json.Marshal(effectiveModel)
+			out, err := json.Marshal(copyFields)
+			return out, upstreamPath, err
+		}
+		return rawPayload, upstreamPath, nil
+	}
+}
+
+func geminiUpstreamPath(modelName string, stream bool) string {
+	if stream {
+		return "/models/" + modelName + ":streamGenerateContent?alt=sse"
+	}
+	return "/models/" + modelName + ":generateContent"
+}
+
+func (s *Server) selectEntries(p *Plan, models bool, requestedModel, sessionKey string) []Entry {
+	if models || len(p.Entries) <= 1 {
+		return p.Entries[:min(1, len(p.Entries))]
+	}
+	now := s.currentTime()
+	seats := make([]routeSeat, len(p.Entries))
+	for i, e := range p.Entries {
+		exp := s.cooldownExpiry(e.Provider.ID)
+		_, spec, _ := resolveEntryModel(e, requestedModel)
+		inP, outP, cacheReadP, _ := entryPricing(e, spec)
+		ttft, tps := s.routes.speedOf(entrySeatKey(e), now)
+		seats[i] = routeSeat{
+			key:       entrySeatKey(e),
+			weight:    max(e.Weight, 1),
+			resting:   exp.After(now),
+			expiry:    exp,
+			ttftMs:    ttft,
+			tps:       tps,
+			priced:    inP > 0 || outP > 0,
+			cost:      inP + outP,
+			cacheCost: cacheReadP,
+		}
+	}
+
+	pool := "route/" + p.ID
+	var idxs []int
+	switch p.effectiveStrategy() {
+	case "round_robin":
+		first := int((s.next.Add(1) - 1) % uint64(len(p.Entries)))
+		idxs = orderRotatedWithCooldown(seats, first)
+	case "weighted":
+		best := s.routes.smoothWeightedPick(pool, seats)
+		idxs = orderWeightedWithCooldown(seats, best)
+	case "cost":
+		idxs = orderCheapest(seats)
+	case "latency":
+		idxs = s.routes.orderFastest(pool, seats)
+	case "sticky":
+		first := int((s.next.Add(1) - 1) % uint64(len(p.Entries)))
+		idxs = orderRotatedWithCooldown(seats, first)
+		if keptKey := s.routes.stickyLookup(sessionKey, now); keptKey != "" {
+			for i, seat := range seats {
+				if seat.key == keptKey && !seat.resting {
+					idxs = putIndexFirst(idxs, i)
+					break
+				}
+			}
+		}
+	default: // priority
+		idxs = orderRotatedWithCooldown(seats, 0)
+	}
+
+	out := make([]Entry, len(idxs))
+	for i, idx := range idxs {
+		out[i] = p.Entries[idx]
+	}
+	return out
+}
+
+func orderRotatedWithCooldown(seats []routeSeat, first int) []int {
+	var awake, resting []int
+	for i := 0; i < len(seats); i++ {
+		idx := (first + i) % len(seats)
+		if seats[idx].resting {
+			resting = append(resting, idx)
+		} else {
+			awake = append(awake, idx)
+		}
+	}
+	sortCoolingByExpiry(resting, seats)
+	return append(awake, resting...)
+}
+
+func orderWeightedWithCooldown(seats []routeSeat, best int) []int {
+	var awake, resting []int
+	if best >= 0 && best < len(seats) && !seats[best].resting {
+		awake = append(awake, best)
+	}
+	for i, seat := range seats {
+		if i == best && !seat.resting {
+			continue
+		}
+		if seat.resting {
+			resting = append(resting, i)
+		} else {
+			awake = append(awake, i)
+		}
+	}
+	sortCoolingByExpiry(resting, seats)
+	return append(awake, resting...)
 }
 
 func (s *Server) sendAttempt(
@@ -212,8 +533,16 @@ func (s *Server) sendAttempt(
 	payload []byte,
 	log *model.AIRequest,
 ) (*http.Response, int, bool) {
-	req, err := http.NewRequestWithContext(r.Context(), r.Method, e.Provider.BaseURL+upstreamPath, bytes.NewReader(payload))
+	ctx := r.Context()
+	var cancel context.CancelFunc
+	if e.Provider.TimeoutSec > 0 {
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(e.Provider.TimeoutSec)*time.Second)
+	}
+	req, err := http.NewRequestWithContext(ctx, r.Method, e.Provider.BaseURL+upstreamPath, bytes.NewReader(payload))
 	if err != nil {
+		if cancel != nil {
+			cancel()
+		}
 		log.Status = 400
 		http.Error(w, "Invalid request", 400)
 		return nil, 400, true
@@ -223,6 +552,9 @@ func (s *Server) sendAttempt(
 	e.authorize(req, r.Header.Get("Anthropic-Version"))
 	resp, err := s.client.Do(req)
 	if err != nil {
+		if cancel != nil {
+			cancel()
+		}
 		// A transport error can occur after the provider accepted the request.
 		// Only retry a definitive rejection, never an ambiguous disconnect.
 		log.Status = 502
@@ -233,66 +565,58 @@ func (s *Server) sendAttempt(
 		http.Error(w, "Provider unavailable", 502)
 		return nil, 502, true
 	}
+	if cancel != nil {
+		resp.Body = &cancelReadCloser{ReadCloser: resp.Body, cancel: cancel}
+	}
 	return resp, resp.StatusCode, false
 }
 
-func (s *Server) orderEntries(entries []Entry, first, count int) []Entry {
-	if count <= 1 {
-		return entries[:count]
-	}
-	now := s.currentTime()
-	type candidate struct {
-		entry  Entry
-		expiry time.Time
-		pos    int
-	}
-	var ready, cooling []candidate
-	for i := 0; i < count; i++ {
-		e := entries[(first+i)%len(entries)]
-		exp := s.cooldownExpiry(e.Provider.ID)
-		if exp.After(now) {
-			cooling = append(cooling, candidate{entry: e, expiry: exp, pos: i})
-		} else {
-			ready = append(ready, candidate{entry: e, pos: i})
-		}
-	}
-	if len(cooling) == 0 {
-		out := make([]Entry, len(ready))
-		for i, c := range ready {
-			out[i] = c.entry
-		}
-		return out
-	}
-	// Try cooling members last, ordered by earliest expiry so all-cooling groups
-	// still have a deterministic recovery attempt.
-	sort.SliceStable(cooling, func(i, j int) bool {
-		return cooling[i].expiry.Before(cooling[j].expiry)
-	})
-	out := make([]Entry, 0, count)
-	for _, c := range ready {
-		out = append(out, c.entry)
-	}
-	for _, c := range cooling {
-		out = append(out, c.entry)
-	}
-	return out
+type cancelReadCloser struct {
+	io.ReadCloser
+	cancel context.CancelFunc
 }
 
-func (s *Server) recordUsage(e Entry, stats usageStats, log *model.AIRequest) {
-	if !stats.reported {
-		return
+func (c *cancelReadCloser) Close() error {
+	err := c.ReadCloser.Close()
+	c.cancel()
+	return err
+}
+
+func (s *Server) recordUsage(e Entry, spec *model.AIModelSpec, stats usageStats, started time.Time, log *model.AIRequest) {
+	if stats.reported {
+		s.input.Add(stats.input)
+		s.output.Add(stats.output)
+		s.cacheRead.Add(stats.cacheRead)
+		s.cacheWrite.Add(stats.cacheWrite)
+		s.metered.Add(1)
+		log.Input, log.Output = stats.input, stats.output
+		log.CacheRead, log.CacheWrite = stats.cacheRead, stats.cacheWrite
+		log.Metered = true
+
+		inP, outP, cacheReadP, cacheWriteP := entryPricing(e, spec)
+		log.Priced = inP > 0 && outP > 0
+		if log.Priced {
+			cost := (float64(log.Input)*inP + float64(log.Output)*outP) / 1e6
+			if cacheReadP > 0 && log.CacheRead > 0 {
+				cost += float64(log.CacheRead) * cacheReadP / 1e6
+			}
+			if cacheWriteP > 0 && log.CacheWrite > 0 {
+				cost += float64(log.CacheWrite) * cacheWriteP / 1e6
+			}
+			log.Cost = cost
+		}
+		if log.Output > 0 {
+			genMs := time.Since(started).Milliseconds() - log.First
+			if genMs <= 0 {
+				genMs = time.Since(started).Milliseconds()
+			}
+			if genMs > 0 {
+				log.TokensPerSec = float64(log.Output) * 1000.0 / float64(genMs)
+			}
+		}
 	}
-	s.input.Add(stats.input)
-	s.output.Add(stats.output)
-	s.cacheRead.Add(stats.cacheRead)
-	s.cacheWrite.Add(stats.cacheWrite)
-	s.metered.Add(1)
-	log.Input, log.Output = stats.input, stats.output
-	log.CacheRead, log.CacheWrite = stats.cacheRead, stats.cacheWrite
-	log.Metered = true
-	log.Priced = e.Provider.InputPrice > 0 && e.Provider.OutputPrice > 0
-	if log.Priced {
-		log.Cost = (float64(log.Input)*e.Provider.InputPrice + float64(log.Output)*e.Provider.OutputPrice) / 1e6
+	if log.First > 0 {
+		s.routes.recordSpeed(entrySeatKey(e), float64(log.First), log.TokensPerSec, s.currentTime())
 	}
 }
 
@@ -302,6 +626,7 @@ func (s *Server) writePassthroughResponse(
 	code int,
 	models bool,
 	e Entry,
+	spec *model.AIModelSpec,
 	started time.Time,
 	log *model.AIRequest,
 ) {
@@ -334,7 +659,7 @@ func (s *Server) writePassthroughResponse(
 		}
 		if err == io.EOF {
 			usage.finish()
-			s.recordUsage(e, usage.stats(), log)
+			s.recordUsage(e, spec, usage.stats(), started, log)
 			log.Status = code
 			return
 		}
@@ -350,6 +675,7 @@ func (s *Server) writeTranslatedResponse(
 	code int,
 	mode translateMode,
 	e Entry,
+	spec *model.AIModelSpec,
 	started time.Time,
 	log *model.AIRequest,
 ) {
@@ -363,24 +689,37 @@ func (s *Server) writeTranslatedResponse(
 			log.First = time.Since(started).Milliseconds()
 		}
 		var (
-			inTok, outTok int64
-			metered       bool
-			err           error
+			stats usageStats
+			err   error
 		)
 		switch mode {
 		case translateMessagesToChat:
-			inTok, outTok, metered, err = streamChatToMessages(w, resp.Body, log.Model, firstByte)
+			in, out, met, e2 := streamChatToMessages(w, resp.Body, log.Model, firstByte)
+			stats, err = usageStats{input: in, output: out, reported: met}, e2
 		case translateResponsesToChat:
-			inTok, outTok, metered, err = streamChatToResponses(w, resp.Body, log.Model, firstByte)
+			in, out, met, e2 := streamChatToResponses(w, resp.Body, log.Model, firstByte)
+			stats, err = usageStats{input: in, output: out, reported: met}, e2
 		case translateChatToMessages:
-			inTok, outTok, metered, err = streamMessagesToChat(w, resp.Body, log.Model, firstByte)
+			in, out, met, e2 := streamMessagesToChat(w, resp.Body, log.Model, firstByte)
+			stats, err = usageStats{input: in, output: out, reported: met}, e2
 		case translateResponsesToMessages:
-			inTok, outTok, metered, err = streamMessagesToResponses(w, resp.Body, log.Model, firstByte)
+			in, out, met, e2 := streamMessagesToResponses(w, resp.Body, log.Model, firstByte)
+			stats, err = usageStats{input: in, output: out, reported: met}, e2
+		case translateGeminiToChat:
+			stats, err = streamChatToGemini(w, resp.Body, log.Model, firstByte)
+		case translateGeminiToMessages:
+			stats, err = streamMessagesToGemini(w, resp.Body, log.Model, firstByte)
+		case translateChatToGemini:
+			stats, err = streamGeminiToChat(w, resp.Body, log.Model, firstByte)
+		case translateResponsesToGemini:
+			stats, err = streamGeminiToResponses(w, resp.Body, log.Model, firstByte)
+		case translateMessagesToGemini:
+			stats, err = streamGeminiToMessages(w, resp.Body, log.Model, firstByte)
 		}
 		if err != nil {
 			panic(http.ErrAbortHandler)
 		}
-		s.recordUsage(e, usageStats{input: inTok, output: outTok, reported: metered}, log)
+		s.recordUsage(e, spec, stats, started, log)
 		log.Status = code
 		return
 	}
@@ -392,19 +731,49 @@ func (s *Server) writeTranslatedResponse(
 		return
 	}
 	var (
-		out           []byte
-		inTok, outTok int64
-		metered       bool
+		out   []byte
+		stats usageStats
 	)
 	switch mode {
 	case translateMessagesToChat:
-		out, inTok, outTok, metered, err = translateChatToMessagesResponse(raw, log.Model)
+		b, in, o, met, e2 := translateChatToMessagesResponse(raw, log.Model)
+		out, stats, err = b, usageStats{input: in, output: o, reported: met}, e2
 	case translateResponsesToChat:
-		out, inTok, outTok, metered, err = translateChatToResponsesResponse(raw, log.Model)
+		b, in, o, met, e2 := translateChatToResponsesResponse(raw, log.Model)
+		out, stats, err = b, usageStats{input: in, output: o, reported: met}, e2
 	case translateChatToMessages:
-		out, inTok, outTok, metered, err = translateMessagesToChatResponse(raw, log.Model)
+		b, in, o, met, e2 := translateMessagesToChatResponse(raw, log.Model)
+		out, stats, err = b, usageStats{input: in, output: o, reported: met}, e2
 	case translateResponsesToMessages:
-		out, inTok, outTok, metered, err = translateMessagesToResponsesResponse(raw, log.Model)
+		b, in, o, met, e2 := translateMessagesToResponsesResponse(raw, log.Model)
+		out, stats, err = b, usageStats{input: in, output: o, reported: met}, e2
+	case translateGeminiToChat:
+		out, stats, err = translateChatToGeminiResponse(raw, log.Model)
+	case translateGeminiToMessages:
+		chatJSON, _, _, _, e1 := translateMessagesToChatResponse(raw, log.Model)
+		if e1 != nil {
+			err = e1
+		} else {
+			out, stats, err = translateChatToGeminiResponse(chatJSON, log.Model)
+		}
+	case translateChatToGemini:
+		out, stats, err = translateGeminiToChatResponse(raw, log.Model)
+	case translateResponsesToGemini:
+		chatJSON, st, e1 := translateGeminiToChatResponse(raw, log.Model)
+		if e1 != nil {
+			err = e1
+		} else {
+			b, _, _, _, e2 := translateChatToResponsesResponse(chatJSON, log.Model)
+			out, stats, err = b, st, e2
+		}
+	case translateMessagesToGemini:
+		chatJSON, st, e1 := translateGeminiToChatResponse(raw, log.Model)
+		if e1 != nil {
+			err = e1
+		} else {
+			b, _, _, _, e2 := translateChatToMessagesResponse(chatJSON, log.Model)
+			out, stats, err = b, st, e2
+		}
 	}
 	if err != nil {
 		http.Error(w, "Provider unavailable", 502)
@@ -418,6 +787,6 @@ func (s *Server) writeTranslatedResponse(
 		log.Status = 499
 		return
 	}
-	s.recordUsage(e, usageStats{input: inTok, output: outTok, reported: metered}, log)
+	s.recordUsage(e, spec, stats, started, log)
 	log.Status = code
 }

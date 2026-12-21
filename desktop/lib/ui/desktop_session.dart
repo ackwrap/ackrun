@@ -1313,6 +1313,13 @@ class DesktopSession extends ChangeNotifier {
       case 'geo.sync':
       case 'geo.sync_all':
         if (page == DesktopPage.routing) _workspaceUpdates.add(event);
+      case 'ai.gateway':
+      case 'ai.provider':
+      case 'ai.route':
+      case 'ai.request':
+      case 'ai.quota':
+      case 'ai.budget':
+        if (page == DesktopPage.aiWorkbench) _workspaceUpdates.add(event);
       case 'node_group.updated':
         connection.nodeGroupRevision++;
         if (page == DesktopPage.nodes) notifyListeners();

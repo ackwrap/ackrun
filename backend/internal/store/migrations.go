@@ -56,6 +56,9 @@ const aiRoutesSchema = `CREATE TABLE IF NOT EXISTS ai_routes (
 const aiRequestsSchema = `CREATE TABLE IF NOT EXISTS ai_requests (
  id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, data TEXT NOT NULL
 )`
+const aiSettingsSchema = `CREATE TABLE IF NOT EXISTS ai_settings (
+ id INTEGER PRIMARY KEY CHECK(id=1), config BLOB NOT NULL
+)`
 
 func (s *Store) migrate() error {
 	migrations := []string{
