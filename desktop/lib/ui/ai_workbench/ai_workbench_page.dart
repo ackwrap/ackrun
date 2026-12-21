@@ -528,7 +528,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               children: [
                 for (final label
                     in open
-                        ? [strings.aiOpenClient, strings.aiChatClient]
+                        ? [
+                            strings.aiOpenClient,
+                            strings.aiChatClient,
+                            strings.aiMessagesTranslatedClient,
+                          ]
                         : [strings.aiMessagesClient])
                   _tag(context, label),
               ],

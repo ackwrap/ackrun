@@ -14,6 +14,14 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
+type translateMode int
+
+const (
+	translateNone translateMode = iota
+	translateMessagesToChat
+	translateResponsesToChat
+)
+
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models bool) {
 	started := time.Now()
 	log := model.AIRequest{Time: started.UnixMilli(), Path: r.URL.Path, Route: p.Name, Status: 502}
@@ -27,18 +35,19 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 			s.record(log)
 		}
 	}()
-	var payload []byte
+
+	var rawPayload []byte
 	var fields map[string]json.RawMessage
 	if !models {
 		var err error
-		payload, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
+		rawPayload, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
 		if err != nil {
 			log.Status = 413
 			http.Error(w, "Cannot read request", 413)
 			return
 		}
 		if p.Entries[0].Model != "" {
-			if json.Unmarshal(payload, &fields) != nil || fields == nil {
+			if json.Unmarshal(rawPayload, &fields) != nil || fields == nil {
 				log.Status = 400
 				http.Error(w, "Invalid request", 400)
 				return
@@ -47,11 +56,17 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 			var head struct {
 				Model string `json:"model"`
 			}
-			if json.Unmarshal(payload, &head) == nil && len(head.Model) <= 256 && !strings.Contains(head.Model, "://") && strings.IndexFunc(head.Model, unicode.IsControl) < 0 {
+			if json.Unmarshal(rawPayload, &head) == nil && len(head.Model) <= 256 && !strings.Contains(head.Model, "://") && strings.IndexFunc(head.Model, unicode.IsControl) < 0 {
 				log.Model = head.Model
 			}
 		}
 	}
+
+	directTranslate := translateNone
+	if !models && r.URL.Path == "/v1/messages" && p.Entries[0].Provider.Protocol == "openai" {
+		directTranslate = translateMessagesToChat
+	}
+
 	count := len(p.Entries)
 	first := 0
 	if models {
@@ -59,6 +74,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 	} else if p.RoundRobin {
 		first = int((s.next.Add(1) - 1) % uint64(count))
 	}
+
 	for attempt := 0; attempt < count; attempt++ {
 		if r.Context().Err() != nil || s.lifetime.Err() != nil {
 			log.Status = 499
@@ -67,97 +83,246 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 		e := p.Entries[(first+attempt)%count]
 		log.Provider = e.Provider.Name
 		log.Attempts = attempt + 1
-		if fields != nil {
-			log.Model = e.Model
-			fields["model"], _ = json.Marshal(e.Model)
-			var err error
-			payload, err = json.Marshal(fields)
+
+		mode := directTranslate
+		var attemptPayload []byte
+		var upstreamPath string
+		if mode == translateMessagesToChat {
+			body, _, modelName, err := translateMessagesToChatRequest(rawPayload, e.Model)
 			if err != nil {
 				log.Status = 400
 				http.Error(w, "Invalid request", 400)
 				return
 			}
+			log.Model = modelName
+			attemptPayload = body
+			upstreamPath = "/chat/completions"
+		} else {
+			attemptPayload = rawPayload
+			upstreamPath = strings.TrimPrefix(r.URL.Path, "/v1")
+			if fields != nil {
+				log.Model = e.Model
+				fields["model"], _ = json.Marshal(e.Model)
+				var err error
+				attemptPayload, err = json.Marshal(fields)
+				if err != nil {
+					log.Status = 400
+					http.Error(w, "Invalid request", 400)
+					return
+				}
+			}
 		}
-		req, err := http.NewRequestWithContext(r.Context(), r.Method, e.Provider.BaseURL+strings.TrimPrefix(r.URL.Path, "/v1"), bytes.NewReader(payload))
-		if err != nil {
-			log.Status = 400
-			http.Error(w, "Invalid request", 400)
+
+		resp, statusCode, done := s.sendAttempt(w, r, e, upstreamPath, attemptPayload, &log)
+		if done {
 			return
 		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", r.Header.Get("Accept"))
-		e.authorize(req, r.Header.Get("Anthropic-Version"))
-		resp, err := s.client.Do(req)
-		if err != nil {
-			// A transport error can occur after the provider accepted the request.
-			// Only retry a definitive rejection, never an ambiguous disconnect.
-			log.Status = 502
-			if r.Context().Err() != nil {
-				log.Status = 499
+
+		// Native same-protocol /v1/responses stays transparent when supported;
+		// only fall back to Responses -> Chat when the upstream explicitly
+		// rejects /v1/responses as unsupported before any response body is sent.
+		if mode == translateNone && !models && r.URL.Path == "/v1/responses" &&
+			e.Provider.Protocol == "openai" &&
+			(statusCode == 404 || statusCode == 405 || statusCode == 501) {
+			resp.Body.Close()
+			body, _, modelName, err := translateResponsesToChatRequest(rawPayload, e.Model)
+			if err != nil {
+				log.Status = 400
+				http.Error(w, "Invalid request", 400)
 				return
 			}
-			http.Error(w, "Provider unavailable", 502)
-			return
+			log.Model = modelName
+			mode = translateResponsesToChat
+			resp, statusCode, done = s.sendAttempt(w, r, e, "/chat/completions", body, &log)
+			if done {
+				return
+			}
 		}
-		code := resp.StatusCode
-		if attempt+1 < count && (code == 429 || code == 503) {
+
+		if attempt+1 < count && (statusCode == 429 || statusCode == 503) {
 			resp.Body.Close()
 			continue
 		}
 		defer resp.Body.Close()
-		if code >= 300 {
-			if code < 400 {
-				code = 502
+		if statusCode >= 300 {
+			if statusCode < 400 {
+				statusCode = 502
 			}
-			log.Status = code
-			http.Error(w, http.StatusText(code), code)
+			log.Status = statusCode
+			http.Error(w, http.StatusText(statusCode), statusCode)
 			return
 		}
+
+		if mode != translateNone {
+			s.writeTranslatedResponse(w, resp, statusCode, mode, e, started, &log)
+			return
+		}
+
+		s.writePassthroughResponse(w, resp, statusCode, models, e, started, &log)
+		return
+	}
+}
+
+func (s *Server) sendAttempt(
+	w http.ResponseWriter,
+	r *http.Request,
+	e Entry,
+	upstreamPath string,
+	payload []byte,
+	log *model.AIRequest,
+) (*http.Response, int, bool) {
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, e.Provider.BaseURL+upstreamPath, bytes.NewReader(payload))
+	if err != nil {
+		log.Status = 400
+		http.Error(w, "Invalid request", 400)
+		return nil, 400, true
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", r.Header.Get("Accept"))
+	e.authorize(req, r.Header.Get("Anthropic-Version"))
+	resp, err := s.client.Do(req)
+	if err != nil {
+		// A transport error can occur after the provider accepted the request.
+		// Only retry a definitive rejection, never an ambiguous disconnect.
 		log.Status = 502
-		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.WriteHeader(code)
-		stream := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
-		var usage meter
-		buf := make([]byte, 32<<10)
-		firstByte := true
-		for {
-			n, err := resp.Body.Read(buf)
-			if n > 0 {
-				if firstByte {
-					log.First = time.Since(started).Milliseconds()
-					firstByte = false
-				}
-				if _, e := w.Write(buf[:n]); e != nil {
-					log.Status = 499
-					return
-				}
-				if stream && http.NewResponseController(w).Flush() != nil {
-					log.Status = 499
-					return
-				}
-				if !models {
-					usage.feed(buf[:n], stream)
-				}
+		if r.Context().Err() != nil {
+			log.Status = 499
+			return nil, 499, true
+		}
+		http.Error(w, "Provider unavailable", 502)
+		return nil, 502, true
+	}
+	return resp, resp.StatusCode, false
+}
+
+func (s *Server) recordUsage(e Entry, inTok, outTok int64, metered bool, log *model.AIRequest) {
+	if !metered {
+		return
+	}
+	s.input.Add(inTok)
+	s.output.Add(outTok)
+	s.metered.Add(1)
+	log.Input, log.Output, log.Metered = inTok, outTok, true
+	log.Priced = e.Provider.InputPrice > 0 && e.Provider.OutputPrice > 0
+	if log.Priced {
+		log.Cost = (float64(log.Input)*e.Provider.InputPrice + float64(log.Output)*e.Provider.OutputPrice) / 1e6
+	}
+}
+
+func (s *Server) writePassthroughResponse(
+	w http.ResponseWriter,
+	resp *http.Response,
+	code int,
+	models bool,
+	e Entry,
+	started time.Time,
+	log *model.AIRequest,
+) {
+	log.Status = 502
+	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(code)
+	stream := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	var usage meter
+	buf := make([]byte, 32<<10)
+	firstByte := true
+	for {
+		n, err := resp.Body.Read(buf)
+		if n > 0 {
+			if firstByte {
+				log.First = time.Since(started).Milliseconds()
+				firstByte = false
 			}
-			if err == io.EOF {
-				usage.finish()
-				if usage.reported {
-					s.input.Add(usage.input)
-					s.output.Add(usage.output)
-					s.metered.Add(1)
-					log.Input, log.Output, log.Metered = usage.input, usage.output, true
-					log.Priced = e.Provider.InputPrice > 0 && e.Provider.OutputPrice > 0
-					if log.Priced {
-						log.Cost = (float64(log.Input)*e.Provider.InputPrice + float64(log.Output)*e.Provider.OutputPrice) / 1e6
-					}
-				}
-				log.Status = code
+			if _, e := w.Write(buf[:n]); e != nil {
+				log.Status = 499
 				return
 			}
-			if err != nil {
-				panic(http.ErrAbortHandler)
+			if stream && http.NewResponseController(w).Flush() != nil {
+				log.Status = 499
+				return
+			}
+			if !models {
+				usage.feed(buf[:n], stream)
 			}
 		}
+		if err == io.EOF {
+			usage.finish()
+			s.recordUsage(e, usage.input, usage.output, usage.reported, log)
+			log.Status = code
+			return
+		}
+		if err != nil {
+			panic(http.ErrAbortHandler)
+		}
 	}
+}
+
+func (s *Server) writeTranslatedResponse(
+	w http.ResponseWriter,
+	resp *http.Response,
+	code int,
+	mode translateMode,
+	e Entry,
+	started time.Time,
+	log *model.AIRequest,
+) {
+	log.Status = 502
+	stream := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	if stream {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(code)
+		firstByte := func() {
+			log.First = time.Since(started).Milliseconds()
+		}
+		var (
+			inTok, outTok int64
+			metered       bool
+			err           error
+		)
+		switch mode {
+		case translateMessagesToChat:
+			inTok, outTok, metered, err = streamChatToMessages(w, resp.Body, log.Model, firstByte)
+		case translateResponsesToChat:
+			inTok, outTok, metered, err = streamChatToResponses(w, resp.Body, log.Model, firstByte)
+		}
+		if err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		s.recordUsage(e, inTok, outTok, metered, log)
+		log.Status = code
+		return
+	}
+
+	const maxResponseBytes = 32 << 20
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil || len(raw) > maxResponseBytes {
+		http.Error(w, "Provider unavailable", 502)
+		return
+	}
+	var (
+		out           []byte
+		inTok, outTok int64
+		metered       bool
+	)
+	switch mode {
+	case translateMessagesToChat:
+		out, inTok, outTok, metered, err = translateChatToMessagesResponse(raw, log.Model)
+	case translateResponsesToChat:
+		out, inTok, outTok, metered, err = translateChatToResponsesResponse(raw, log.Model)
+	}
+	if err != nil {
+		http.Error(w, "Provider unavailable", 502)
+		return
+	}
+	log.First = time.Since(started).Milliseconds()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(code)
+	if _, err := w.Write(out); err != nil {
+		log.Status = 499
+		return
+	}
+	s.recordUsage(e, inTok, outTok, metered, log)
+	log.Status = code
 }

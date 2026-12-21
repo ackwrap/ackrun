@@ -135,7 +135,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
 
   Future<void> _openCliConfigureDialog(AiClientStatus status) async {
     final matchingGateway =
-        running && _runningProtocol == status.client.protocol;
+        running && status.client.supportsGatewayProtocol(_runningProtocol);
     final initialMode = matchingGateway
         ? AiClientMode.gateway
         : status.detectedMode == AiClientDetectedMode.direct

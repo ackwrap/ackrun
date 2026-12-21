@@ -85,6 +85,14 @@ func TestAIGatewayLifecycle(t *testing.T) {
 				fmt.Fprint(w, "data: last\n\n")
 			case <-r.Context().Done():
 			}
+		case "/v1/chat/completions":
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(body), `"translate-probe"`) {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"id":"c-1","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"translated"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":4}}`)
+				return
+			}
+			http.Error(w, "fake-upstream", 429)
 		default:
 			http.Error(w, "fake-upstream", 429)
 		}
@@ -131,7 +139,7 @@ func TestAIGatewayLifecycle(t *testing.T) {
 		return res
 	}
 	send("/models", "invalid", 401)
-	send("/messages", s.AccessKey, 404)
+	send("/messages/count_tokens", s.AccessKey, 404)
 	send("/models", s.AccessKey, 200)
 	res := send("/responses", s.AccessKey, 200)
 	reader := bufio.NewReader(res.Body)
@@ -148,6 +156,20 @@ func TestAIGatewayLifecycle(t *testing.T) {
 	}
 	if status := call("/status", "", 200); status.Requests != 3 || status.Failed != 1 {
 		t.Fatal("request counters")
+	}
+	msgReq, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/v1/messages", port), strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"translate-probe"}]}`))
+	msgReq.Header.Set("X-Api-Key", s.AccessKey)
+	msgRes, err := (&http.Client{Timeout: 4 * time.Second}).Do(msgReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { msgRes.Body.Close() })
+	msgData, _ := io.ReadAll(msgRes.Body)
+	if msgRes.StatusCode != 200 || !strings.Contains(string(msgData), `"translated"`) {
+		t.Fatalf("cross-protocol /v1/messages got %d: %s", msgRes.StatusCode, msgData)
+	}
+	if status := call("/status", "", 200); status.Requests != 4 || status.Input != 3 || status.Output != 4 || status.Metered != 1 {
+		t.Fatalf("cross-protocol counters: %+v", status)
 	}
 	call("/stop", "", 200)
 	next := call("/start", strings.Replace(cfg, providers[0].ID, providers[1].ID, 1), 200)

@@ -14,6 +14,13 @@ enum AiCliClient {
   final String id;
   final String displayName;
   final String protocol;
+
+  /// Claude Code works natively with Anthropic gateways and via Messages -> Chat
+  /// translation with OpenAI-compatible gateways. Codex requires OpenAI gateways
+  /// (native /v1/responses or Responses -> Chat fallback).
+  bool supportsGatewayProtocol(String gatewayProtocol) =>
+      gatewayProtocol == protocol ||
+      (this == claudeCode && gatewayProtocol == 'openai');
 }
 
 enum AiClientMode {
@@ -486,7 +493,7 @@ class AiClientIntegrator {
           request.gatewayPort == null ||
           request.gatewayPort! < 1 ||
           request.gatewayPort! > 65535 ||
-          request.gatewayProtocol != request.client.protocol) {
+          !request.client.supportsGatewayProtocol(request.gatewayProtocol)) {
         blocking = AiClientConflictKind.protocolMismatch;
         conflicts.add(AiClientConflictKind.protocolMismatch);
       } else if (request.gatewayAccessKey == null ||

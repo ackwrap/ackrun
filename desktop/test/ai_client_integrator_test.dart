@@ -232,19 +232,33 @@ void main() {
         }),
       );
 
-      // Protocol mismatch blocks apply.
-      final mismatch = await integrator.preview(
+      // Codex still blocks Anthropic-only gateway until reverse translation exists.
+      final codexMismatch = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.codex,
+          mode: AiClientMode.gateway,
+          gatewayRunning: true,
+          gatewayProtocol: 'anthropic',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'gw-token',
+        ),
+      );
+      expect(codexMismatch.canApply, isFalse);
+      expect(codexMismatch.blockingIssue, AiClientConflictKind.protocolMismatch);
+
+      // Claude Code supports OpenAI-compatible gateways via Messages -> Chat translation.
+      final translatedOpenAI = await integrator.preview(
         const AiClientApplyRequest(
           client: AiCliClient.claudeCode,
           mode: AiClientMode.gateway,
           gatewayRunning: true,
           gatewayProtocol: 'openai',
           gatewayPort: 3426,
-          gatewayAccessKey: 'gw-token',
+          gatewayAccessKey: 'gw-token-openai',
         ),
       );
-      expect(mismatch.canApply, isFalse);
-      expect(mismatch.blockingIssue, AiClientConflictKind.protocolMismatch);
+      expect(translatedOpenAI.canApply, isTrue);
+      expect(translatedOpenAI.targetBaseUrl, 'http://127.0.0.1:3426');
 
       // Missing key blocks apply.
       final missingKey = await integrator.preview(
