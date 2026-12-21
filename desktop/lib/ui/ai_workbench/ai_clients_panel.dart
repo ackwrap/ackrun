@@ -84,9 +84,12 @@ extension _CliIntegrations on _AiWorkbenchPageState {
             children: [
               _tag(
                 context,
-                status.client.protocol == 'openai'
-                    ? strings.aiOpen
-                    : 'Anthropic',
+                switch (status.client.protocol) {
+                  'openai' => strings.aiOpen,
+                  'anthropic' => 'Anthropic',
+                  'gemini' => strings.aiGemini,
+                  _ => status.client.protocol,
+                },
               ),
               if (status.hasOfficialOAuth)
                 _tag(context, strings.aiCliOAuthDetected, active: true),
@@ -275,8 +278,28 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
   String? _error;
   bool _busy = false;
 
+  void _invalidatePreview() {
+    if (_plan != null || _error != null) {
+      setState(() {
+        _plan = null;
+        _error = null;
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _baseUrl.addListener(_invalidatePreview);
+    _apiKey.addListener(_invalidatePreview);
+    _model.addListener(_invalidatePreview);
+  }
+
   @override
   void dispose() {
+    _baseUrl.removeListener(_invalidatePreview);
+    _apiKey.removeListener(_invalidatePreview);
+    _model.removeListener(_invalidatePreview);
     _baseUrl.dispose();
     _apiKey.dispose();
     _model.dispose();
@@ -378,9 +401,13 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
                 advancedTextField(
                   strings.aiCliDirectUrl,
                   _baseUrl,
-                  hint: widget.status.client == AiCliClient.codex
-                      ? 'https://api.openai.com/v1'
-                      : 'https://api.anthropic.com',
+                  hint: switch (widget.status.client) {
+                    AiCliClient.codex => 'https://api.openai.com/v1',
+                    AiCliClient.claudeCode => 'https://api.anthropic.com',
+                    AiCliClient.geminiCli =>
+                      'https://generativelanguage.googleapis.com/v1beta',
+                    AiCliClient.openCode => 'https://api.openai.com/v1',
+                  },
                   enabled: !_busy,
                 ),
                 advancedTextField(

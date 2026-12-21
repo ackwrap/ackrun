@@ -151,16 +151,20 @@ type AIRequest struct {
 	FailoverReason string  `json:"failover_reason,omitempty"`
 }
 type AIDay struct {
-	Day        string  `json:"day"`
-	Count      int     `json:"count"`
-	Failed     int     `json:"failed"`
-	Input      int64   `json:"input_tokens"`
-	Output     int64   `json:"output_tokens"`
-	CacheRead  int64   `json:"cache_read_tokens,omitempty"`
-	CacheWrite int64   `json:"cache_write_tokens,omitempty"`
-	Cost       float64 `json:"cost"`
-	Priced     int     `json:"priced"`
-	Metered    int     `json:"metered"`
+	Day             string  `json:"day"`
+	Count           int     `json:"count"`
+	Failed          int     `json:"failed"`
+	Input           int64   `json:"input_tokens"`
+	Output          int64   `json:"output_tokens"`
+	CacheRead       int64   `json:"cache_read_tokens,omitempty"`
+	CacheWrite      int64   `json:"cache_write_tokens,omitempty"`
+	Cost            float64 `json:"cost"`
+	Priced          int     `json:"priced"`
+	Metered         int     `json:"metered"`
+	FirstByteSum    int64   `json:"first_byte_sum_ms,omitempty"`
+	FirstByteCount  int     `json:"first_byte_count,omitempty"`
+	SpeedSum        float64 `json:"speed_sum,omitempty"`
+	SpeedCount      int     `json:"speed_count,omitempty"`
 }
 type AIHistory struct {
 	Recent []AIRequest `json:"recent"`

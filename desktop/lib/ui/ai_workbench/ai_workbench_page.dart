@@ -19,6 +19,7 @@ part 'ai_history.dart';
 typedef AiCall = Future<Object?> Function(
   ManagementRoute route, {
   Object? body,
+  Map<String, String>? query,
 });
 typedef _Row = Map<String, dynamic>;
 List<_Row> _rows(Object? items) =>
@@ -53,7 +54,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   int _revision = 0;
   final _port = TextEditingController(text: '3426');
   StreamSubscription<RealtimeEvent>? _realtimeSub;
-  Timer? _realtimeDebounce;
+  Timer? _realtimeTimer;
+  bool _realtimePending = false;
+  final int _historyDays = 90;
 
   AiClientIntegrator get _integrator =>
       widget.clientIntegrator ?? const AiClientIntegrator();
@@ -101,9 +104,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     _realtimeSub?.cancel();
     _realtimeSub = widget.realtimeEvents?.listen((event) {
       if (!event.type.startsWith('ai.')) return;
-      _realtimeDebounce?.cancel();
-      _realtimeDebounce = Timer(const Duration(milliseconds: 300), () {
-        if (mounted && !_busy) _refresh();
+      _realtimePending = true;
+      if (_busy || _realtimeTimer != null) return;
+      _realtimeTimer = Timer(const Duration(milliseconds: 350), () {
+        _realtimeTimer = null;
+        if (!mounted || !_realtimePending) return;
+        if (_busy) return;
+        _realtimePending = false;
+        _refresh();
       });
     });
   }
@@ -134,7 +142,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
   @override
   void dispose() {
-    _realtimeDebounce?.cancel();
+    _realtimeTimer?.cancel();
     _realtimeSub?.cancel();
     _port.dispose();
     super.dispose();
@@ -177,7 +185,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       if (route == ManagementRoute.getAiStatus && available) {
         try {
           final history = _Row.from(
-            await call(ManagementRoute.getAiHistory) as Map,
+            await call(
+              ManagementRoute.getAiHistory,
+              query: {'days': '$_historyDays'},
+            ) as Map,
           );
           if (!mounted || revision != _revision) return;
           _history = history;
@@ -196,7 +207,17 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ? strings.aiUnavailable
           : advancedToolError(e);
     } finally {
-      if (mounted && revision == _revision) setState(() => _busy = false);
+      if (mounted && revision == _revision) {
+        setState(() => _busy = false);
+        if (_realtimePending && _realtimeTimer == null) {
+          _realtimeTimer = Timer(const Duration(milliseconds: 350), () {
+            _realtimeTimer = null;
+            if (!mounted || !_realtimePending || _busy) return;
+            _realtimePending = false;
+            _refresh();
+          });
+        }
+      }
     }
   }
 

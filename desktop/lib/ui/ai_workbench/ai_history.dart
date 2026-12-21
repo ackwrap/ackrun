@@ -7,6 +7,46 @@ String _count(num value) => value.toInt().toString().replaceAllMapped(
 String _cost(num value) => 'USD ${value.toStringAsFixed(value < 0.01 ? 5 : 2)}';
 String _date(DateTime d) => d.toIso8601String().substring(0, 10);
 
+String _formatQuotaNumber(num v) =>
+    v == v.roundToDouble() ? _count(v) : v.toStringAsFixed(2);
+
+String _formatResetCountdown(int resetsAtEpochSec) {
+  if (resetsAtEpochSec <= 0) return '';
+  final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  final diff = resetsAtEpochSec - nowSec;
+  if (diff <= 0) return '';
+  final days = diff ~/ 86400;
+  final hours = (diff % 86400) ~/ 3600;
+  final mins = (diff % 3600) ~/ 60;
+  if (days > 0) return '${days}d ${hours}h';
+  if (hours > 0) return '${hours}h ${mins}m';
+  return '${mins < 1 ? 1 : mins}m';
+}
+
+String _quotaWindowSummary(_Row w) {
+  final parts = <String>[
+    '${(w['used_percent'] as num? ?? 0).toStringAsFixed(1)}%',
+  ];
+  final amount = w['amount'] as num? ?? 0;
+  final limit = w['limit'] as num? ?? 0;
+  final unit = (w['unit'] as String? ?? '').trim();
+  if (limit > 0) {
+    final unitSuffix = unit.isEmpty ? '' : ' $unit';
+    parts.add(
+      '${_formatQuotaNumber(amount)} / ${_formatQuotaNumber(limit)}$unitSuffix',
+    );
+  } else if (amount > 0) {
+    final unitSuffix = unit.isEmpty ? '' : ' $unit';
+    parts.add('${_formatQuotaNumber(amount)}$unitSuffix');
+  }
+  final resetsAt = (w['resets_at'] as num? ?? 0).toInt();
+  final countdown = _formatResetCountdown(resetsAt);
+  if (countdown.isNotEmpty) {
+    parts.add('↻ $countdown');
+  }
+  return parts.join('  ·  ');
+}
+
 class _AiTrend extends StatefulWidget {
   const _AiTrend({
     required this.days,
@@ -45,20 +85,37 @@ class _AiTrendState extends State<_AiTrend> {
     final successRate = totalReq > 0
         ? '${((totalReq - totalFailed) * 100 / totalReq).toStringAsFixed(1)}%'
         : '—';
-    final firstBytes = [
+    final fbSum = total('first_byte_sum_ms');
+    final fbCount = total('first_byte_count');
+    final spdSum = total('speed_sum');
+    final spdCount = total('speed_count');
+    final sinceMs = DateTime(
+      today.year,
+      today.month,
+      today.day - (window - 1),
+    ).millisecondsSinceEpoch;
+    final windowedRecent = [
       for (final r in widget.recent)
+        if ((r['time'] as num? ?? 0) >= sinceMs) r,
+    ];
+    final firstBytes = [
+      for (final r in windowedRecent)
         if ((r['first_byte_ms'] as num? ?? 0) > 0)
           (r['first_byte_ms'] as num).toDouble(),
     ];
     final speeds = [
-      for (final r in widget.recent)
+      for (final r in windowedRecent)
         if ((r['tokens_per_sec'] as num? ?? 0) > 0)
           (r['tokens_per_sec'] as num).toDouble(),
     ];
-    final avgFirst = firstBytes.isEmpty
+    final avgFirst = fbCount > 0
+        ? '${(fbSum / fbCount).round()} ms'
+        : firstBytes.isEmpty
         ? '—'
         : '${(firstBytes.reduce((a, b) => a + b) / firstBytes.length).round()} ms';
-    final avgSpeed = speeds.isEmpty
+    final avgSpeed = spdCount > 0
+        ? '${(spdSum / spdCount).toStringAsFixed(1)} tok/s'
+        : speeds.isEmpty
         ? '—'
         : '${(speeds.reduce((a, b) => a + b) / speeds.length).toStringAsFixed(1)} tok/s';
     final todaySpent = value(_date(today), 'cost');
@@ -250,13 +307,22 @@ class _AiRequestsState extends State<_AiRequests> {
     final matches = widget.rows
         .where(
           (r) =>
-              (!failed || r['status'] >= 400) &&
+              (!failed || (r['status'] as num? ?? 0) >= 400) &&
               [
                 'provider',
                 'route',
                 'status',
                 'model',
-              ].any((key) => r[key].toString().toLowerCase().contains(query)),
+                'requested_model',
+                'client',
+                'protocol',
+                'path',
+                'failover_reason',
+              ].any(
+                (key) => (r[key] ?? '').toString().toLowerCase().contains(
+                  query,
+                ),
+              ),
         )
         .toList();
     final pages = (matches.length / 12).ceil();
@@ -552,7 +618,7 @@ class _AiQuotasCardState extends State<_AiQuotasCard> {
                         children: [
                           Expanded(child: Text(w['name'] as String? ?? '')),
                           Text(
-                            '${(w['used_percent'] as num? ?? 0).toStringAsFixed(1)}%',
+                            _quotaWindowSummary(w),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],

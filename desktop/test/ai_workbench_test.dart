@@ -22,7 +22,11 @@ void main() {
         var probeCalls = 0;
         var starts = 0;
         var running = false;
-        Future<Object?> call(ManagementRoute route, {Object? body}) async {
+        Future<Object?> call(
+          ManagementRoute route, {
+          Object? body,
+          Map<String, String>? query,
+        }) async {
           if (route == ManagementRoute.postAiTestProvider) {
             probeCalls++;
             expect((body as Map)['id'], 'p1');
@@ -160,7 +164,7 @@ void main() {
         theme: ackwrapTheme(Brightness.light),
         home: Scaffold(
           body: AiWorkbenchPage(
-            call: (route, {body}) async => {'available': false},
+            call: (route, {body, query}) async => {'available': false},
             clientIntegrator: AiClientIntegrator(homeDirectoryOverride: home),
           ),
         ),
@@ -190,7 +194,11 @@ void main() {
         final integrator = AiClientIntegrator(homeDirectoryOverride: home);
 
         var running = false;
-        Future<Object?> call(ManagementRoute route, {Object? body}) async {
+        Future<Object?> call(
+          ManagementRoute route, {
+          Object? body,
+          Map<String, String>? query,
+        }) async {
           if (route == ManagementRoute.postAiStart) running = true;
           if (route == ManagementRoute.postAiStop) running = false;
           return {
@@ -285,4 +293,184 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'Phase 1 fixes: preview invalidation, 90d query, Gemini tag, quotas, client search',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1120, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final home = Directory.systemTemp.createTempSync('ackwrap_ai_p1_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+
+      final historyQueries = <Map<String, String>?>[];
+      final now = DateTime.now();
+      final today = now.toIso8601String().substring(0, 10);
+      final resetFuture = now.millisecondsSinceEpoch ~/ 1000 + 7200;
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        if (route == ManagementRoute.getAiHistory) {
+          historyQueries.add(query);
+          return {
+            'days': [
+              {
+                'day': today,
+                'count': 2,
+                'failed': 0,
+                'input_tokens': 100,
+                'output_tokens': 50,
+                'cost': 0.02,
+                'priced': 2,
+                'metered': 2,
+                'first_byte_sum_ms': 400,
+                'first_byte_count': 2,
+                'speed_sum': 80.0,
+                'speed_count': 2,
+              },
+            ],
+            'recent': [
+              {
+                'time': now.millisecondsSinceEpoch,
+                'client': 'Codex',
+                'protocol': 'openai',
+                'provider': 'OpenAI',
+                'route': '',
+                'requested_model': 'alias-fast',
+                'model': 'gpt-5',
+                'path': '/v1/responses',
+                'status': 200,
+                'duration_ms': 500,
+                'first_byte_ms': 200,
+                'tokens_per_sec': 40.0,
+                'input_tokens': 100,
+                'output_tokens': 50,
+                'metered': true,
+                'cost': 0.02,
+                'priced': true,
+                'attempts': 1,
+              },
+            ],
+          };
+        }
+        if (route == ManagementRoute.getAiQuotas) {
+          return {
+            'providers': [
+              {
+                'provider_id': 'p1',
+                'provider_name': 'Kimi Code',
+                'supported': true,
+                'plan': 'Pro',
+                'windows': [
+                  {
+                    'name': '5h window',
+                    'used_percent': 25.0,
+                    'amount': 50,
+                    'limit': 200,
+                    'unit': 'req',
+                    'resets_at': resetFuture,
+                  },
+                ],
+              },
+            ],
+          };
+        }
+        return {
+          'available': true,
+          'workspace': {
+            'providers': [
+              {
+                'id': 'p1',
+                'name': 'OpenAI',
+                'protocol': 'openai',
+                'models': ['gpt-5'],
+                'enabled': true,
+              },
+            ],
+            'routes': [],
+          },
+          'source': 'p1',
+          'running': true,
+          'requests': 2,
+          'instance': 'p1-instance',
+          'metered': 2,
+          'input_tokens': 100,
+          'output_tokens': 50,
+          'failed': 0,
+          'port': 3426,
+          'protocol': 'openai',
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(
+                call: call,
+                clientIntegrator: integrator,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 90-day history query param is passed
+      expect(historyQueries, isNotEmpty);
+      expect(historyQueries.first?['days'], '90');
+
+      // 2. Clients tab shows Gemini protocol tag and invalidates preview on edit
+      await tester.tap(find.byKey(const ValueKey('ai-tab-clients')));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.aiGemini), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-cli-config-codex')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-cli-config-codex')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-cli-mode-direct')));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), 'https://api.openai.com/v1');
+      await tester.enterText(fields.at(1), 'sk-test-synthetic-123');
+      await tester.enterText(fields.at(2), 'gpt-5');
+      await tester.tap(find.byKey(const ValueKey('ai-cli-preview-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-cli-apply-btn')), findsOneWidget);
+      // Editing model must invalidate preview and hide apply button
+      await tester.enterText(fields.at(2), 'gpt-5-mini');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-cli-apply-btn')), findsNothing);
+      await tester.tap(find.text(strings.aiCancel));
+      await tester.pumpAndSettle();
+
+      // 3. Usage tab shows period-consistent avg speed/TTFT & detailed quota
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-usage')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-usage')));
+      await tester.pumpAndSettle();
+      expect(find.text('200 ms'), findsOneWidget);
+      expect(find.text('40.0 tok/s'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-quotas-check')));
+      await tester.tap(find.byKey(const ValueKey('ai-quotas-check')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('50 / 200 req'), findsOneWidget);
+      expect(find.textContaining('↻'), findsOneWidget);
+
+      // 4. History tab searches by client name
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-history')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-history')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'codex');
+      await tester.pumpAndSettle();
+      expect(find.text('alias-fast → gpt-5'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

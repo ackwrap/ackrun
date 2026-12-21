@@ -181,7 +181,11 @@ func (s *Store) AIHistory(windowDays int) (model.AIHistory, error) {
  coalesce(sum(json_extract(data,'$.cache_read_tokens')),0),
  coalesce(sum(json_extract(data,'$.cache_write_tokens')),0),
  sum(json_extract(data,'$.cost')),
- sum(json_extract(data,'$.priced')),sum(json_extract(data,'$.metered'))
+ sum(json_extract(data,'$.priced')),sum(json_extract(data,'$.metered')),
+ coalesce(sum(CASE WHEN json_extract(data,'$.first_byte_ms')>0 THEN json_extract(data,'$.first_byte_ms') ELSE 0 END),0),
+ coalesce(sum(CASE WHEN json_extract(data,'$.first_byte_ms')>0 THEN 1 ELSE 0 END),0),
+ coalesce(sum(CASE WHEN json_extract(data,'$.tokens_per_sec')>0 THEN json_extract(data,'$.tokens_per_sec') ELSE 0 END),0),
+ coalesce(sum(CASE WHEN json_extract(data,'$.tokens_per_sec')>0 THEN 1 ELSE 0 END),0)
  FROM ai_requests WHERE ts>=? GROUP BY 1 ORDER BY 1 DESC`, since)
 	if err != nil {
 		return h, err
@@ -189,7 +193,7 @@ func (s *Store) AIHistory(windowDays int) (model.AIHistory, error) {
 	defer days.Close()
 	for days.Next() {
 		var d model.AIDay
-		if err = days.Scan(&d.Day, &d.Count, &d.Failed, &d.Input, &d.Output, &d.CacheRead, &d.CacheWrite, &d.Cost, &d.Priced, &d.Metered); err != nil {
+		if err = days.Scan(&d.Day, &d.Count, &d.Failed, &d.Input, &d.Output, &d.CacheRead, &d.CacheWrite, &d.Cost, &d.Priced, &d.Metered, &d.FirstByteSum, &d.FirstByteCount, &d.SpeedSum, &d.SpeedCount); err != nil {
 			return h, err
 		}
 		h.Days = append(h.Days, d)
