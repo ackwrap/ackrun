@@ -165,8 +165,13 @@ func entryPricing(e Entry, spec *model.AIModelSpec) (inPrice, outPrice, cacheRea
 }
 
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models bool) {
+	s.forwardWithAuth(w, r, p, models, authResult{})
+}
+
+func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan, models bool, auth authResult) {
 	started := time.Now()
 	clientProto := detectClientProtocol(r.URL.Path)
+	clientID := detectClientID(r)
 	log := model.AIRequest{
 		Time:     started.UnixMilli(),
 		Client:   inferClientLabel(r),
@@ -175,12 +180,18 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 		Route:    p.Name,
 		Status:   502,
 	}
+	if auth.keyID != "" && auth.keyName != "" {
+		log.KeyName = auth.keyName
+	}
 	s.requests.Add(1)
 	defer func() {
 		if log.Status >= 400 {
 			s.failed.Add(1)
 		}
 		log.Duration = time.Since(started).Milliseconds()
+		if auth.keyID != "" && !models && log.Status < 400 {
+			s.recordKeyUsage(auth.keyID, log.Cost)
+		}
 		if s.record != nil && !models && r.URL.Path != "/v1/messages/count_tokens" {
 			s.record(log)
 		}
@@ -217,6 +228,11 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 		}
 		log.RequestedModel = requestedModel
 		log.Model = requestedModel
+		if statusCode, msg := s.checkKeyAllowance(auth, clientID, requestedModel, p.Name); statusCode != 0 {
+			log.Status = statusCode
+			http.Error(w, msg, statusCode)
+			return
+		}
 	}
 
 	sessionKey := ""

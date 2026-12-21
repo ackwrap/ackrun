@@ -10,6 +10,186 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     _updateState(() => _cliStatuses = statuses);
   }
 
+  List<_Row> get _clientBindings => _rows(workspaceSettings['client_bindings']);
+  List<_Row> get _profiles => _rows(workspaceSettings['profiles']);
+
+  _Row? _bindingFor(AiCliClient client) => _clientBindings
+      .where((b) => b['client'] == client.id && b['enabled'] == true)
+      .firstOrNull;
+
+  Future<void> _setClientBinding(AiCliClient client) async {
+    final existing = _bindingFor(client);
+    final picked = await _pickGlobalModel(
+      allowRoutes: true,
+      allowCustom: false,
+      initialValue:
+          (existing?['model'] as String?) ?? (existing?['source'] as String?),
+      title: '${client.displayName} · ${strings.aiBindingLabel}',
+    );
+    if (!mounted || picked == null) return;
+    final src = picked.isRoute ? picked.routeId! : (picked.providerId ?? '');
+    if (src.isEmpty) return;
+    final toast = strings.aiBindingSaved;
+    await _send(
+      ManagementRoute.postAiWorkspace,
+      body: {
+        'action': 'client_binding',
+        'client_binding': {
+          'client': client.id,
+          'source': src,
+          'model': picked.isRoute ? '' : picked.modelId,
+          'enabled': true,
+        },
+      },
+    );
+    if (mounted) AckwrapToastHost.show(context, toast);
+  }
+
+  Future<void> _clearClientBinding(AiCliClient client) async {
+    final toast = strings.aiBindingSaved;
+    await _send(
+      ManagementRoute.postAiWorkspace,
+      body: {
+        'action': 'client_binding',
+        'client_binding': {
+          'client': client.id,
+          'source': '',
+          'model': '',
+          'enabled': false,
+        },
+      },
+    );
+    if (mounted) AckwrapToastHost.show(context, toast);
+  }
+
+  Widget _profilesSection() {
+    final t = AckwrapTokens.of(context);
+    return AdvancedToolSection(
+      title: strings.aiProfilesTitle,
+      description: strings.aiProfilesHint,
+      actions: [
+        AckwrapActionButton(
+          key: const ValueKey('ai-profile-save-btn'),
+          label: strings.aiProfileSave,
+          icon: Icons.bookmark_add_outlined,
+          variant: AckwrapButtonVariant.primary,
+          onPressed: _busy ? null : _openSaveProfileDialog,
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          if (_profiles.isEmpty) Text(strings.aiProfileEmpty),
+          for (final p in _profiles)
+            Container(
+              key: ValueKey('ai-profile-card-${p['id']}'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                border: Border.all(color: t.line),
+                borderRadius: BorderRadius.circular(t.radiusSmall),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.layers_outlined, size: 18, color: t.accent),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 2,
+                      children: [
+                        Text(
+                          p['name'] as String? ?? '',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        if ((p['description'] as String? ?? '').isNotEmpty)
+                          Text(
+                            p['description'] as String,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if ((p['default_source'] as String? ?? '').isNotEmpty)
+                              _tag(
+                                context,
+                                '${_name(p['default_source'] as String)}${(p['default_model'] as String? ?? '').isNotEmpty ? ' / ${p['default_model']}' : ''}',
+                              ),
+                            for (final b in _rows(p['bindings']).where(
+                              (e) => e['enabled'] == true,
+                            ))
+                              _tag(
+                                context,
+                                '${b['client']}: ${_name(b['source'] as String? ?? '')}',
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  AckwrapActionButton(
+                    key: ValueKey('ai-profile-apply-${p['id']}'),
+                    label: strings.aiProfileApply,
+                    icon: Icons.play_arrow_rounded,
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            final toast = strings.aiProfileApplied;
+                            await _send(
+                              ManagementRoute.postAiWorkspace,
+                              body: {'action': 'profile_apply', 'id': p['id']},
+                            );
+                            if (mounted) {
+                              AckwrapToastHost.show(context, toast);
+                            }
+                          },
+                  ),
+                  IconButton(
+                    key: ValueKey('ai-profile-delete-${p['id']}'),
+                    tooltip: strings.aiRemove,
+                    onPressed: _busy
+                        ? null
+                        : () => _send(
+                            ManagementRoute.postAiWorkspace,
+                            body: {'action': 'profile_delete', 'id': p['id']},
+                          ),
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: t.error,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openSaveProfileDialog() async {
+    final result = await showDialog<({String name, String desc})>(
+      context: context,
+      builder: (_) => const _SaveProfileDialog(),
+    );
+    if (mounted && result != null) {
+      await _send(
+        ManagementRoute.postAiWorkspace,
+        body: {
+          'action': 'profile_save',
+          'profile': {
+            'name': result.name,
+            'description': result.desc,
+            'default_source': source,
+            'default_model': _status['model'] as String? ?? '',
+            'bindings': _clientBindings,
+          },
+        },
+      );
+    }
+  }
+
   Widget _cliIntegrationsSection() {
     final t = AckwrapTokens.of(context);
     return AdvancedToolSection(
@@ -424,6 +604,39 @@ extension _CliIntegrations on _AiWorkbenchPageState {
           Wrap(
             spacing: 8,
             runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Builder(
+                builder: (context) {
+                  final binding = _bindingFor(status.client);
+                  final boundLabel = binding == null
+                      ? '${strings.aiBindingLabel}: ${strings.aiBindingFollowGlobal}'
+                      : '${strings.aiBindingLabel}: ${_name(binding['source'] as String? ?? '')}${(binding['model'] as String? ?? '').isNotEmpty ? ' / ${binding['model']}' : ''}';
+                  return _tag(context, boundLabel, active: binding != null);
+                },
+              ),
+              AckwrapActionButton(
+                key: ValueKey('ai-cli-bind-${status.client.id}'),
+                label: strings.aiBindingSet,
+                icon: Icons.link_rounded,
+                onPressed: _busy || providers.isEmpty
+                    ? null
+                    : () => _setClientBinding(status.client),
+              ),
+              if (_bindingFor(status.client) != null)
+                AckwrapActionButton(
+                  key: ValueKey('ai-cli-unbind-${status.client.id}'),
+                  label: strings.aiBindingClear,
+                  icon: Icons.link_off_rounded,
+                  onPressed: _busy
+                      ? null
+                      : () => _clearClientBinding(status.client),
+                ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
             children: [
               _tag(
                 context,
@@ -607,6 +820,64 @@ String _conflictMessage(AiClientConflictKind kind) => switch (kind) {
   AiClientConflictKind.invalidExistingConfig =>
     strings.aiCliConflictInvalidConfig,
 };
+
+class _SaveProfileDialog extends StatefulWidget {
+  const _SaveProfileDialog();
+
+  @override
+  State<_SaveProfileDialog> createState() => _SaveProfileDialogState();
+}
+
+class _SaveProfileDialogState extends State<_SaveProfileDialog> {
+  final _name = TextEditingController();
+  final _desc = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _desc.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(strings.aiProfileSave),
+    content: SizedBox(
+      width: 440,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          advancedTextField(
+            strings.aiName,
+            _name,
+            key: const ValueKey('ai-profile-name-input'),
+            hint: '开发模式 / 省钱模式 / 高性能模式',
+            enabled: true,
+          ),
+          advancedTextField(strings.aiProfileDesc, _desc, enabled: true),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(strings.aiCancel),
+      ),
+      FilledButton(
+        key: const ValueKey('ai-profile-save-submit'),
+        onPressed: () {
+          final n = _name.text.trim();
+          if (n.isNotEmpty) {
+            Navigator.pop(context, (name: n, desc: _desc.text.trim()));
+          }
+        },
+        child: Text(strings.aiSave),
+      ),
+    ],
+  );
+}
 
 class _CliConfigureDialog extends StatefulWidget {
   const _CliConfigureDialog({

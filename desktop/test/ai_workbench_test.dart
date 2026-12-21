@@ -613,4 +613,146 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Phase 3: client bindings, config profiles and named gateway keys',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final home = Directory.systemTemp.createTempSync('ackwrap_ai_p3_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+
+      final bindings = <Map<String, dynamic>>[];
+      final profiles = <Map<String, dynamic>>[];
+      final keys = <Map<String, dynamic>>[];
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        String? createdKey;
+        if (route == ManagementRoute.postAiWorkspace && body is Map) {
+          switch (body['action']) {
+            case 'client_binding':
+              final b = Map<String, dynamic>.from(body['client_binding'] as Map);
+              bindings.removeWhere((e) => e['client'] == b['client']);
+              bindings.add(b);
+            case 'profile_save':
+              final p = Map<String, dynamic>.from(body['profile'] as Map);
+              p['id'] = 'prof-1';
+              profiles.add(p);
+            case 'profile_apply':
+              break;
+            case 'gateway_key_create':
+              final k = Map<String, dynamic>.from(body['gateway_key'] as Map);
+              k['id'] = 'key-1';
+              k['prefix'] = 'ak_gw_test12…';
+              k['enabled'] = true;
+              keys.add(k);
+              createdKey = 'ak_gw_test1234567890synthetic';
+          }
+        }
+        if (route == ManagementRoute.getAiHistory) {
+          return {'days': [], 'recent': []};
+        }
+        return {
+          'available': true,
+          'workspace': {
+            'providers': [
+              {
+                'id': 'p1',
+                'name': 'OpenAI',
+                'protocol': 'openai',
+                'base_url': 'https://api.openai.com/v1',
+                'models': ['gpt-5'],
+                'enabled': true,
+              },
+            ],
+            'routes': [],
+            'settings': {
+              'retention_days': 30,
+              'client_bindings': bindings,
+              'profiles': profiles,
+              'gateway_keys': keys,
+            },
+          },
+          'source': 'p1',
+          'running': true,
+          'requests': 0,
+          'instance': 'p3-instance',
+          'metered': 0,
+          'input_tokens': 0,
+          'output_tokens': 0,
+          'failed': 0,
+          'port': 3426,
+          'protocol': 'openai',
+          'created_key': ?createdKey,
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(
+                call: call,
+                clientIntegrator: integrator,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Clients tab: set independent binding for Codex & save profile
+      await tester.tap(find.byKey(const ValueKey('ai-tab-clients')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-cli-bind-codex')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-cli-bind-codex')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-picker-model-p1-gpt-5')));
+      await tester.pumpAndSettle();
+      expect(bindings.length, 1);
+      expect(bindings.first['client'], 'codex');
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-profile-save-btn')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-profile-save-btn')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-profile-name-input')),
+        'Dev Mode',
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-profile-save-submit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-profile-card-prof-1')), findsOneWidget);
+
+      // 2. Gateway settings tab: create named key and display one-time secret
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-tab-settings')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-tab-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-gateway-key-create')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-key-name-input')),
+        'CI Key',
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-key-create-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('ak_gw_test1234567890synthetic'), findsOneWidget);
+      await tester.tap(find.text(strings.aiClose));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-gateway-key-key-1')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

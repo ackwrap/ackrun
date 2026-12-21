@@ -133,17 +133,23 @@ func (h *AIHandler) Quotas(c *gin.Context) {
 }
 
 func (h *AIHandler) Edit(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	var edit model.AIEdit
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
 	if c.ContentType() != "application/json" || c.ShouldBindJSON(&edit) != nil {
 		aiError(c, "AI_INVALID")
 		return
 	}
-	if code := h.Gateway.Edit(edit); code != "" {
+	createdKey, code := h.Gateway.EditWithResult(edit)
+	if code != "" {
 		aiError(c, code)
 		return
 	}
-	h.Status(c)
+	full := h.Gateway.Status()
+	if createdKey != "" {
+		full.CreatedKey = createdKey
+	}
+	c.JSON(http.StatusOK, full)
 }
 
 func (h *AIHandler) Switch(c *gin.Context) {

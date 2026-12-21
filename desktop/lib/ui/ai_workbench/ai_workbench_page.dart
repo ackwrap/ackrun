@@ -17,6 +17,7 @@ part 'ai_editors.dart';
 part 'ai_history.dart';
 part 'ai_provider_presets.dart';
 part 'ai_model_picker.dart';
+part 'ai_gateway_settings.dart';
 
 typedef AiCall = Future<Object?> Function(
   ManagementRoute route, {
@@ -27,7 +28,16 @@ typedef _Row = Map<String, dynamic>;
 List<_Row> _rows(Object? items) =>
     (items as List? ?? const []).map((v) => _Row.from(v as Map)).toList();
 
-enum _Tab { overview, providers, models, routes, clients, usage, history }
+enum _Tab {
+  overview,
+  clients,
+  providers,
+  models,
+  routes,
+  usage,
+  history,
+  settings,
+}
 
 class AiWorkbenchPage extends StatefulWidget {
   const AiWorkbenchPage({
@@ -222,10 +232,18 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     Object? body,
     bool propagate = false,
   }) async {
+    await _sendAndReturn(route, body: body, propagate: propagate);
+  }
+
+  Future<_Row?> _sendAndReturn(
+    ManagementRoute route, {
+    Object? body,
+    bool propagate = false,
+  }) async {
     final call = widget.call;
     if (call == null || _busy) {
       if (propagate) throw ApiException(strings.aiUnavailable);
-      return;
+      return null;
     }
     final revision = ++_revision;
     setState(() {
@@ -234,7 +252,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     });
     try {
       final result = _Row.from(await call(route, body: body) as Map);
-      if (!mounted || revision != _revision) return;
+      if (!mounted || revision != _revision) return null;
+      final createdKey = result.remove('created_key') as String?;
       if (result['instance'] != _status['instance'] ||
           result['running'] != true) {
         _key = null;
@@ -258,7 +277,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               query: {'days': '$_historyDays'},
             ) as Map,
           );
-          if (!mounted || revision != _revision) return;
+          if (!mounted || revision != _revision) return null;
           _history = history;
           _historyError = null;
         } catch (e) {
@@ -268,12 +287,18 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         }
       }
       await _refreshCliStatuses();
+      return {
+        ...result,
+        if (createdKey != null && createdKey.isNotEmpty)
+          'created_key': createdKey,
+      };
     } catch (e) {
-      if (!mounted || revision != _revision) return;
+      if (!mounted || revision != _revision) return null;
       if (propagate) rethrow;
       _error = e is ApiException && e.statusCode == 404
           ? strings.aiUnavailable
           : advancedToolError(e);
+      return null;
     } finally {
       if (mounted && revision == _revision) {
         setState(() => _busy = false);
@@ -403,12 +428,13 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   Widget _navigation() {
     final items = [
       (strings.aiOverview, Icons.space_dashboard_outlined),
+      (strings.aiClients, Icons.terminal_rounded),
       (strings.aiProviders, Icons.dns_outlined),
       (strings.aiModels, Icons.view_in_ar_outlined),
       (strings.aiRouting, Icons.alt_route_rounded),
-      (strings.aiClients, Icons.terminal_rounded),
       (strings.aiUsage, Icons.bar_chart_rounded),
       (strings.aiHistory, Icons.receipt_long_outlined),
+      (strings.aiGatewaySettings, Icons.settings_outlined),
     ];
     return Wrap(
       spacing: 12,
@@ -546,6 +572,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ],
           if (_tab == _Tab.history)
             _AiRequests(rows: _rows(_history['recent'])),
+          if (_tab == _Tab.settings) ..._gatewaySettingsPage(),
         ],
       ],
     );
@@ -778,6 +805,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           child: Text(strings.aiClientHint),
         ),
         _cliIntegrationsSection(),
+        _profilesSection(),
       ];
     }
     final proto = _status['protocol'] as String? ?? 'openai';
@@ -847,6 +875,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         ),
       ),
       _cliIntegrationsSection(),
+      _profilesSection(),
       _catalog(),
     ];
   }

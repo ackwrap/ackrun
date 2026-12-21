@@ -28,7 +28,10 @@ func (*AIGateway) Close() {}
 
 func (*AIGateway) Configure(*store.Store, *paths.Paths) {}
 func (*AIGateway) SetRealtime(*RealtimeService)         {}
-func (*AIGateway) Edit(model.AIEdit) string             { return "AI_UNAVAILABLE" }
+func (*AIGateway) Edit(model.AIEdit) string { return "AI_UNAVAILABLE" }
+func (*AIGateway) EditWithResult(model.AIEdit) (string, string) {
+	return "", "AI_UNAVAILABLE"
+}
 func (*AIGateway) Switch(string, string) string         { return "AI_UNAVAILABLE" }
 func (*AIGateway) History(int) (model.AIHistory, string) {
 	return model.AIHistory{}, "AI_UNAVAILABLE"

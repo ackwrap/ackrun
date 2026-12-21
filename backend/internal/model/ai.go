@@ -31,6 +31,8 @@ type AIStatus struct {
 	Instance       string       `json:"instance,omitempty"`
 	// Returned only to the local caller that started this instance.
 	AccessKey string `json:"access_key,omitempty"`
+	// Returned once when a named gateway access key is created.
+	CreatedKey string `json:"created_key,omitempty"`
 }
 
 type AIProviderTestRequest struct {
@@ -87,10 +89,43 @@ type AIRoute struct {
 	Strategy string     `json:"strategy"`
 	Members  []AITarget `json:"members"`
 }
+type AIClientBinding struct {
+	Client          string            `json:"client"`
+	Source          string            `json:"source,omitempty"`
+	Model           string            `json:"model,omitempty"`
+	ReasoningEffort string            `json:"reasoning_effort,omitempty"`
+	SlotModels      map[string]string `json:"slot_models,omitempty"`
+	Enabled         bool              `json:"enabled"`
+}
+type AIConfigProfile struct {
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Description   string            `json:"description,omitempty"`
+	DefaultSource string            `json:"default_source,omitempty"`
+	DefaultModel  string            `json:"default_model,omitempty"`
+	Bindings      []AIClientBinding `json:"bindings,omitempty"`
+	UpdatedAt     int64             `json:"updated_at,omitempty"`
+}
+type AIGatewayKey struct {
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Prefix         string   `json:"prefix"`
+	KeyHash        string   `json:"key_hash,omitempty"`
+	AllowedClients []string `json:"allowed_clients,omitempty"`
+	AllowedModels  []string `json:"allowed_models,omitempty"`
+	DailyLimitUSD  float64  `json:"daily_limit_usd,omitempty"`
+	DailyReqLimit  int      `json:"daily_req_limit,omitempty"`
+	Enabled        bool     `json:"enabled"`
+	CreatedAt      int64    `json:"created_at,omitempty"`
+	LastUsedAt     int64    `json:"last_used_at,omitempty"`
+}
 type AISettings struct {
-	RetentionDays    int     `json:"retention_days"`
-	DailyBudgetUSD   float64 `json:"daily_budget_usd,omitempty"`
-	MonthlyBudgetUSD float64 `json:"monthly_budget_usd,omitempty"`
+	RetentionDays    int               `json:"retention_days"`
+	DailyBudgetUSD   float64           `json:"daily_budget_usd,omitempty"`
+	MonthlyBudgetUSD float64           `json:"monthly_budget_usd,omitempty"`
+	ClientBindings   []AIClientBinding `json:"client_bindings,omitempty"`
+	Profiles         []AIConfigProfile `json:"profiles,omitempty"`
+	GatewayKeys      []AIGatewayKey    `json:"gateway_keys,omitempty"`
 }
 type AIWorkspace struct {
 	Providers []AIProvider `json:"providers"`
@@ -98,15 +133,18 @@ type AIWorkspace struct {
 	Settings  AISettings   `json:"settings"`
 }
 type AIEdit struct {
-	Model     string      `json:"model"`
-	ModelSpec AIModelSpec `json:"model_spec"`
-	Action    string      `json:"action"`
-	Provider  AIProvider  `json:"provider"`
-	Route     AIRoute     `json:"route"`
-	Settings  AISettings  `json:"settings"`
-	ID        string      `json:"id"`
-	APIKey    string      `json:"api_key"`
-	ClearKey  bool        `json:"clear_key"`
+	Model         string          `json:"model"`
+	ModelSpec     AIModelSpec     `json:"model_spec"`
+	Action        string          `json:"action"`
+	Provider      AIProvider      `json:"provider"`
+	Route         AIRoute         `json:"route"`
+	Settings      AISettings      `json:"settings"`
+	ClientBinding AIClientBinding `json:"client_binding"`
+	Profile       AIConfigProfile `json:"profile"`
+	GatewayKey    AIGatewayKey    `json:"gateway_key"`
+	ID            string          `json:"id"`
+	APIKey        string          `json:"api_key"`
+	ClearKey      bool            `json:"clear_key"`
 }
 type AIQuotaWindow struct {
 	Name        string  `json:"name"`
@@ -150,6 +188,7 @@ type AIRequest struct {
 	Priced         bool    `json:"priced"`
 	Attempts       int     `json:"attempts"`
 	FailoverReason string  `json:"failover_reason,omitempty"`
+	KeyName        string  `json:"key_name,omitempty"`
 }
 type AIDay struct {
 	Day             string  `json:"day"`

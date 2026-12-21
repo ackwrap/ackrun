@@ -5,7 +5,6 @@ package gateway
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/base64"
 	"net"
 	"net/http"
@@ -52,6 +51,8 @@ type Server struct {
 	port                                                            int
 	key, instance                                                   string
 	plan                                                            atomic.Pointer[Plan]
+	clientPlans                                                     atomic.Pointer[map[string]*Plan]
+	authState                                                       gatewayAuthState
 	next                                                            atomic.Uint64
 	record                                                          func(model.AIRequest)
 	requests, failed, input, output, cacheRead, cacheWrite, metered atomic.Int64
@@ -200,6 +201,21 @@ func (s *Server) Uses(id string) bool {
 			return true
 		}
 	}
+	if cp := s.clientPlans.Load(); cp != nil {
+		for _, plan := range *cp {
+			if plan == nil {
+				continue
+			}
+			if plan.ID == id {
+				return true
+			}
+			for _, e := range plan.Entries {
+				if e.Provider.ID == id {
+					return true
+				}
+			}
+		}
+	}
 	return false
 }
 
@@ -240,14 +256,8 @@ func (s *Server) Close() { s.cancel(); s.http.Close(); s.client.CloseIdleConnect
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok {
-		token = r.Header.Get("X-Api-Key")
-	}
-	if token == "" {
-		token = r.Header.Get("x-goog-api-key")
-	}
-	if r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.key)) != 1 {
+	auth := s.authenticateRequest(r)
+	if !auth.ok {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}
@@ -256,7 +266,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p := s.plan.Load()
+	p, _ := s.resolveRequestPlan(r, s.plan.Load())
 	path := r.URL.Path
 	models := (path == "/v1/models" || path == "/v1beta/models") && r.Method == http.MethodGet
 	_, _, isGeminiAction := parseGeminiAction(path)
@@ -268,5 +278,5 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.forward(w, r, p, models)
+	s.forwardWithAuth(w, r, p, models, auth)
 }

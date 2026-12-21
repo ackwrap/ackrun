@@ -27,6 +27,18 @@ func (a *AIGateway) Status() model.AIStatus {
 	}
 	if !a.closed && a.db != nil {
 		w, err := a.workspace()
+		if w != nil {
+			var lastUsed map[string]int64
+			if a.active != nil {
+				lastUsed = a.active.KeyLastUsedSnapshot()
+			}
+			for i := range w.Settings.GatewayKeys {
+				w.Settings.GatewayKeys[i].KeyHash = ""
+				if ts := lastUsed[w.Settings.GatewayKeys[i].ID]; ts > w.Settings.GatewayKeys[i].LastUsedAt {
+					w.Settings.GatewayKeys[i].LastUsedAt = ts
+				}
+			}
+		}
 		status.Workspace = w
 		status.WorkspaceError = err != nil
 	}
@@ -73,6 +85,7 @@ func (a *AIGateway) Start(cfg model.AIStart) (model.AIStatus, string) {
 		return model.AIStatus{}, code
 	}
 	a.active = server
+	a.syncGatewayRuntimeLocked()
 	logging.Info("ai.gateway.start", "Started local AI gateway")
 	status := server.Status()
 	a.emit("ai.gateway", gatewayEventPayload(status))

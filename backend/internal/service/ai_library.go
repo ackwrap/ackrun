@@ -5,10 +5,12 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode"
 
 	"github.com/ackwrap/ackrun/internal/ai/gateway"
@@ -108,14 +110,41 @@ func (a *AIGateway) cipherForAI(w *model.AIWorkspace) (*secretCipher, error) {
 }
 
 func (a *AIGateway) Edit(edit model.AIEdit) string {
+	_, code := a.EditWithResult(edit)
+	return code
+}
+
+func (a *AIGateway) syncGatewayRuntimeLocked() {
+	if a.active == nil {
+		return
+	}
+	w, err := a.workspace()
+	if err != nil || w == nil {
+		return
+	}
+	a.active.SetGatewayKeys(w.Settings.GatewayKeys)
+	plans := make(map[string]*gateway.Plan, len(w.Settings.ClientBindings))
+	for _, b := range w.Settings.ClientBindings {
+		if !b.Enabled || strings.TrimSpace(b.Client) == "" || strings.TrimSpace(b.Source) == "" {
+			continue
+		}
+		if p, code := a.resolve(model.AIStart{Source: b.Source, Model: b.Model}); code == "" {
+			cp := p
+			plans[b.Client] = &cp
+		}
+	}
+	a.active.SetClientPlans(plans)
+}
+
+func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed {
-		return "AI_UNAVAILABLE"
+		return "", "AI_UNAVAILABLE"
 	}
 	w, err := a.workspace()
 	if err != nil {
-		return "AI_STORE"
+		return "", "AI_STORE"
 	}
 	id := edit.ID
 	if edit.Action == "provider" {
@@ -124,13 +153,17 @@ func (a *AIGateway) Edit(edit model.AIEdit) string {
 	if edit.Action == "route" {
 		id = edit.Route.ID
 	}
-	if edit.Action == "settings" {
-		s := edit.Settings
+	switch edit.Action {
+	case "settings":
+		s := w.Settings
+		s.RetentionDays = edit.Settings.RetentionDays
+		s.DailyBudgetUSD = edit.Settings.DailyBudgetUSD
+		s.MonthlyBudgetUSD = edit.Settings.MonthlyBudgetUSD
 		if s.RetentionDays < 1 || s.RetentionDays > 365 || s.DailyBudgetUSD < 0 || s.MonthlyBudgetUSD < 0 || s.DailyBudgetUSD > 1e6 || s.MonthlyBudgetUSD > 1e6 {
-			return "AI_INVALID"
+			return "", "AI_INVALID"
 		}
 		if a.db.SaveAISettings(s) != nil {
-			return "AI_STORE"
+			return "", "AI_STORE"
 		}
 		logging.Info("ai.settings.save", "AI workspace settings updated")
 		a.emit("ai.budget", map[string]any{
@@ -138,7 +171,181 @@ func (a *AIGateway) Edit(edit model.AIEdit) string {
 			"daily_budget_usd":   s.DailyBudgetUSD,
 			"monthly_budget_usd": s.MonthlyBudgetUSD,
 		})
-		return ""
+		return "", ""
+	case "client_binding":
+		b := edit.ClientBinding
+		b.Client = strings.ToLower(strings.TrimSpace(b.Client))
+		b.Source = strings.TrimSpace(b.Source)
+		b.Model = strings.TrimSpace(b.Model)
+		b.ReasoningEffort = strings.ToLower(strings.TrimSpace(b.ReasoningEffort))
+		if !slices.Contains([]string{"codex", "claude", "gemini", "opencode"}, b.Client) {
+			return "", "AI_INVALID"
+		}
+		if b.Source != "" && !aiName(b.Source, 128) {
+			return "", "AI_INVALID"
+		}
+		if b.Model != "" && !aiName(b.Model, 256) {
+			return "", "AI_INVALID"
+		}
+		s := w.Settings
+		replaced := false
+		for i := range s.ClientBindings {
+			if s.ClientBindings[i].Client == b.Client {
+				s.ClientBindings[i] = b
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			s.ClientBindings = append(s.ClientBindings, b)
+		}
+		if a.db.SaveAISettings(s) != nil {
+			return "", "AI_STORE"
+		}
+		a.syncGatewayRuntimeLocked()
+		logging.Info("ai.client.binding", "Updated client binding for %s", b.Client)
+		a.emit("ai.gateway", map[string]any{"action": "client_binding", "client": b.Client})
+		return "", ""
+	case "profile_save":
+		prof := edit.Profile
+		prof.Name = strings.TrimSpace(prof.Name)
+		prof.Description = strings.TrimSpace(prof.Description)
+		if !aiName(prof.Name, 96) || len(prof.Description) > 256 {
+			return "", "AI_INVALID"
+		}
+		if prof.ID == "" {
+			prof.ID = "prof-" + rand.Text()
+		}
+		prof.UpdatedAt = time.Now().UnixMilli()
+		s := w.Settings
+		if len(prof.Bindings) == 0 && len(s.ClientBindings) > 0 {
+			prof.Bindings = slices.Clone(s.ClientBindings)
+		}
+		if prof.DefaultSource == "" && a.active != nil {
+			st := a.active.Status()
+			prof.DefaultSource = st.Source
+			prof.DefaultModel = st.Model
+		}
+		replaced := false
+		for i := range s.Profiles {
+			if s.Profiles[i].ID == prof.ID {
+				s.Profiles[i] = prof
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			if len(s.Profiles) >= 32 {
+				return "", "AI_INVALID"
+			}
+			s.Profiles = append(s.Profiles, prof)
+		}
+		if a.db.SaveAISettings(s) != nil {
+			return "", "AI_STORE"
+		}
+		logging.Info("ai.profile.save", "Saved AI configuration profile")
+		a.emit("ai.gateway", map[string]any{"action": "profile_save", "id": prof.ID})
+		return "", ""
+	case "profile_delete":
+		s := w.Settings
+		s.Profiles = slices.DeleteFunc(s.Profiles, func(p model.AIConfigProfile) bool { return p.ID == id })
+		if a.db.SaveAISettings(s) != nil {
+			return "", "AI_STORE"
+		}
+		logging.Info("ai.profile.delete", "Deleted AI configuration profile")
+		a.emit("ai.gateway", map[string]any{"action": "profile_delete", "id": id})
+		return "", ""
+	case "profile_apply":
+		s := w.Settings
+		var target *model.AIConfigProfile
+		for i := range s.Profiles {
+			if s.Profiles[i].ID == id {
+				target = &s.Profiles[i]
+				break
+			}
+		}
+		if target == nil {
+			return "", "AI_CHANGED"
+		}
+		s.ClientBindings = slices.Clone(target.Bindings)
+		if a.db.SaveAISettings(s) != nil {
+			return "", "AI_STORE"
+		}
+		if a.active != nil && target.DefaultSource != "" {
+			if plan, code := a.resolve(model.AIStart{Source: target.DefaultSource, Model: target.DefaultModel}); code == "" {
+				a.active.Switch(plan)
+			}
+		}
+		a.syncGatewayRuntimeLocked()
+		logging.Info("ai.profile.apply", "Applied AI configuration profile")
+		a.emit("ai.gateway", map[string]any{"action": "profile_apply", "id": target.ID})
+		return "", ""
+	case "gateway_key_create":
+		k := edit.GatewayKey
+		k.Name = strings.TrimSpace(k.Name)
+		if !aiName(k.Name, 96) || k.DailyLimitUSD < 0 || k.DailyLimitUSD > 1e6 || k.DailyReqLimit < 0 || k.DailyReqLimit > 1_000_000 {
+			return "", "AI_INVALID"
+		}
+		s := w.Settings
+		if len(s.GatewayKeys) >= 32 {
+			return "", "AI_INVALID"
+		}
+		var rawBytes [24]byte
+		rand.Read(rawBytes[:])
+		plain := "ak_gw_" + base64.RawURLEncoding.EncodeToString(rawBytes[:])
+		k.ID = "key-" + rand.Text()
+		k.Prefix = plain[:12] + "…"
+		k.KeyHash = gateway.HashGatewayKey(plain)
+		k.Enabled = true
+		k.CreatedAt = time.Now().UnixMilli()
+		s.GatewayKeys = append(s.GatewayKeys, k)
+		if a.db.SaveAISettings(s) != nil {
+			return "", "AI_STORE"
+		}
+		a.syncGatewayRuntimeLocked()
+		logging.Info("ai.key.create", "Created named AI gateway access key")
+		a.emit("ai.gateway", map[string]any{"action": "gateway_key_create", "id": k.ID})
+		return plain, ""
+	case "gateway_key_update":
+		k := edit.GatewayKey
+		k.Name = strings.TrimSpace(k.Name)
+		if k.ID == "" || !aiName(k.Name, 96) || k.DailyLimitUSD < 0 || k.DailyLimitUSD > 1e6 || k.DailyReqLimit < 0 || k.DailyReqLimit > 1_000_000 {
+			return "", "AI_INVALID"
+		}
+		s := w.Settings
+		found := false
+		for i := range s.GatewayKeys {
+			if s.GatewayKeys[i].ID == k.ID {
+				s.GatewayKeys[i].Name = k.Name
+				s.GatewayKeys[i].AllowedClients = k.AllowedClients
+				s.GatewayKeys[i].AllowedModels = k.AllowedModels
+				s.GatewayKeys[i].DailyLimitUSD = k.DailyLimitUSD
+				s.GatewayKeys[i].DailyReqLimit = k.DailyReqLimit
+				s.GatewayKeys[i].Enabled = k.Enabled
+				found = true
+				break
+			}
+		}
+		if !found {
+			return "", "AI_CHANGED"
+		}
+		if a.db.SaveAISettings(s) != nil {
+			return "", "AI_STORE"
+		}
+		a.syncGatewayRuntimeLocked()
+		logging.Info("ai.key.update", "Updated named AI gateway access key")
+		a.emit("ai.gateway", map[string]any{"action": "gateway_key_update", "id": k.ID})
+		return "", ""
+	case "gateway_key_delete":
+		s := w.Settings
+		s.GatewayKeys = slices.DeleteFunc(s.GatewayKeys, func(k model.AIGatewayKey) bool { return k.ID == id })
+		if a.db.SaveAISettings(s) != nil {
+			return "", "AI_STORE"
+		}
+		a.syncGatewayRuntimeLocked()
+		logging.Info("ai.key.delete", "Revoked named AI gateway access key")
+		a.emit("ai.gateway", map[string]any{"action": "gateway_key_delete", "id": id})
+		return "", ""
 	}
 	if edit.Action == "model_spec" {
 		p := aiProvider(w, id)
@@ -149,11 +356,11 @@ func (a *AIGateway) Edit(edit model.AIEdit) string {
 			sp.ContextWindow < 0 || sp.ContextWindow > 100_000_000 ||
 			sp.InputPrice < 0 || sp.OutputPrice < 0 || sp.CacheReadPrice < 0 || sp.CacheWritePrice < 0 ||
 			sp.InputPrice > 1e6 || sp.OutputPrice > 1e6 || sp.CacheReadPrice > 1e6 || sp.CacheWritePrice > 1e6 {
-			return "AI_INVALID"
+			return "", "AI_INVALID"
 		}
 		if !slices.Contains(p.Models, sp.ID) {
 			if len(p.Models) >= 128 {
-				return "AI_MODEL_LIMIT"
+				return "", "AI_MODEL_LIMIT"
 			}
 			p.Models = append(p.Models, sp.ID)
 		}
@@ -170,7 +377,7 @@ func (a *AIGateway) Edit(edit model.AIEdit) string {
 		}
 		encrypted, nonce, e := a.db.AISecret(id)
 		if e != nil || a.db.SaveAIProvider(*p, encrypted, nonce) != nil {
-			return "AI_STORE"
+			return "", "AI_STORE"
 		}
 		// Immediately refresh active gateway plan so model disable/alias/price takes effect live.
 		if a.active != nil && a.active.Uses(id) {
@@ -178,39 +385,40 @@ func (a *AIGateway) Edit(edit model.AIEdit) string {
 			if plan, code := a.resolve(model.AIStart{Source: st.Source, Model: st.Model}); code == "" {
 				a.active.RefreshPlan(plan)
 			}
+			a.syncGatewayRuntimeLocked()
 		}
 		logging.Info("ai.model.spec", "Updated model metadata")
 		a.emit("ai.provider", map[string]any{"action": "model_spec", "id": id, "model": sp.ID, "disabled": sp.Disabled})
-		return ""
+		return "", ""
 	}
 	if edit.Action == "save_model" {
 		p := aiProvider(w, id)
 		if p == nil || !aiName(edit.Model, 256) {
-			return "AI_INVALID"
+			return "", "AI_INVALID"
 		}
 		if slices.Contains(p.Models, edit.Model) {
-			return ""
+			return "", ""
 		}
 		if len(p.Models) >= 128 {
-			return "AI_MODEL_LIMIT"
+			return "", "AI_MODEL_LIMIT"
 		}
 		p.Models = append(p.Models, edit.Model)
 		encrypted, nonce, e := a.db.AISecret(id)
 		if e != nil || a.db.SaveAIProvider(*p, encrypted, nonce) != nil {
-			return "AI_STORE"
+			return "", "AI_STORE"
 		}
 		logging.Info("ai.model.save", "Added model to provider")
-		return ""
+		return "", ""
 	}
 	if id != "" && a.active != nil && a.active.Uses(id) {
-		return "AI_IN_USE"
+		return "", "AI_IN_USE"
 	}
 	switch edit.Action {
 	case "delete_provider":
 		for _, route := range w.Routes {
 			for _, m := range route.Members {
 				if m.Provider == id {
-					return "AI_REFERENCED"
+					return "", "AI_REFERENCED"
 				}
 			}
 		}
@@ -225,29 +433,29 @@ func (a *AIGateway) Edit(edit model.AIEdit) string {
 		if id == "" {
 			p.ID = "p-" + rand.Text()
 		} else if old == nil {
-			return "AI_CHANGED"
+			return "", "AI_CHANGED"
 		}
 		if !aiName(p.Name, 96) || len(p.BaseURL) > 2048 || len(p.Models) > 128 ||
 			p.InputPrice < 0 || p.OutputPrice < 0 || p.CacheReadPrice < 0 || p.CacheWritePrice < 0 ||
 			p.InputPrice > 1e6 || p.OutputPrice > 1e6 || p.CacheReadPrice > 1e6 || p.CacheWritePrice > 1e6 ||
 			p.TimeoutSec < 0 || p.TimeoutSec > 1800 {
-			return "AI_INVALID"
+			return "", "AI_INVALID"
 		}
 		for _, m := range p.Models {
 			if !aiName(m, 256) {
-				return "AI_INVALID"
+				return "", "AI_INVALID"
 			}
 		}
 		for _, other := range w.Providers {
 			if other.ID != id && strings.EqualFold(other.Name, p.Name) {
-				return "AI_DUPLICATE"
+				return "", "AI_DUPLICATE"
 			}
 		}
 		if old != nil && old.Protocol != p.Protocol {
 			for _, r := range w.Routes {
 				for _, m := range r.Members {
 					if m.Provider == id {
-						return "AI_REFERENCED"
+						return "", "AI_REFERENCED"
 					}
 				}
 			}
@@ -256,28 +464,28 @@ func (a *AIGateway) Edit(edit model.AIEdit) string {
 		key := edit.APIKey
 		if old != nil && old.HasKey && key == "" && !edit.ClearKey {
 			if old.BaseURL != p.BaseURL || old.Protocol != p.Protocol {
-				return "AI_NEW_KEY"
+				return "", "AI_NEW_KEY"
 			}
 			encrypted, nonce, err = a.db.AISecret(id)
 			if err != nil {
-				return "AI_STORE"
+				return "", "AI_STORE"
 			}
 			key = "unchanged"
 		} else if key != "" {
 			if !aiName(key, 8192) {
-				return "AI_INVALID"
+				return "", "AI_INVALID"
 			}
 			cipher, e := a.cipherForAI(w)
 			if e != nil {
-				return "AI_SECRET"
+				return "", "AI_SECRET"
 			}
 			encrypted, nonce, e = cipher.encrypt(p.ID, p.Protocol+"|"+p.BaseURL, []byte(key))
 			if e != nil {
-				return "AI_SECRET"
+				return "", "AI_SECRET"
 			}
 		}
 		if !gateway.ValidProvider(p.BaseURL, p.Protocol, key, 0) {
-			return "AI_INVALID"
+			return "", "AI_INVALID"
 		}
 		p.HasKey = len(encrypted) > 0
 		err = a.db.SaveAIProvider(p, encrypted, nonce)
@@ -286,35 +494,35 @@ func (a *AIGateway) Edit(edit model.AIEdit) string {
 		r.Name = strings.TrimSpace(r.Name)
 		validStrategy := slices.Contains([]string{"priority", "round_robin", "weighted", "cost", "latency", "sticky"}, r.Strategy)
 		if !aiName(r.Name, 96) || len(r.Members) < 1 || len(r.Members) > 8 || !validStrategy {
-			return "AI_ROUTE"
+			return "", "AI_ROUTE"
 		}
 		if id == "" {
 			r.ID = "r-" + rand.Text()
 		} else if !slices.ContainsFunc(w.Routes, func(old model.AIRoute) bool { return old.ID == id }) {
-			return "AI_CHANGED"
+			return "", "AI_CHANGED"
 		}
 		for _, other := range w.Routes {
 			if other.ID != id && strings.EqualFold(other.Name, r.Name) {
-				return "AI_DUPLICATE"
+				return "", "AI_DUPLICATE"
 			}
 		}
 		for i, m := range r.Members {
 			p := aiProvider(w, m.Provider)
 			if p == nil || !p.Enabled || !aiName(m.Model, 256) || m.Weight < 0 || m.Weight > 1000 {
-				return "AI_ROUTE"
+				return "", "AI_ROUTE"
 			}
 			for _, prev := range r.Members[:i] {
 				if prev.Provider == m.Provider && prev.Model == m.Model {
-					return "AI_ROUTE"
+					return "", "AI_ROUTE"
 				}
 			}
 		}
 		err = a.db.SaveAIRoute(r)
 	default:
-		return "AI_INVALID"
+		return "", "AI_INVALID"
 	}
 	if err != nil {
-		return "AI_STORE"
+		return "", "AI_STORE"
 	}
 	logging.Info("ai.workspace.change", "AI workspace updated (%s)", edit.Action)
 	if edit.Action == "route" || edit.Action == "delete_route" {
@@ -322,7 +530,7 @@ func (a *AIGateway) Edit(edit model.AIEdit) string {
 	} else {
 		a.emit("ai.provider", map[string]any{"action": edit.Action, "id": id})
 	}
-	return ""
+	return "", ""
 }
 
 func (a *AIGateway) TestProvider(ctx context.Context, id string) (model.AIProviderTestResult, string) {
