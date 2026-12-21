@@ -232,19 +232,33 @@ void main() {
         }),
       );
 
-      // Codex still blocks Anthropic-only gateway until reverse translation exists.
-      final codexMismatch = await integrator.preview(
+      // Unknown gateway protocol still blocks apply.
+      final unknownMismatch = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.codex,
+          mode: AiClientMode.gateway,
+          gatewayRunning: true,
+          gatewayProtocol: 'unknown',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'gw-token',
+        ),
+      );
+      expect(unknownMismatch.canApply, isFalse);
+      expect(unknownMismatch.blockingIssue, AiClientConflictKind.protocolMismatch);
+
+      // Codex supports Anthropic gateways via Responses -> Messages translation.
+      final codexAnthropic = await integrator.preview(
         const AiClientApplyRequest(
           client: AiCliClient.codex,
           mode: AiClientMode.gateway,
           gatewayRunning: true,
           gatewayProtocol: 'anthropic',
           gatewayPort: 3426,
-          gatewayAccessKey: 'gw-token',
+          gatewayAccessKey: 'gw-token-anthropic',
         ),
       );
-      expect(codexMismatch.canApply, isFalse);
-      expect(codexMismatch.blockingIssue, AiClientConflictKind.protocolMismatch);
+      expect(codexAnthropic.canApply, isTrue);
+      expect(codexAnthropic.targetBaseUrl, 'http://127.0.0.1:3426/v1');
 
       // Claude Code supports OpenAI-compatible gateways via Messages -> Chat translation.
       final translatedOpenAI = await integrator.preview(

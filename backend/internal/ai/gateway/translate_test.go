@@ -330,3 +330,196 @@ func TestForwardCrossProtocolMessagesAndResponsesFallback(t *testing.T) {
 		t.Fatalf("unexpected usage records: %+v", records)
 	}
 }
+
+func TestTranslateChatAndResponsesToMessagesRequest(t *testing.T) {
+	chatReq := `{
+		"model": "claude-sonnet-4-5",
+		"stream": true,
+		"stop": ["HALT"],
+		"tools": [{"type":"function","function":{"name":"lookup","description":"find","parameters":{"type":"object"}}}],
+		"tool_choice": {"type":"function","function":{"name":"lookup"}},
+		"messages": [
+			{"role": "system", "content": "Rule A"},
+			{"role": "user", "content": [
+				{"type":"text","text":"Check pic"},
+				{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,AAAA"}}
+			]},
+			{"role": "assistant", "content": null, "tool_calls": [
+				{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"a\"}"}},
+				{"id":"call_2","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"b\"}"}}
+			]},
+			{"role": "tool", "tool_call_id": "call_1", "content": "res1"},
+			{"role": "tool", "tool_call_id": "call_2", "content": "res2"},
+			{"role": "user", "content": "next"}
+		]
+	}`
+	body, stream, modelName, err := translateChatToMessagesRequest([]byte(chatReq), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stream || modelName != "claude-sonnet-4-5" {
+		t.Fatalf("stream=%v model=%q", stream, modelName)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["system"] != "Rule A" || int(out["max_tokens"].(float64)) != defaultAnthropicMaxTokens {
+		t.Fatalf("unexpected system/max_tokens: %s", body)
+	}
+	msgs := out["messages"].([]any)
+	// user(img) + assistant(2 tool_use) + merged user(2 tool_result + text) = 3 turns.
+	if len(msgs) != 3 {
+		t.Fatalf("want 3 alternating turns got %d: %s", len(msgs), body)
+	}
+	mergedUserBlocks := msgs[2].(map[string]any)["content"].([]any)
+	if len(mergedUserBlocks) != 3 || mergedUserBlocks[0].(map[string]any)["type"] != "tool_result" || mergedUserBlocks[2].(map[string]any)["type"] != "text" {
+		t.Fatalf("unexpected merged user blocks: %v", mergedUserBlocks)
+	}
+
+	// Responses -> Messages path reuses instructions, function_call and output.
+	respReq := `{"model":"claude-sonnet-4-5","instructions":"Sys","input":[{"type":"message","role":"user","content":"hi"}]}`
+	rBody, rStream, _, err := translateResponsesToMessagesRequest([]byte(respReq), "claude-override")
+	if err != nil || rStream || !strings.Contains(string(rBody), `"claude-override"`) || !strings.Contains(string(rBody), `"system":"Sys"`) {
+		t.Fatalf("responses->messages failed: err=%v body=%s", err, rBody)
+	}
+}
+
+func TestStreamMessagesToChatAndResponses(t *testing.T) {
+	anthropicSSE := strings.Join([]string{
+		`event: message_start`,
+		`data: {"type":"message_start","message":{"id":"msg_1","model":"claude-sonnet-4-5","usage":{"input_tokens":18,"output_tokens":0}}}`,
+		``,
+		`event: content_block_start`,
+		`data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`,
+		``,
+		`event: content_block_delta`,
+		`data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"analyze"}}`,
+		``,
+		`event: content_block_stop`,
+		`data: {"type":"content_block_stop","index":0}`,
+		``,
+		`event: content_block_start`,
+		`data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`,
+		``,
+		`event: content_block_delta`,
+		`data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"result"}}`,
+		``,
+		`event: content_block_stop`,
+		`data: {"type":"content_block_stop","index":1}`,
+		``,
+		`event: content_block_start`,
+		`data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_9","name":"run","input":{}}}`,
+		``,
+		`event: content_block_delta`,
+		`data: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"a\":1}"}}`,
+		``,
+		`event: content_block_stop`,
+		`data: {"type":"content_block_stop","index":2}`,
+		``,
+		`event: message_delta`,
+		`data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":9}}`,
+		``,
+		`event: message_stop`,
+		`data: {"type":"message_stop"}`,
+		``,
+	}, "\n")
+
+	// 1. Messages SSE -> OpenAI Chat SSE.
+	recChat := httptest.NewRecorder()
+	inTok, outTok, metered, err := streamMessagesToChat(recChat, strings.NewReader(anthropicSSE), "fallback", nil)
+	if err != nil || !metered || inTok != 18 || outTok != 9 {
+		t.Fatalf("messages->chat stream failed: err=%v metered=%v in=%d out=%d", err, metered, inTok, outTok)
+	}
+	chatOut := recChat.Body.String()
+	for _, want := range []string{
+		`"reasoning_content":"analyze"`,
+		`"content":"result"`,
+		`"id":"toolu_9"`,
+		`"name":"run"`,
+		`"arguments":"{\"a\":1}"`,
+		`"finish_reason":"tool_calls"`,
+		"data: [DONE]",
+	} {
+		if !strings.Contains(chatOut, want) {
+			t.Fatalf("missing %q in chat SSE:\n%s", want, chatOut)
+		}
+	}
+
+	// 2. Messages SSE -> OpenAI Responses SSE.
+	recResp := httptest.NewRecorder()
+	inTok, outTok, metered, err = streamMessagesToResponses(recResp, strings.NewReader(anthropicSSE), "fallback", nil)
+	if err != nil || !metered || inTok != 18 || outTok != 9 {
+		t.Fatalf("messages->responses stream failed: err=%v metered=%v in=%d out=%d", err, metered, inTok, outTok)
+	}
+	respOut := recResp.Body.String()
+	for _, want := range []string{
+		"event: response.created",
+		"event: response.reasoning_summary_text.delta",
+		"event: response.output_text.delta",
+		"event: response.function_call_arguments.delta",
+		`"call_id":"toolu_9"`,
+		`"arguments":"{\"a\":1}"`,
+		"event: response.completed",
+	} {
+		if !strings.Contains(respOut, want) {
+			t.Fatalf("missing %q in responses SSE:\n%s", want, respOut)
+		}
+	}
+
+	// 3. Interrupted Anthropic stream must not emit [DONE] or response.completed.
+	partial := []byte("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"model\":\"c\"}}\n\n")
+	recInt1 := httptest.NewRecorder()
+	if _, _, _, err := streamMessagesToChat(recInt1, &errReader{prefix: partial}, "c", nil); err == nil {
+		t.Fatal("expected error on interrupted messages->chat")
+	}
+	if strings.Contains(recInt1.Body.String(), "data: [DONE]") {
+		t.Fatal("must not emit [DONE] on interrupted stream")
+	}
+	recInt2 := httptest.NewRecorder()
+	if _, _, _, err := streamMessagesToResponses(recInt2, &errReader{prefix: partial}, "c", nil); err == nil {
+		t.Fatal("expected error on interrupted messages->responses")
+	}
+	if strings.Contains(recInt2.Body.String(), "event: response.completed") {
+		t.Fatal("must not emit response.completed on interrupted stream")
+	}
+}
+
+func TestForwardReverseCrossProtocolToAnthropic(t *testing.T) {
+	var paths []string
+	var records []model.AIRequest
+	s := &Server{
+		lifetime: context.Background(),
+		record:   func(r model.AIRequest) { records = append(records, r) },
+	}
+	s.client.Transport = scriptedTransport(func(r *http.Request) (*http.Response, error) {
+		paths = append(paths, r.URL.Path)
+		defer r.Body.Close()
+		if r.URL.Path != "/v1/messages" || r.Header.Get("X-Api-Key") != "ak" {
+			t.Fatalf("unexpected anthropic request %s auth=%q", r.URL.Path, r.Header.Get("X-Api-Key"))
+		}
+		h := make(http.Header)
+		h.Set("Content-Type", "application/json")
+		resp := `{"id":"msg_9","type":"message","role":"assistant","model":"claude-sonnet-4-5","content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"ok"},{"type":"tool_use","id":"toolu_1","name":"ping","input":{"x":1}}],"stop_reason":"tool_use","usage":{"input_tokens":11,"output_tokens":6}}`
+		return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader(resp))}, nil
+	})
+	plan := &Plan{Entries: []Entry{{
+		Provider: model.AIProvider{Name: "Claude", Protocol: "anthropic", BaseURL: "https://anthropic.invalid/v1"},
+		Key:      "ak",
+	}}}
+
+	wChat := httptest.NewRecorder()
+	s.forward(wChat, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hi"}]}`)), plan, false)
+	if wChat.Code != 200 || !strings.Contains(wChat.Body.String(), `"chat.completion"`) || !strings.Contains(wChat.Body.String(), `"tool_calls"`) {
+		t.Fatalf("chat->messages got %d: %s", wChat.Code, wChat.Body.String())
+	}
+
+	wResp := httptest.NewRecorder()
+	s.forward(wResp, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"claude-sonnet-4-5","input":"hi"}`)), plan, false)
+	if wResp.Code != 200 || !strings.Contains(wResp.Body.String(), `"object":"response"`) || !strings.Contains(wResp.Body.String(), `"function_call"`) {
+		t.Fatalf("responses->messages got %d: %s", wResp.Code, wResp.Body.String())
+	}
+	if len(paths) != 2 || len(records) != 2 || records[0].Input != 11 || records[1].Output != 6 {
+		t.Fatalf("unexpected paths=%v records=%+v", paths, records)
+	}
+}

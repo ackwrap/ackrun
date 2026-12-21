@@ -2670,6 +2670,8 @@
   "aiCliForceRestore": "强制恢复备份",
   "aiCliStopDependentWarning": "以下本机客户端当前正依赖此网关，停用后将无法请求，建议先切换为官方账号或恢复备份：{clients}",
   "aiMessagesTranslatedClient": "Anthropic Messages（转 Chat）",
+  "aiResponsesTranslatedClient": "OpenAI Responses（转 Messages）",
+  "aiChatTranslatedClient": "OpenAI Chat（转 Messages）",
   "ackTierTrustedCardTitle": "可信中心签名节点",
   "ackTierTrustedCardDesc": "配对控制中心后，可在本机保存离线签名密钥并直接管理全网 ACL 策略与成员授权。",
   "ackTierTrustedPair": "配对可信中心",

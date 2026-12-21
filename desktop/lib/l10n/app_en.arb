@@ -4196,6 +4196,8 @@
     }
   },
   "aiMessagesTranslatedClient": "Anthropic Messages (→ Chat)",
+  "aiResponsesTranslatedClient": "OpenAI Responses (→ Messages)",
+  "aiChatTranslatedClient": "OpenAI Chat (→ Messages)",
   "ackTierTrustedCardTitle": "Trusted Center Signer",
   "ackTierTrustedCardDesc": "Pair with an AckTier center to hold the offline signing key on this device and manage network ACL policy and member approvals.",
   "ackTierTrustedPair": "Pair trusted center",

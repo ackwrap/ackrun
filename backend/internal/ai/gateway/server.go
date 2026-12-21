@@ -158,7 +158,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	models := path == "/v1/models" && r.Method == http.MethodGet
 	allowed := path == "/v1/responses" || path == "/v1/chat/completions" || path == "/v1/messages"
 	if p.Entries[0].Provider.Protocol == "anthropic" {
-		allowed = path == "/v1/messages" || path == "/v1/messages/count_tokens"
+		allowed = allowed || path == "/v1/messages/count_tokens"
 	}
 	if !models && (!allowed || r.Method != http.MethodPost) {
 		http.NotFound(w, r)

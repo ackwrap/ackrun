@@ -533,7 +533,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                             strings.aiChatClient,
                             strings.aiMessagesTranslatedClient,
                           ]
-                        : [strings.aiMessagesClient])
+                        : [
+                            strings.aiMessagesClient,
+                            strings.aiResponsesTranslatedClient,
+                            strings.aiChatTranslatedClient,
+                          ])
                   _tag(context, label),
               ],
             ),

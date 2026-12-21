@@ -15,12 +15,10 @@ enum AiCliClient {
   final String displayName;
   final String protocol;
 
-  /// Claude Code works natively with Anthropic gateways and via Messages -> Chat
-  /// translation with OpenAI-compatible gateways. Codex requires OpenAI gateways
-  /// (native /v1/responses or Responses -> Chat fallback).
+  /// Both Codex CLI and Claude Code can use OpenAI-compatible and Anthropic
+  /// gateways through native passthrough or bidirectional protocol translation.
   bool supportsGatewayProtocol(String gatewayProtocol) =>
-      gatewayProtocol == protocol ||
-      (this == claudeCode && gatewayProtocol == 'openai');
+      gatewayProtocol == 'openai' || gatewayProtocol == 'anthropic';
 }
 
 enum AiClientMode {

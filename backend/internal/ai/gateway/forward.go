@@ -20,6 +20,8 @@ const (
 	translateNone translateMode = iota
 	translateMessagesToChat
 	translateResponsesToChat
+	translateChatToMessages
+	translateResponsesToMessages
 )
 
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models bool) {
@@ -63,8 +65,16 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 	}
 
 	directTranslate := translateNone
-	if !models && r.URL.Path == "/v1/messages" && p.Entries[0].Provider.Protocol == "openai" {
-		directTranslate = translateMessagesToChat
+	if !models {
+		proto := p.Entries[0].Provider.Protocol
+		switch {
+		case r.URL.Path == "/v1/messages" && proto == "openai":
+			directTranslate = translateMessagesToChat
+		case r.URL.Path == "/v1/chat/completions" && proto == "anthropic":
+			directTranslate = translateChatToMessages
+		case r.URL.Path == "/v1/responses" && proto == "anthropic":
+			directTranslate = translateResponsesToMessages
+		}
 	}
 
 	count := len(p.Entries)
@@ -87,7 +97,8 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 		mode := directTranslate
 		var attemptPayload []byte
 		var upstreamPath string
-		if mode == translateMessagesToChat {
+		switch mode {
+		case translateMessagesToChat:
 			body, _, modelName, err := translateMessagesToChatRequest(rawPayload, e.Model)
 			if err != nil {
 				log.Status = 400
@@ -97,7 +108,27 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models
 			log.Model = modelName
 			attemptPayload = body
 			upstreamPath = "/chat/completions"
-		} else {
+		case translateChatToMessages:
+			body, _, modelName, err := translateChatToMessagesRequest(rawPayload, e.Model)
+			if err != nil {
+				log.Status = 400
+				http.Error(w, "Invalid request", 400)
+				return
+			}
+			log.Model = modelName
+			attemptPayload = body
+			upstreamPath = "/messages"
+		case translateResponsesToMessages:
+			body, _, modelName, err := translateResponsesToMessagesRequest(rawPayload, e.Model)
+			if err != nil {
+				log.Status = 400
+				http.Error(w, "Invalid request", 400)
+				return
+			}
+			log.Model = modelName
+			attemptPayload = body
+			upstreamPath = "/messages"
+		default:
 			attemptPayload = rawPayload
 			upstreamPath = strings.TrimPrefix(r.URL.Path, "/v1")
 			if fields != nil {
@@ -285,6 +316,10 @@ func (s *Server) writeTranslatedResponse(
 			inTok, outTok, metered, err = streamChatToMessages(w, resp.Body, log.Model, firstByte)
 		case translateResponsesToChat:
 			inTok, outTok, metered, err = streamChatToResponses(w, resp.Body, log.Model, firstByte)
+		case translateChatToMessages:
+			inTok, outTok, metered, err = streamMessagesToChat(w, resp.Body, log.Model, firstByte)
+		case translateResponsesToMessages:
+			inTok, outTok, metered, err = streamMessagesToResponses(w, resp.Body, log.Model, firstByte)
 		}
 		if err != nil {
 			panic(http.ErrAbortHandler)
@@ -310,6 +345,10 @@ func (s *Server) writeTranslatedResponse(
 		out, inTok, outTok, metered, err = translateChatToMessagesResponse(raw, log.Model)
 	case translateResponsesToChat:
 		out, inTok, outTok, metered, err = translateChatToResponsesResponse(raw, log.Model)
+	case translateChatToMessages:
+		out, inTok, outTok, metered, err = translateMessagesToChatResponse(raw, log.Model)
+	case translateResponsesToMessages:
+		out, inTok, outTok, metered, err = translateMessagesToResponsesResponse(raw, log.Model)
 	}
 	if err != nil {
 		http.Error(w, "Provider unavailable", 502)
