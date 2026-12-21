@@ -242,6 +242,10 @@ func (p *Paths) AckTierPreferencesPath() string {
 	return filepath.Join(p.DataDir, ".acktier-preferences.json")
 }
 
+func (p *Paths) AISecretKeyPath() string {
+	return filepath.Join(p.DataDir, ".ai-secrets-key")
+}
+
 func (p *Paths) SSHSecretKeyPath() string {
 	return filepath.Join(p.DataDir, ".ssh-secrets-key")
 }

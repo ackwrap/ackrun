@@ -19,6 +19,7 @@ FRONTEND = ROOT / "frontend"
 BACKEND = ROOT / "backend"
 OPENWRT = ROOT / "openwrt"
 NATIVE_BACKEND_GO = [sys.executable, str(BACKEND / "scripts" / "embedded-core.py")]
+DESKTOP_GO = [*NATIVE_BACKEND_GO, "--desktop"]
 BACKEND_GO = [*NATIVE_BACKEND_GO, "--openwrt"]
 NATIVE_TARGETS = {"windows": "windows", "linux": "linux", "macos": "darwin"}
 
@@ -56,7 +57,7 @@ def build_binary(
 ) -> Path:
     extension = ".exe" if target == "windows" else ""
     output = output_dir / f"ackwrap-{target}-{arch}{extension}"
-    runner = BACKEND_GO if target == "openwrt" else NATIVE_BACKEND_GO
+    runner = BACKEND_GO if target == "openwrt" else DESKTOP_GO
     run(
         [
             *runner,
@@ -94,7 +95,7 @@ def build_native_backend(args: argparse.Namespace, output_dir: Path) -> None:
         host_os, host_arch = subprocess.check_output(
             ["go", "env", "GOHOSTOS", "GOHOSTARCH"], env=env, text=True
         ).splitlines()
-        run_checks({**env, "GOOS": host_os, "GOARCH": host_arch}, NATIVE_BACKEND_GO)
+        run_checks({**env, "GOOS": host_os, "GOARCH": host_arch}, NATIVE_BACKEND_GO if mobile else DESKTOP_GO)
     env.update(target_env)
     if mobile:
         output_dir = output_dir / f"{args.target}-{args.arch}"

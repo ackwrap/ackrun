@@ -1,504 +1,552 @@
-import 'dart:async';
-import 'dart:io';
-
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import '../../ai_workbench/ai_profile_manager.dart';
-import '../../ai_workbench/ai_usage_ledger.dart';
+import '../../ackwrap_api.dart';
 import '../../l10n/desktop_language.dart';
 import '../advanced_tool_widgets.dart';
-import '../source_widgets.dart' show SourceDialogScope;
+import 'ai_model_catalog.dart';
 
-part 'ai_workbench_profiles.dart';
+part 'ai_gateway_metrics.dart';
+part 'ai_library.dart';
+part 'ai_editors.dart';
+part 'ai_history.dart';
 
-enum _AiWorkbenchTab { usage, profiles }
+typedef AiCall = Future<Object?> Function(
+  ManagementRoute route, {
+  Object? body,
+});
+typedef _Row = Map<String, dynamic>;
+List<_Row> _rows(Object? items) =>
+    (items as List? ?? const []).map((v) => _Row.from(v as Map)).toList();
+
+enum _Tab { overview, providers, models, routes, clients, usage, history }
 
 class AiWorkbenchPage extends StatefulWidget {
   const AiWorkbenchPage({
     super.key,
-    this.ledger,
-    this.profileManager,
+    required this.call,
     this.refreshRevision = 0,
   });
-
-  final AiUsageLedger? ledger;
-  final AiProfileManager? profileManager;
+  final AiCall? call;
   final int refreshRevision;
-
   @override
   State<AiWorkbenchPage> createState() => _AiWorkbenchPageState();
 }
 
 class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
-  late final AiUsageLedger _ledger = widget.ledger ?? AiUsageLedger();
-  late final AiProfileManager _profiles =
-      widget.profileManager ?? AiProfileManager();
-  final _dialogs = SourceDialogScope();
+  _Tab _tab = _Tab.overview;
+  _Row _status = {}, _history = {};
+  String? _error, _key, _historyError;
+  bool _busy = false;
+  int _revision = 0;
+  final _port = TextEditingController(text: '3426');
 
-  _AiWorkbenchTab _tab = _AiWorkbenchTab.usage;
-  AiUsageWindow _window = AiUsageWindow.days7;
-  AiUsageSnapshot? _snapshot;
-  bool _loadingUsage = false;
-
-  List<AiApiProfile> _savedProfiles = const [];
-  Map<AiProfileTargetCli, String> _activeProfileIds = const {};
-  List<AiCliInspection> _cliInspections = const [];
-  final Map<String, AiProfileValidationResult> _validations = {};
-  final Set<String> _validatingIds = {};
-  bool _loadingProfiles = false;
+  bool get running => _status['running'] == true;
+  bool get available => widget.call != null && _status['available'] == true;
+  List<_Row> get providers => _rows(_status['workspace']?['providers']);
+  List<_Row> get routes => _rows(_status['workspace']?['routes']);
+  String get source => _status['source'] ?? '';
+  String get _destination => [
+    _name(source),
+    if (_status['model'] != null) _status['model'],
+  ].join('  /  ');
+  String get endpoint =>
+      'http://127.0.0.1:${_status['port']}${_status['protocol'] == 'openai' ? '/v1' : ''}';
+  String _name(String id) =>
+      [
+        ...providers,
+        ...routes,
+      ].where((p) => p['id'] == id).firstOrNull?['name'] ??
+      '—';
+  bool _active(String id) =>
+      id == source ||
+      routes.any(
+        (r) =>
+            r['id'] == source &&
+            _rows(r['members']).any((m) => m['provider'] == id),
+      );
 
   @override
   void initState() {
     super.initState();
-    unawaited(_reloadAll());
+    _refresh();
   }
 
   @override
   void didUpdateWidget(AiWorkbenchPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.refreshRevision != widget.refreshRevision) {
-      unawaited(_reloadAll());
+    // The parent keys this page by connectionIdentity. Rebuilding the same
+    // connection may create another callback without changing the gateway.
+    if ((widget.call == null) != (oldWidget.call == null)) {
+      _revision++;
+      _busy = false;
+      _key = null;
+      _status = {};
+      _history = {};
+      _historyError = null;
+      _error = null;
+      _refresh();
+    } else if (widget.refreshRevision != oldWidget.refreshRevision) {
+      _refresh();
     }
   }
 
   @override
   void dispose() {
-    _dialogs.dispose();
+    _port.dispose();
     super.dispose();
   }
 
-  Future<void> _reloadAll() async {
-    await Future.wait([_reloadUsage(), _reloadProfiles()]);
-  }
-
-  Future<void> _reloadUsage() async {
-    if (_loadingUsage) return;
-    setState(() => _loadingUsage = true);
-    final window = _window;
+  void _refresh() => _send(ManagementRoute.getAiStatus);
+  Future<void> _send(
+    ManagementRoute route, {
+    Object? body,
+    bool propagate = false,
+  }) async {
+    final call = widget.call;
+    if (call == null || _busy) {
+      if (propagate) throw ApiException(strings.aiUnavailable);
+      return;
+    }
+    final revision = ++_revision;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      final snap = await _ledger.summarize(window: window);
-      if (!mounted) return;
-      setState(() => _snapshot = snap);
-    } catch (error) {
-      if (mounted) _showError(error);
+      final result = _Row.from(await call(route, body: body) as Map);
+      if (!mounted || revision != _revision) return;
+      if (result['instance'] != _status['instance'] ||
+          result['running'] != true) {
+        _key = null;
+      }
+      if (route == ManagementRoute.postAiStart) {
+        _key = result.remove('access_key') as String?;
+      }
+      _status = result;
+      if (running) _port.text = '${result['port']}';
+      if (result['workspace_error'] == true) _error = strings.aiStoreFailed;
+      if (result['available'] == true &&
+          result['workspace'] == null &&
+          _error == null) {
+        _error = strings.aiBackendNeeded;
+      }
+      if (route == ManagementRoute.getAiStatus && available) {
+        try {
+          final history = _Row.from(
+            await call(ManagementRoute.getAiHistory) as Map,
+          );
+          if (!mounted || revision != _revision) return;
+          _history = history;
+          _historyError = null;
+        } catch (e) {
+          if (mounted && revision == _revision) {
+            _historyError = advancedToolError(e);
+          }
+        }
+      }
+    } catch (e) {
+      if (!mounted || revision != _revision) return;
+      if (propagate) rethrow;
+      _error = e is ApiException && e.statusCode == 404
+          ? strings.aiUnavailable
+          : advancedToolError(e);
     } finally {
-      if (mounted) setState(() => _loadingUsage = false);
+      if (mounted && revision == _revision) setState(() => _busy = false);
     }
   }
 
-  Future<void> _reloadProfiles() async {
-    if (_loadingProfiles) return;
-    setState(() => _loadingProfiles = true);
-    try {
-      final workspace = await _profiles.loadWorkspace();
-      final inspections = await _profiles.inspectLocalClis(
-        activeIds: workspace.activeIds,
-      );
-      if (!mounted) return;
-      setState(() {
-        _savedProfiles = workspace.profiles;
-        _activeProfileIds = workspace.activeIds;
-        _cliInspections = inspections;
-      });
-    } catch (error) {
-      if (mounted) _showError(error);
-    } finally {
-      if (mounted) setState(() => _loadingProfiles = false);
-    }
+  Future<bool> _edit(_Row body) async {
+    await _send(ManagementRoute.postAiWorkspace, body: body, propagate: true);
+    return true;
   }
 
-  void _showError(Object error) {
-    if (!mounted) return;
-    AckwrapToastHost.show(
-      context,
-      _aiWorkbenchErrorMessage(error),
-      kind: AckwrapToastKind.error,
+  Future<void> _activate(_Row item, {String? model}) async {
+    final initialRunning = running;
+    final id = item['id'];
+    await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AdvancedEditDialog<bool>(
+        title:
+            '${initialRunning ? strings.aiSwitch : strings.aiStart} · ${item['name']}',
+        active: () => mounted,
+        label: initialRunning ? strings.aiSwitch : strings.aiStart,
+        content: (saving) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            if (model != null) Text('${strings.aiModel} · $model'),
+            if (item.containsKey('members')) ...[
+              Text(strings.aiRouteHint),
+              for (final m in _rows(item['members']))
+                Text('${_name(m['provider'])}  /  ${m['model']}'),
+            ],
+            if (initialRunning)
+              Text(strings.aiSwitchHint)
+            else
+              advancedTextField(
+                strings.aiPort,
+                _port,
+                enabled: !saving,
+                keyboardType: TextInputType.number,
+              ),
+          ],
+        ),
+        submit: () async {
+          final port = int.tryParse(_port.text) ?? 0;
+          if (!initialRunning && (port < 1 || port > 65535)) {
+            throw ApiException(strings.aiInvalid);
+          }
+          await _send(
+            initialRunning
+                ? ManagementRoute.postAiSwitch
+                : ManagementRoute.postAiStart,
+            body: {
+              'source': id,
+              'port': port,
+              'model': ?model,
+            },
+            propagate: true,
+          );
+          if (mounted) setState(() => _tab = _Tab.clients);
+          return true;
+        },
+      ),
     );
   }
 
-  void _selectWindow(AiUsageWindow next) {
-    if (_window == next) return;
-    setState(() => _window = next);
-    unawaited(_reloadUsage());
+  Future<void> _stop() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(strings.aiStop),
+        content: Text(strings.aiConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: Text(strings.aiCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, true),
+            child: Text(strings.aiStop),
+          ),
+        ],
+      ),
+    );
+    if (mounted && yes == true) await _send(ManagementRoute.postAiStop);
   }
 
-  void _updateState(VoidCallback fn) {
-    if (mounted) setState(fn);
+  Future<void> _copy(String value, String message) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (mounted) AckwrapToastHost.show(context, message);
+  }
+
+  void _go(_Tab tab) {
+    setState(() => _tab = tab);
+    if (tab == _Tab.history || tab == _Tab.usage || tab == _Tab.overview) {
+      _refresh();
+    }
+  }
+
+  Widget _navigation() {
+    final items = [
+      (strings.aiOverview, Icons.space_dashboard_outlined),
+      (strings.aiProviders, Icons.dns_outlined),
+      (strings.aiModels, Icons.view_in_ar_outlined),
+      (strings.aiRouting, Icons.alt_route_rounded),
+      (strings.aiClients, Icons.terminal_rounded),
+      (strings.aiUsage, Icons.bar_chart_rounded),
+      (strings.aiHistory, Icons.receipt_long_outlined),
+    ];
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        AckwrapTabStrip(
+          selected: _tab.index,
+          children: [
+            for (final tab in _Tab.values)
+              AckwrapChoice(
+                key: ValueKey('ai-tab-${tab.name}'),
+                label: items[tab.index].$1,
+                icon: items[tab.index].$2,
+                selected: _tab == tab,
+                tab: true,
+                onPressed: () => _go(tab),
+              ),
+          ],
+        ),
+        AckwrapActionButton(
+          label: strings.aiRefresh,
+          icon: Icons.refresh,
+          onPressed: _busy || widget.call == null ? null : _refresh,
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return AdvancedToolScroll(
       children: [
-        _buildToolbar(context),
-        if (_tab == _AiWorkbenchTab.usage)
-          ..._buildUsageSections(context)
-        else
-          ..._buildProfileSections(context),
+        _navigation(),
+        if (_busy) const LinearProgressIndicator(),
+        if (_error != null) AckwrapNotice(message: _error!, isError: true),
+        if (!available && !_busy && _error == null)
+          AckwrapNotice(message: strings.aiUnavailable, isError: true),
+        if (available) ...[
+          if (_historyError != null &&
+              [_Tab.overview, _Tab.usage, _Tab.history].contains(_tab))
+            AckwrapNotice(message: _historyError!, isError: true),
+          if (_tab == _Tab.overview) ...[
+            AdvancedToolSection(
+              title: strings.aiGateway,
+              description: running
+                  ? '${strings.aiRunning}  ·  $_destination'
+                  : strings.aiStopped,
+              actions: running
+                  ? [
+                      AckwrapActionButton(
+                        label: strings.aiClients,
+                        icon: Icons.terminal,
+                        onPressed: () => _go(_Tab.clients),
+                      ),
+                      _stopButton(),
+                    ]
+                  : [
+                      AckwrapActionButton(
+                        label: providers.isEmpty
+                            ? strings.aiProviderAdd
+                            : strings.aiProviders,
+                        variant: AckwrapButtonVariant.primary,
+                        icon: Icons.add,
+                        onPressed: _busy
+                            ? null
+                            : () {
+                                if (providers.isEmpty) {
+                                  _openProvider();
+                                } else {
+                                  _go(_Tab.providers);
+                                }
+                              },
+                      ),
+                    ],
+              child: running
+                  ? _GatewayMetrics(status: _status)
+                  : Text(strings.aiStartHint),
+            ),
+            _AiTrend(days: _rows(_history['days']), compact: true),
+            _AiRequests(
+              rows: _rows(_history['recent']),
+              onAll: () => _go(_Tab.history),
+            ),
+          ],
+          if (_tab == _Tab.providers) _library(false),
+          if (_tab == _Tab.models) ..._modelPage(),
+          if (_tab == _Tab.routes) _library(true),
+          if (_tab == _Tab.clients) ..._clients(),
+          if (_tab == _Tab.usage) ...[
+            _AiTrend(days: _rows(_history['days'])),
+            _ProviderTotals(rows: _rows(_history['recent'])),
+          ],
+          if (_tab == _Tab.history)
+            _AiRequests(rows: _rows(_history['recent'])),
+        ],
       ],
     );
   }
 
-  Widget _buildToolbar(BuildContext context) {
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
-      runSpacing: 8,
-      children: [
-        AckwrapTabStrip(
-          selected: _tab.index,
-          children: [
-            AckwrapChoice(
-              key: const ValueKey('ai-tab-usage'),
-              label: strings.aiTabUsage,
-              icon: Icons.analytics_outlined,
-              tab: true,
-              selected: _tab == _AiWorkbenchTab.usage,
-              onPressed: () => setState(() => _tab = _AiWorkbenchTab.usage),
-            ),
-            AckwrapChoice(
-              key: const ValueKey('ai-tab-profiles'),
-              label: strings.aiTabProfiles,
-              icon: Icons.switch_account_outlined,
-              tab: true,
-              selected: _tab == _AiWorkbenchTab.profiles,
-              onPressed: () => setState(() => _tab = _AiWorkbenchTab.profiles),
-            ),
-          ],
-        ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            if (_tab == _AiWorkbenchTab.usage)
-              for (final (w, label) in [
-                (AiUsageWindow.today, strings.aiWindowToday),
-                (AiUsageWindow.days7, strings.aiWindow7Days),
-                (AiUsageWindow.days30, strings.aiWindow30Days),
-              ])
-                AckwrapActionButton(
-                  key: ValueKey('ai-window-${w.days}'),
-                  label: label,
-                  size: AckwrapButtonSize.toolbar,
-                  variant: _window == w
-                      ? AckwrapButtonVariant.primary
-                      : AckwrapButtonVariant.secondary,
-                  onPressed: _loadingUsage ? null : () => _selectWindow(w),
-                ),
-            AckwrapActionButton(
-              key: const ValueKey('ai-refresh'),
-              label: strings.aiRefreshScan,
-              icon: Icons.refresh_rounded,
-              size: AckwrapButtonSize.toolbar,
-              onPressed: _loadingUsage || _loadingProfiles ? null : _reloadAll,
-            ),
-          ],
-        ),
-      ],
+  Widget _stopButton() => AckwrapActionButton(
+    label: strings.aiStop,
+    icon: Icons.stop_circle_outlined,
+    variant: AckwrapButtonVariant.dangerAction,
+    onPressed: _busy ? null : _stop,
+  );
+
+  Future<void> _saveModel(String id, String model) async {
+    final revision = _revision + 1;
+    await _send(
+      ManagementRoute.postAiWorkspace,
+      body: {'action': 'save_model', 'id': id, 'model': model},
+    );
+    if (!mounted || revision != _revision || _error != null) return;
+    final provider = providers.where((p) => p['id'] == id).firstOrNull;
+    if (List<String>.from(provider?['models'] ?? []).contains(model)) {
+      AckwrapToastHost.show(context, strings.aiModelSaved);
+    } else {
+      setState(() => _error = strings.aiStoreFailed);
+    }
+  }
+
+  Widget _catalog() {
+    final group = routes.where((r) => r['id'] == source).firstOrNull;
+    final id = group == null
+        ? source
+        : _rows(group['members']).first['provider'];
+    final provider = providers.where((p) => p['id'] == id).firstOrNull;
+    return AiModelCatalog(
+      key: ValueKey((_status['instance'], source)),
+      instance: _status['instance'] as String?,
+      saved: List<String>.from(provider?['models'] ?? []),
+      onSave: provider == null || _busy
+          ? null
+          : (model) => _saveModel(id as String, model),
+      load: () => widget.call!(ManagementRoute.getAiModels),
+      copy: (model) => _copy(model, strings.aiIdCopied),
     );
   }
 
-  List<Widget> _buildUsageSections(BuildContext context) {
-    final snap = _snapshot;
-    final totals = snap?.totals;
+  List<Widget> _modelPage() {
+    final saved = [
+      for (final p in providers)
+        for (final id in List<String>.from(p['models'] ?? [])) (p, id),
+    ];
     return [
-      AckwrapNotice(message: strings.aiPrivacyNotice),
-      if (totals != null) _buildKpiGrid(context, snap!, totals),
       AdvancedToolSection(
-        title: strings.aiContextAlertsTitle,
-        description: strings.aiContextAlertsDesc,
-        actions: const [],
-        child: snap == null
-            ? Text(
-                strings.readingConfiguration,
-                style: Theme.of(context).textTheme.bodySmall,
-              )
-            : snap.highContextSessions.isEmpty
-            ? Text(
-                strings.aiContextAlertsHealthy,
-                style: Theme.of(context).textTheme.bodySmall,
-              )
-            : Column(
-                spacing: 8,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final alert in snap.highContextSessions)
-                    _buildContextAlertTile(context, alert),
-                ],
-              ),
-      ),
-      AdvancedToolSection(
-        title: strings.aiByClientTitle,
-        description: strings.aiByClientDesc,
-        actions: const [],
-        child: snap == null
-            ? Text(
-                strings.readingConfiguration,
-                style: Theme.of(context).textTheme.bodySmall,
-              )
-            : snap.byClient.isEmpty
-            ? Text(
-                strings.aiNoUsageFound,
-                style: Theme.of(context).textTheme.bodySmall,
-              )
-            : Column(
-                spacing: 8,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final row in snap.byClient)
-                    _buildAggregateTile(context, row),
-                ],
-              ),
-      ),
-      if (snap != null && snap.byModel.isNotEmpty)
-        AdvancedToolSection(
-          title: strings.aiByModelTitle,
-          description: strings.aiByModelDesc,
-          actions: const [],
-          child: Column(
-            spacing: 8,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final row in snap.byModel)
-                _buildAggregateTile(context, row),
-            ],
+        title: strings.aiSavedModels,
+        description: strings.aiPinHint,
+        actions: [
+          AckwrapActionButton(
+            label: strings.aiProviders,
+            icon: Icons.dns_outlined,
+            onPressed: () => _go(_Tab.providers),
           ),
-        ),
-    ];
-  }
-
-  Widget _buildKpiGrid(
-    BuildContext context,
-    AiUsageSnapshot snap,
-    AiUsageAggregate totals,
-  ) {
-    final hitPct = (totals.cacheHitRatio * 100).toStringAsFixed(1);
-    final items = [
-      (
-        title: strings.aiMetricTurns,
-        value: '${totals.turns}',
-        subtitle: strings.aiMetricScannedFiles(snap.scannedFiles),
-      ),
-      (
-        title: strings.aiMetricTotalTokens,
-        value: _formatTokens(totals.totalTokens),
-        subtitle: strings.aiMetricInputOutput(
-          _formatTokens(totals.totalInputTokens),
-          _formatTokens(totals.outputTokens),
-        ),
-      ),
-      (
-        title: strings.aiMetricCacheHit,
-        value: '$hitPct%',
-        subtitle: strings.aiMetricCacheRead(
-          _formatTokens(totals.cacheReadTokens),
-        ),
-      ),
-      (
-        title: strings.aiMetricOfficialCost,
-        value: _formatUsd(totals.officialCostUsd),
-        subtitle: strings.aiMetricOfficialCostHint,
-      ),
-    ];
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 880
-            ? 4
-            : constraints.maxWidth >= 480
-            ? 2
-            : 1;
-        final spacing = 12.0;
-        final cardWidth =
-            (constraints.maxWidth - spacing * (columns - 1)) / columns;
-        final t = AckwrapTokens.of(context);
-        final theme = Theme.of(context);
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
+        ],
+        child: Column(
+          spacing: 8,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final item in items)
-              SizedBox(
-                width: cardWidth,
-                child: Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
+            if (saved.isEmpty) Text(strings.aiNoSavedModels),
+            for (final (p, id) in saved)
+              Row(
+                children: [
+                  Icon(
+                    Icons.view_in_ar_outlined,
+                    size: 18,
+                    color: AckwrapTokens.of(context).accent,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 4,
                       children: [
+                        Text(id, style: Theme.of(context).textTheme.titleSmall),
                         Text(
-                          item.title,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: t.secondary,
-                          ),
-                        ),
-                        Text(
-                          item.value,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          item.subtitle,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: t.tertiary,
-                            fontSize: 11,
-                          ),
+                          "${p['name']}  ·  ${p['protocol']}",
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
                     ),
                   ),
-                ),
+                  IconButton(
+                    tooltip: strings.aiCopyId,
+                    onPressed: () => _copy(id, strings.aiIdCopied),
+                    icon: const Icon(Icons.copy_rounded, size: 16),
+                  ),
+                  if (source == p['id'] && _status['model'] == id)
+                    _tag(context, strings.aiActive, active: true)
+                  else
+                    AckwrapActionButton(
+                      label: running ? strings.aiSwitch : strings.aiStart,
+                      onPressed: p['enabled'] == true && !_busy
+                          ? () => _activate(p, model: id)
+                          : null,
+                    ),
+                ],
               ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildContextAlertTile(
-    BuildContext context,
-    AiSessionContextAlert alert,
-  ) {
-    final t = AckwrapTokens.of(context);
-    final theme = Theme.of(context);
-    final critical = alert.level == AiContextAlertLevel.critical;
-    final shortId = alert.sessionId.length > 14
-        ? '${alert.sessionId.substring(0, 14)}…'
-        : alert.sessionId;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.inset,
-        borderRadius: BorderRadius.circular(t.radiusMedium),
-        border: Border.all(color: critical ? t.error : t.warning),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 6,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 2,
-              children: [
-                Text(
-                  '${alert.client.displayName} · ${alert.primaryModel} ($shortId)',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  strings.aiContextPeakLabel(
-                    _formatTokens(alert.peakContextTokens),
-                    alert.turns,
-                    _formatUsd(alert.officialCostUsd),
-                  ),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: t.secondary,
-                  ),
-                ),
-              ],
-            ),
-            AckwrapStatusPill(
-              label: critical
-                  ? strings.aiContextCritical
-                  : strings.aiContextWarning,
-              isError: critical,
-              highlight: !critical,
-            ),
           ],
         ),
       ),
-    );
+      if (running) _catalog(),
+    ];
   }
 
-  Widget _buildAggregateTile(BuildContext context, AiUsageAggregate row) {
-    final t = AckwrapTokens.of(context);
-    final theme = Theme.of(context);
-    final hitPct = (row.cacheHitRatio * 100).toStringAsFixed(1);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.inset,
-        borderRadius: BorderRadius.circular(t.radiusMedium),
-        border: Border.all(color: t.border),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
+  List<Widget> _clients() {
+    if (!running) {
+      return [
+        AdvancedToolSection(
+          title: strings.aiClient,
+          description: strings.aiClientOff,
+          actions: [
+            AckwrapActionButton(
+              label: strings.aiProviders,
+              onPressed: () => _go(_Tab.providers),
+            ),
+          ],
+          child: Text(strings.aiClientHint),
+        ),
+      ];
+    }
+    final open = _status['protocol'] == 'openai';
+    return [
+      AdvancedToolSection(
+        title: '${strings.aiClient} · $_destination',
+        description: strings.aiClientHint,
+        actions: [_stopButton()],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 12,
-          runSpacing: 6,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 2,
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
               children: [
-                Text(
-                  row.label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                for (final label
+                    in open
+                        ? [strings.aiOpenClient, strings.aiChatClient]
+                        : [strings.aiMessagesClient])
+                  _tag(context, label),
+              ],
+            ),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SelectableText(endpoint),
+                AckwrapActionButton(
+                  label: strings.aiCopyUrl,
+                  icon: Icons.copy,
+                  onPressed: () => _copy(endpoint, strings.aiUrlCopied),
                 ),
-                Text(
-                  strings.aiUsageRowSummary(
-                    row.turns,
-                    _formatTokens(row.uncachedInputTokens),
-                    _formatTokens(row.cacheReadTokens),
-                    _formatTokens(row.outputTokens),
-                    hitPct,
+                if (_key != null)
+                  AckwrapActionButton(
+                    label: strings.aiAccess,
+                    icon: Icons.key_rounded,
+                    variant: AckwrapButtonVariant.primary,
+                    onPressed: () => _copy(_key!, strings.aiCopied),
                   ),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: t.secondary,
-                  ),
-                ),
               ],
             ),
             Text(
-              _formatUsd(row.officialCostUsd),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              _key == null ? strings.aiLost : strings.aiOneTime,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
+            if (routes.any((r) => r['id'] == source))
+              Text(strings.aiFirstProvider),
           ],
         ),
       ),
-    );
-  }
-}
-
-String _formatTokens(int value) {
-  if (value >= 1000000) {
-    return '${(value / 1000000).toStringAsFixed(2)}M';
-  }
-  if (value >= 1000) {
-    return '${(value / 1000).toStringAsFixed(1)}K';
-  }
-  return '$value';
-}
-
-String _formatUsd(double usd) => 'US\$${usd.toStringAsFixed(2)}';
-
-String _aiWorkbenchErrorMessage(Object error) => switch (error) {
-  AiProfileRestoreConflict() => strings.aiCliBaselineConflict,
-  FormatException(:final message) when message.trim().isNotEmpty =>
-    '${strings.checkFailed}: ${message.trim()}',
-  FormatException() => strings.aiProfileInvalidInput,
-  FileSystemException(:final message, :final osError) => () {
-    final parts = <String>[
-      if (message.trim().isNotEmpty) message.trim(),
-      if (osError?.message.trim() case final m? when m.isNotEmpty) m,
+      _catalog(),
     ];
-    return parts.isEmpty
-        ? strings.mcpLocalWriteFailed
-        : '${strings.mcpLocalWriteFailed} (${parts.join(': ')})';
-  }(),
-  _ => advancedToolError(error),
-};
+  }
+}
+
+Widget _tag(BuildContext context, String label, {bool active = false}) {
+  final t = AckwrapTokens.of(context);
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: active ? t.successWash : t.panelInset(context),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Text(
+      label,
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: active ? t.success : t.secondary),
+    ),
+  );
+}

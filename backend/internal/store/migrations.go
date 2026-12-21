@@ -46,6 +46,17 @@ const createAppSettings = `CREATE TABLE IF NOT EXISTS app_settings (
 			updated_at INTEGER NOT NULL
 		)`
 
+// AI tables are initialized only by the desktop build on first use.
+const aiProvidersSchema = `CREATE TABLE IF NOT EXISTS ai_providers (
+ id TEXT PRIMARY KEY, config BLOB NOT NULL, ciphertext BLOB, nonce BLOB
+)`
+const aiRoutesSchema = `CREATE TABLE IF NOT EXISTS ai_routes (
+ id TEXT PRIMARY KEY, config BLOB NOT NULL
+)`
+const aiRequestsSchema = `CREATE TABLE IF NOT EXISTS ai_requests (
+ id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, data TEXT NOT NULL
+)`
+
 func (s *Store) migrate() error {
 	migrations := []string{
 		createAppSettings,

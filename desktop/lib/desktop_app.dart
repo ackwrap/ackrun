@@ -580,6 +580,10 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
               ),
             },
     DesktopPage.aiWorkbench => AiWorkbenchPage(
+      key: ValueKey(session.connectionIdentity),
+      call: const {'localhost', '127.0.0.1', '::1'}.contains(session.endpoint?.host)
+          ? session.managementTransport?.callManagement
+          : null,
       refreshRevision: _refreshRevision,
     ),
     DesktopPage.ackTier => switch (_ackTier) {

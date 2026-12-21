@@ -29,6 +29,7 @@ type Options struct {
 
 // Application owns the shared backend services and their lifecycle.
 type Application struct {
+	ai                     *service.AIGateway
 	paths                  *paths.Paths
 	handler                http.Handler
 	store                  *store.Store
@@ -193,7 +194,9 @@ func New(options Options) (*Application, error) {
 	router.Use(apiresponse.UseLanguage(settingsSvc.GetLanguage), api.SecurityMiddleware(options.APIToken))
 	api.RegisterSSHMCPRoutes(router, service.NewSSHMCPService(db), sshHostSvc)
 	ackTierTrustedNode := service.NewAckTierTrustedNodeService(singboxSvc)
-	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, sshHostSvc, ackTierTrustedNode)
+	var ai service.AIGateway
+	ai.Configure(db, options.Paths)
+	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, sshHostSvc, ackTierTrustedNode, &ai)
 	ackTierCenter, centerErr := service.NewAckTierCenterService(service.AckTierCenterConfigFromEnv())
 	if centerErr != nil {
 		logging.Error("acktier.center.config", "Could not configure center management: %v", centerErr)
@@ -229,6 +232,7 @@ func New(options Options) (*Application, error) {
 		proxyCollection:        proxyCollectionSvc,
 		sshHost:                sshHostSvc,
 		nodes:                  nodeSvc,
+		ai:                     &ai,
 		ackTierTrustedNode:     ackTierTrustedNode,
 		stopToolLogEvents:      stopToolLogEvents,
 		toolLogEventsCompleted: toolLogEventsCompleted,
@@ -380,6 +384,9 @@ func (app *Application) DisconnectVPN() error {
 // PrepareShutdown stops background work and the managed core without closing the store.
 // The HTTP server can then drain in-flight requests before Close releases shared resources.
 func (app *Application) PrepareShutdown() {
+	if app.ai != nil {
+		app.ai.Close()
+	}
 	if app.cancelBg != nil {
 		app.cancelBg()
 	}

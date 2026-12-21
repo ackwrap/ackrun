@@ -69,6 +69,7 @@ Source: "{#Backend}"; DestDir: "{app}"; DestName: "ackwrap.exe"; Flags: ignoreve
 Source: "{#Driver}\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Driver}\Wintun-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\backend\internal\ai\gateway\Magpie-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\sing-box\LICENSE"; DestDir: "{app}"; DestName: "sing-box-LICENSE.txt"; Flags: ignoreversion
 Source: "{#Panel}\*"; DestDir: "{app}\Panel\{#Version}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

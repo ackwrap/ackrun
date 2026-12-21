@@ -1,0 +1,32 @@
+//go:build !with_ai
+
+package service
+
+import (
+	"context"
+
+	"github.com/ackwrap/ackrun/internal/model"
+	"github.com/ackwrap/ackrun/internal/paths"
+	"github.com/ackwrap/ackrun/internal/store"
+)
+
+func (*AIGateway) Models(context.Context) (model.AIModels, string) {
+	return model.AIModels{}, "AI_UNAVAILABLE"
+}
+
+type AIGateway struct{}
+
+func (*AIGateway) Status() model.AIStatus { return model.AIStatus{} }
+
+func (*AIGateway) Start(model.AIStart) (model.AIStatus, string) {
+	return model.AIStatus{}, "AI_UNAVAILABLE"
+}
+
+func (*AIGateway) Stop() {}
+
+func (*AIGateway) Close() {}
+
+func (*AIGateway) Configure(*store.Store, *paths.Paths) {}
+func (*AIGateway) Edit(model.AIEdit) string             { return "AI_UNAVAILABLE" }
+func (*AIGateway) Switch(string, string) string         { return "AI_UNAVAILABLE" }
+func (*AIGateway) History() (model.AIHistory, string)   { return model.AIHistory{}, "AI_UNAVAILABLE" }

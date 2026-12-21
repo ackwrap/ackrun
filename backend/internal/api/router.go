@@ -28,6 +28,7 @@ func RegisterRoutes(
 	appUpdateSvc *service.AppUpdateService,
 	sshHostSvc *service.SSHHostService,
 	ackTierTrustedNode *service.AckTierTrustedNodeService,
+	ai *service.AIGateway,
 ) {
 	runtimeH := handler.NewRuntimeHandler(runtimeSvc)
 	installerH := &handler.InstallerHandler{}
@@ -63,6 +64,14 @@ func RegisterRoutes(
 	v1 := r.Group("/api/v1")
 	v1.Use(configMutationMiddleware(reconcileSvc))
 	{
+		aiH := &handler.AIHandler{Gateway: ai}
+		v1.GET("/ai/status", requireLocalAI, aiH.Status)
+		v1.POST("/ai/workspace", requireLocalAI, aiH.Edit)
+		v1.POST("/ai/gateway/switch", requireLocalAI, aiH.Switch)
+		v1.GET("/ai/history", requireLocalAI, aiH.History)
+		v1.GET("/ai/models", requireLocalAI, aiH.Models)
+		v1.POST("/ai/gateway/start", requireLocalAI, aiH.Start)
+		v1.POST("/ai/gateway/stop", requireLocalAI, aiH.Stop)
 		v1.GET("/runtime", runtimeH.GetStatus)
 		v1.GET("/runtime/summary", runtimeH.GetSummary)
 		v1.GET("/runtime/network", runtimeH.GetNetworkStatus)

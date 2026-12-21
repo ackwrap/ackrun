@@ -1,0 +1,144 @@
+package handler
+
+import (
+	"net/http"
+
+	"github.com/ackwrap/ackrun/internal/apiresponse"
+	"github.com/ackwrap/ackrun/internal/model"
+	"github.com/ackwrap/ackrun/internal/service"
+	"github.com/gin-gonic/gin"
+)
+
+type AIHandler struct{ Gateway *service.AIGateway }
+
+func (h *AIHandler) Status(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, h.Gateway.Status())
+}
+
+func (h *AIHandler) Models(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	models, code := h.Gateway.Models(c.Request.Context())
+	if code != "" {
+		aiError(c, code)
+		return
+	}
+	c.JSON(http.StatusOK, models)
+}
+
+func (h *AIHandler) Start(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var cfg model.AIStart
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16384)
+	if c.ContentType() != "application/json" || c.ShouldBindJSON(&cfg) != nil {
+		aiError(c, "AI_INVALID")
+		return
+	}
+	status, code := h.Gateway.Start(cfg)
+	if code != "" {
+		aiError(c, code)
+		return
+	}
+	full := h.Gateway.Status()
+	if full.Instance == status.Instance {
+		full.AccessKey = status.AccessKey
+	}
+	c.JSON(http.StatusOK, full)
+}
+
+func (h *AIHandler) Stop(c *gin.Context) {
+	h.Gateway.Stop()
+	h.Status(c)
+}
+
+func aiError(c *gin.Context, code string) {
+	status := http.StatusConflict
+	message := "AI gateway is already running"
+	switch code {
+	case "AI_MODEL_LIMIT":
+		message = "Save up to 128 models per provider"
+	case "AI_STORE":
+		message = "Cannot read or save the AI workspace"
+	case "AI_SECRET":
+		message = "Cannot access saved credentials. Check the local key file"
+	case "AI_NEW_KEY":
+		message = "Enter a new key after changing the address or protocol"
+	case "AI_CHANGED":
+		message = "Provider is disabled or unavailable. Refresh the workspace"
+	case "AI_DUPLICATE":
+		message = "This name is already in use"
+	case "AI_IN_USE":
+		message = "Switch or stop the gateway before editing its active configuration"
+	case "AI_ROUTE":
+		message = "Choose enabled providers with the same protocol and distinct model targets"
+	case "AI_REFERENCED":
+		message = "Remove this provider from routing groups first"
+	case "AI_PROTOCOL":
+		message = "Stop the gateway to change protocol or port"
+	case "AI_STOPPED":
+		status = 409
+		message = "Refresh the gateway status before loading models"
+	case "AI_MODELS_AUTH":
+		status = 502
+		message = "Provider denied access. Check the provider key and model list permission"
+	case "AI_MODELS_TIMEOUT":
+		status = 504
+		message = "Model list request timed out. Try again"
+	case "AI_MODELS_FORMAT":
+		status = 502
+		message = "Model list unavailable. Check the API base URL and model list support"
+	case "AI_MODELS_FAILED":
+		status = 502
+		message = "Cannot reach the model list. Check the provider and try again"
+	case "AI_MODELS_LIMIT":
+		status = 429
+		message = "The provider is rate limiting requests. Try again later"
+	case "AI_UNAVAILABLE":
+		status = http.StatusServiceUnavailable
+		message = "AI gateway is unavailable"
+	case "AI_INVALID":
+		status = http.StatusBadRequest
+		message = "Check the provider URL, protocol, key and port"
+	case "AI_LISTEN":
+		message = "Cannot listen on this port. Choose another port"
+	}
+	apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: message}})
+}
+
+func (h *AIHandler) History(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	result, code := h.Gateway.History()
+	if code != "" {
+		aiError(c, code)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+func (h *AIHandler) Edit(c *gin.Context) {
+	var edit model.AIEdit
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
+	if c.ContentType() != "application/json" || c.ShouldBindJSON(&edit) != nil {
+		aiError(c, "AI_INVALID")
+		return
+	}
+	if code := h.Gateway.Edit(edit); code != "" {
+		aiError(c, code)
+		return
+	}
+	h.Status(c)
+}
+
+func (h *AIHandler) Switch(c *gin.Context) {
+	var cfg model.AIStart
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16384)
+	if c.ContentType() != "application/json" || c.ShouldBindJSON(&cfg) != nil {
+		aiError(c, "AI_INVALID")
+		return
+	}
+	if code := h.Gateway.Switch(cfg.Source, cfg.Model); code != "" {
+		aiError(c, code)
+		return
+	}
+	h.Status(c)
+}

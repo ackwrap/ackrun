@@ -1,0 +1,90 @@
+//go:build with_ai
+
+package service
+
+import (
+	"context"
+	"sync"
+
+	"github.com/ackwrap/ackrun/internal/ai/gateway"
+	"github.com/ackwrap/ackrun/internal/logging"
+	"github.com/ackwrap/ackrun/internal/model"
+)
+
+type AIGateway struct {
+	aiLibrary
+	mu     sync.Mutex
+	active *gateway.Server
+	closed bool
+}
+
+func (a *AIGateway) Status() model.AIStatus {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	status := model.AIStatus{Available: !a.closed}
+	if a.active != nil {
+		status = a.active.Status()
+	}
+	if !a.closed && a.db != nil {
+		w, err := a.workspace()
+		status.Workspace = w
+		status.WorkspaceError = err != nil
+	}
+	return status
+}
+
+func (a *AIGateway) Start(cfg model.AIStart) (model.AIStatus, string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return model.AIStatus{}, "AI_UNAVAILABLE"
+	}
+	if a.active != nil {
+		return model.AIStatus{}, "AI_RUNNING"
+	}
+	plan, code := a.resolve(cfg)
+	if code != "" {
+		return model.AIStatus{}, code
+	}
+	server, key, code := gateway.ListenPlan(plan, cfg.Port, a.recorder())
+	if code != "" {
+		logging.Error("ai.gateway.start", "Gateway start failed (%s)", code)
+		return model.AIStatus{}, code
+	}
+	a.active = server
+	logging.Info("ai.gateway.start", "Started local AI gateway")
+	status := server.Status()
+	status.AccessKey = key
+	return status, ""
+}
+
+func (a *AIGateway) Models(ctx context.Context) (model.AIModels, string) {
+	a.mu.Lock()
+	active := a.active
+	a.mu.Unlock()
+	if active == nil {
+		return model.AIModels{}, "AI_STOPPED"
+	}
+	result, code := active.Models(ctx)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if active != a.active {
+		return model.AIModels{}, "AI_STOPPED"
+	}
+	return result, code
+}
+
+func (a *AIGateway) Stop() { a.stop(false) }
+
+func (a *AIGateway) Close() { a.stop(true) }
+
+func (a *AIGateway) stop(closing bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.closed = a.closed || closing
+	if a.active != nil {
+		a.active.Close()
+		a.active = nil
+		logging.Info("ai.gateway.stop", "Stopped local AI gateway")
+	}
+}

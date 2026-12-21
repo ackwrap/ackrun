@@ -13,6 +13,13 @@ enum ManagementWire {
 /// The method/path contract of Ackwrap's `/api/v1` management surface.
 /// `management_routes_test.dart` checks this against the Go registrations.
 enum ManagementRoute {
+  getAiStatus('GET', 'ai/status'),
+  postAiWorkspace('POST', 'ai/workspace'),
+  postAiSwitch('POST', 'ai/gateway/switch'),
+  getAiHistory('GET', 'ai/history'),
+  getAiModels('GET', 'ai/models'),
+  postAiStart('POST', 'ai/gateway/start'),
+  postAiStop('POST', 'ai/gateway/stop'),
   getRuntime('GET', 'runtime'),
   getRuntimeSummary('GET', 'runtime/summary'),
   getRuntimeNetwork('GET', 'runtime/network'),

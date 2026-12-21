@@ -6,6 +6,10 @@ The title bar follows Windows minimize, maximize or restore, and close order. Dr
 
 ## Features
 
+- **AI Workbench (desktop build).** Add an OpenAI-compatible or Anthropic provider with a versioned API base, key and optional token prices. The local service encrypts stored provider keys. Start the loopback gateway, then copy its address and one-time access key from Clients into a matching client. Stopping revokes this key. Existing CLI settings and backups remain untouched. A running listener does not verify provider access.
+  - Load the first model directory page on demand (up to 2 MiB or 2,000 IDs). Save up to 128 models per provider. Let clients choose a model, pin one, or group up to eight same-protocol targets in priority or round-robin order. The directory uses the first group member. Only upstream 429 and 503 responses trigger fallback before output begins. Switch targets live within one protocol. Stop before changing protocol or port.
+  - Usage samples up to 256 KiB per JSON response or SSE event. Costs are estimates based on reported tokens and configured provider rates. History shows up to 200 recent inference summaries. New records trigger cleanup of records older than 30 days. The workbench stores neither prompts nor response bodies.
+
 - **Control Panel.** View core state, subscription usage, operating modes, statistics, connections, and strategy groups. Start, stop, restart, reload, update checks, and Mixed authentication appear directly when space allows. Other core actions move into the overflow menu. Scheduled restarts have their own control. Saving Mixed authentication reads the settings back, and the password is hidden by default. Copy proxy addresses explicitly. Generate a default configuration without starting the core. Stop the core to change modes. Live group switching applies to selectors.
 - **IP and connectivity.** While the panel is visible, the desktop performs HTTP checks and waits a minute after each round. Manual refresh is available. Leaving the page or hiding the window pauses automatic checks. IP.SB location and flag data must match the exit IP. A failed location lookup falls back to plain IP and sends no other probe results or management credentials. Click a row to copy the address. Connectivity checks report HTTP response and elapsed time.
 - **Subscriptions.** Add, edit, sync, or delete subscriptions and configure schedules, User-Agent, and timeout. Local import accepts URI lists, Clash YAML, and sing-box JSON. Pasted text stays visible and editable while nodes are parsed automatically. Preview shows redacted names and protocols. Import reads back the local source and node count. Click the count to open the node list. Clearing the read-only local source requires confirmation and keeps its row.
@@ -39,7 +43,7 @@ Use Flutter 3.50.1, Dart 3.14.0, and the Visual Studio [Desktop development with
 ```powershell
 $env:ACKWRAP_LISTEN_ADDR = '127.0.0.1:18080'
 $env:ACKWRAP_API_TOKEN = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-python scripts/embedded-core.py run ./cmd/server
+python scripts/embedded-core.py --desktop run ./cmd/server
 ```
 
 In another terminal, run from `desktop/`.
@@ -74,7 +78,7 @@ flutter build windows --release
 
 The Windows x64 output is in `build/windows/x64/runner/Release/`. Distribute the EXE, `flutter_windows.dll`, the supplied DLLs, and the complete `data/` directory together.
 
-For the optional live backend test, first run `python scripts/embedded-core.py build -o <test-directory>\ackwrap-backend.exe ./cmd/server` from `backend/`, then run from `desktop/`.
+For the optional live backend test, first run `python scripts/embedded-core.py --desktop build -o <test-directory>\ackwrap-backend.exe ./cmd/server` from `backend/`, then run from `desktop/`.
 
 ```powershell
 $env:ACKWRAP_DESKTOP_TEST_BACKEND = 'C:\path\to\ackwrap-backend.exe'
