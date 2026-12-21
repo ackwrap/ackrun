@@ -473,4 +473,144 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Phase 2: provider presets, global model picker and inline quick CLI config',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final home = Directory.systemTemp.createTempSync('ackwrap_ai_p2_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final integrator = AiClientIntegrator(
+        homeDirectoryOverride: home,
+        binaryProbe: (c) async => (
+          installed: c == AiCliClient.codex,
+          version: c == AiCliClient.codex ? 'codex 0.42.0' : '',
+        ),
+      );
+
+      final savedPayloads = <Map<String, dynamic>>[];
+      var running = false;
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        if (route == ManagementRoute.postAiWorkspace && body is Map) {
+          savedPayloads.add(Map<String, dynamic>.from(body));
+        }
+        if (route == ManagementRoute.postAiStart) running = true;
+        if (route == ManagementRoute.getAiHistory) {
+          return {'days': [], 'recent': []};
+        }
+        return {
+          'available': true,
+          'workspace': {
+            'providers': [
+              {
+                'id': 'p1',
+                'name': 'OpenAI',
+                'protocol': 'openai',
+                'base_url': 'https://api.openai.com/v1',
+                'models': ['gpt-5', 'gpt-5-mini'],
+                'model_catalog': [
+                  {
+                    'id': 'gpt-5',
+                    'context_window': 400000,
+                    'supports_tools': true,
+                    'supports_vision': true,
+                    'supports_reasoning': true,
+                    'input_price': 1.25,
+                    'output_price': 10.0,
+                  },
+                ],
+                'enabled': true,
+              },
+            ],
+            'routes': [
+              {
+                'id': 'r1',
+                'name': 'Coding Group',
+                'strategy': 'latency',
+                'members': [
+                  {'provider': 'p1', 'model': 'gpt-5', 'weight': 1},
+                ],
+              },
+            ],
+          },
+          if (running) 'source': 'p1',
+          'running': running,
+          'requests': 0,
+          'instance': 'p2-instance',
+          'metered': 0,
+          'input_tokens': 0,
+          'output_tokens': 0,
+          'failed': 0,
+          'port': 3426,
+          'protocol': 'openai',
+          if (route == ManagementRoute.postAiStart)
+            'access_key': 'p2-gw-secret-key',
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(
+                call: call,
+                clientIntegrator: integrator,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Provider preset auto-fills DeepSeek URL, models and catalog
+      await tester.tap(find.byKey(const ValueKey('ai-tab-providers')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.aiProviderAdd));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-preset-cat-domestic')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-preset-deepseek')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.aiSave));
+      await tester.pumpAndSettle();
+      expect(savedPayloads, isNotEmpty);
+      final savedProvider = savedPayloads.last['provider'] as Map;
+      expect(savedProvider['base_url'], 'https://api.deepseek.com/v1');
+      expect((savedProvider['models'] as List), contains('deepseek-reasoner'));
+      expect((savedProvider['model_catalog'] as List), isNotEmpty);
+
+      // 2. Start gateway (lands on Clients tab) and verify inline quick model picker
+      await tester.tap(find.text(strings.aiStart).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.aiStart).last);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('codex 0.42.0'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-cli-quick-model-codex')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-cli-quick-model-codex')));
+      await tester.pumpAndSettle();
+      // Model picker shows route group + reasoning filter + model metadata
+      expect(find.byKey(const ValueKey('ai-picker-route-r1')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ai-picker-filter-reasoning')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-picker-model-p1-gpt-5')));
+      await tester.pumpAndSettle();
+      // Redacted preview dialog opens automatically; confirm apply
+      await tester.tap(find.byKey(const ValueKey('ai-cli-quick-apply-btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(strings.aiCliRestartHint), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

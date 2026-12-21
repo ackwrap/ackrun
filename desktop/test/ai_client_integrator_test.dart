@@ -439,4 +439,72 @@ void main() {
       expect(await cfgFile.readAsString(), orig);
     });
   });
+
+  group('Phase 2: reasoning effort, Claude slots and binary detection', () {
+    test('Codex writes and clears model_reasoning_effort cleanly', () async {
+      final plan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.codex,
+          mode: AiClientMode.gateway,
+          model: 'gpt-5',
+          reasoningEffort: 'xhigh',
+          gatewayRunning: true,
+          gatewayProtocol: 'openai',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'codex-effort-key',
+        ),
+      );
+      expect(plan.canApply, isTrue);
+      await integrator.apply(plan);
+
+      final after = await integrator.inspect(AiCliClient.codex, gatewayPort: 3426);
+      expect(after.reasoningEffort, 'xhigh');
+
+      final offPlan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.codex,
+          mode: AiClientMode.official,
+        ),
+      );
+      await integrator.apply(offPlan);
+      final afterOff = await integrator.inspect(AiCliClient.codex, gatewayPort: 3426);
+      expect(afterOff.reasoningEffort, isEmpty);
+    });
+
+    test('Claude Code maps Opus/Sonnet/Haiku slots, effort, and reports binary probe', () async {
+      final probed = AiClientIntegrator(
+        homeDirectoryOverride: integrator.homeDirectoryOverride,
+        binaryProbe: (c) async => (
+          installed: c == AiCliClient.claudeCode,
+          version: c == AiCliClient.claudeCode ? 'claude 2.1.0' : '',
+        ),
+      );
+      final plan = await probed.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.claudeCode,
+          mode: AiClientMode.gateway,
+          model: 'claude-sonnet-4-5',
+          reasoningEffort: 'high',
+          slotModels: {
+            'opus': 'claude-opus-4-1',
+            'sonnet': 'claude-sonnet-4-5',
+            'haiku': 'claude-haiku-4-5',
+          },
+          gatewayRunning: true,
+          gatewayProtocol: 'anthropic',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'claude-slots-key',
+        ),
+      );
+      await probed.apply(plan);
+
+      final status = await probed.inspect(AiCliClient.claudeCode, gatewayPort: 3426);
+      expect(status.installed, isTrue);
+      expect(status.version, 'claude 2.1.0');
+      expect(status.reasoningEffort, 'high');
+      expect(status.slotModels['opus'], 'claude-opus-4-1');
+      expect(status.slotModels['sonnet'], 'claude-sonnet-4-5');
+      expect(status.slotModels['haiku'], 'claude-haiku-4-5');
+    });
+  });
 }

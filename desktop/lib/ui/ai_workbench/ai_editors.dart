@@ -36,6 +36,43 @@ class _ProviderEditorState extends State<_ProviderEditor> {
   final keyText = TextEditingController();
   late String protocol = old?['protocol'] ?? 'openai';
   bool clear = false;
+  AiPresetCategory? _presetCategory;
+  String? _selectedPresetId;
+  List<Map<String, Object?>>? _presetCatalog;
+
+  void _applyPreset(AiProviderPreset preset) {
+    setState(() {
+      _selectedPresetId = preset.id;
+      protocol = preset.protocol;
+      name.text = preset.name;
+      address.text = preset.baseUrl;
+      models.text = preset.models.map((m) => m.id).join('\n');
+      input.text = preset.defaultInputPrice > 0
+          ? '${preset.defaultInputPrice}'
+          : '';
+      output.text = preset.defaultOutputPrice > 0
+          ? '${preset.defaultOutputPrice}'
+          : '';
+      cacheRead.text = preset.defaultCacheReadPrice > 0
+          ? '${preset.defaultCacheReadPrice}'
+          : '';
+      cacheWrite.text = preset.defaultCacheWritePrice > 0
+          ? '${preset.defaultCacheWritePrice}'
+          : '';
+      _presetCatalog = [
+        for (final m in preset.models) m.toSpecJson(),
+      ];
+    });
+  }
+
+  String _categoryLabel(AiPresetCategory? cat) => switch (cat) {
+    null => strings.aiPresetAll,
+    AiPresetCategory.international => strings.aiPresetInternational,
+    AiPresetCategory.domestic => strings.aiPresetDomestic,
+    AiPresetCategory.aggregator => strings.aiPresetAggregator,
+    AiPresetCategory.local => strings.aiPresetLocal,
+    AiPresetCategory.custom => strings.aiPresetCustom,
+  };
   @override
   void dispose() {
     for (final c in [
@@ -91,7 +128,9 @@ class _ProviderEditorState extends State<_ProviderEditor> {
       'provider': {
         if (old != null) 'id': old!['id'],
         if (old?['model_catalog'] != null)
-          'model_catalog': old!['model_catalog'],
+          'model_catalog': old!['model_catalog']
+        else if (_presetCatalog != null && _presetCatalog!.isNotEmpty)
+          'model_catalog': _presetCatalog,
         'name': name.text.trim(),
         'protocol': protocol,
         'base_url': uri.toString(),
@@ -120,6 +159,48 @@ class _ProviderEditorState extends State<_ProviderEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
+        if (old == null) ...[
+          Text(
+            strings.aiPresetTitle,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final cat in <AiPresetCategory?>[
+                null,
+                ...AiPresetCategory.values,
+              ])
+                AckwrapChoice(
+                  key: ValueKey('ai-preset-cat-${cat?.name ?? 'all'}'),
+                  label: _categoryLabel(cat),
+                  selected: _presetCategory == cat,
+                  onPressed: () {
+                    if (!saving) setState(() => _presetCategory = cat);
+                  },
+                ),
+            ],
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final preset in kAiProviderPresets.where(
+                (p) => _presetCategory == null || p.category == _presetCategory,
+              ))
+                AckwrapChoice(
+                  key: ValueKey('ai-preset-${preset.id}'),
+                  label: preset.name,
+                  selected: _selectedPresetId == preset.id,
+                  onPressed: () {
+                    if (!saving) _applyPreset(preset);
+                  },
+                ),
+            ],
+          ),
+          const Divider(height: 1),
+        ],
         advancedTextField(strings.aiName, name, enabled: !saving),
         Wrap(
           spacing: 8,
@@ -265,6 +346,7 @@ class _ModelSpecEditorState extends State<_ModelSpecEditor> {
   );
   late bool supportsTools = s?['supports_tools'] == true;
   late bool supportsVision = s?['supports_vision'] == true;
+  late bool supportsReasoning = s?['supports_reasoning'] == true;
   late bool disabled = s?['disabled'] == true;
 
   @override
@@ -307,6 +389,7 @@ class _ModelSpecEditorState extends State<_ModelSpecEditor> {
         'context_window': ctxVal,
         'supports_tools': supportsTools,
         'supports_vision': supportsVision,
+        'supports_reasoning': supportsReasoning,
         'input_price': _num(inPrice),
         'output_price': _num(outPrice),
         'cache_read_price': _num(cacheRead),
@@ -369,6 +452,14 @@ class _ModelSpecEditorState extends State<_ModelSpecEditor> {
               ? null
               : (v) => setState(() => supportsVision = v == true),
           title: Text(strings.aiModelVision),
+        ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: supportsReasoning,
+          onChanged: saving
+              ? null
+              : (v) => setState(() => supportsReasoning = v == true),
+          title: Text(strings.aiModelReasoning),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -550,9 +641,31 @@ class _RouteEditorState extends State<_RouteEditor> {
           controller: m.model,
           decoration: InputDecoration(
             hintText: strings.aiModel,
-            suffixIcon: ids.isEmpty
-                ? null
-                : PopupMenuButton<String>(
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: strings.aiPickerTitle,
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final picked = await showAiModelPicker(
+                            context,
+                            providers: widget.providers,
+                            routes: const [],
+                            allowRoutes: false,
+                            allowCustom: true,
+                            filterProviderId: m.provider,
+                            initialValue: m.model.text.trim(),
+                          );
+                          if (picked != null) {
+                            setState(() => m.model.text = picked.modelId);
+                          }
+                        },
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                ),
+                if (ids.isNotEmpty)
+                  PopupMenuButton<String>(
                     enabled: !saving,
                     onSelected: (id) => m.model.text = id,
                     itemBuilder: (_) => [
@@ -561,6 +674,8 @@ class _RouteEditorState extends State<_RouteEditor> {
                     ],
                     icon: const Icon(Icons.expand_more),
                   ),
+              ],
+            ),
           ),
         ),
         if (strategy == 'weighted')

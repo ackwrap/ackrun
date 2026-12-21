@@ -46,7 +46,17 @@ extension _Library on _AiWorkbenchPageState {
   }
 
   Widget _library(bool route) {
-    final items = route ? routes : providers;
+    final allItems = route ? routes : providers;
+    final q = route ? '' : _providerSearch.trim().toLowerCase();
+    final items = q.isEmpty
+        ? allItems
+        : allItems.where((p) {
+            final models = List<String>.from(p['models'] ?? []);
+            return (p['name'] ?? '').toString().toLowerCase().contains(q) ||
+                (p['protocol'] ?? '').toString().toLowerCase().contains(q) ||
+                (p['base_url'] ?? '').toString().toLowerCase().contains(q) ||
+                models.any((m) => m.toLowerCase().contains(q));
+          }).toList();
     final canCreate = !route || providers.any((p) => p['enabled'] == true);
     return AdvancedToolSection(
       title: route ? strings.aiRouting : strings.aiProviders,
@@ -72,6 +82,15 @@ extension _Library on _AiWorkbenchPageState {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
+          if (!route && allItems.isNotEmpty)
+            TextField(
+              key: const ValueKey('ai-provider-search'),
+              onChanged: (v) => _updateState(() => _providerSearch = v),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded),
+                hintText: strings.aiProviderSearch,
+              ),
+            ),
           if (items.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 28),

@@ -81,6 +81,10 @@ class AiClientStatus {
     required this.managedByAckwrap,
     required this.hasBackup,
     required this.hasLegacyConfig,
+    this.installed = false,
+    this.version = '',
+    this.reasoningEffort = '',
+    this.slotModels = const {},
   });
 
   final AiCliClient client;
@@ -94,6 +98,31 @@ class AiClientStatus {
   final bool managedByAckwrap;
   final bool hasBackup;
   final bool hasLegacyConfig;
+  final bool installed;
+  final String version;
+  final String reasoningEffort;
+  final Map<String, String> slotModels;
+
+  AiClientStatus copyWith({
+    bool? installed,
+    String? version,
+  }) => AiClientStatus(
+    client: client,
+    configPath: configPath,
+    configExists: configExists,
+    parseError: parseError,
+    hasOfficialOAuth: hasOfficialOAuth,
+    detectedMode: detectedMode,
+    activeBaseUrl: activeBaseUrl,
+    activeModel: activeModel,
+    managedByAckwrap: managedByAckwrap,
+    hasBackup: hasBackup,
+    hasLegacyConfig: hasLegacyConfig,
+    installed: installed ?? this.installed,
+    version: version ?? this.version,
+    reasoningEffort: reasoningEffort,
+    slotModels: slotModels,
+  );
 
   bool dependsOnGateway(int? port) {
     if (port == null || port <= 0 || activeBaseUrl.isEmpty) return false;
@@ -176,6 +205,8 @@ class AiClientApplyRequest {
     this.baseUrl = '',
     this.apiKey = '',
     this.model = '',
+    this.reasoningEffort = '',
+    this.slotModels = const {},
     this.gatewayRunning = false,
     this.gatewayProtocol = '',
     this.gatewayPort,
@@ -187,14 +218,22 @@ class AiClientApplyRequest {
   final String baseUrl;
   final String apiKey;
   final String model;
+  final String reasoningEffort;
+  final Map<String, String> slotModels;
   final bool gatewayRunning;
   final String gatewayProtocol;
   final int? gatewayPort;
   final String? gatewayAccessKey;
 }
 
+typedef AiClientBinaryProbe = Future<({bool installed, String version})>
+    Function(AiCliClient client);
+
 class AiClientIntegrator {
-  const AiClientIntegrator({this.homeDirectoryOverride});
+  const AiClientIntegrator({
+    this.homeDirectoryOverride,
+    this.binaryProbe,
+  });
 
   static const String managedCodexProvider = 'ackwrap_gateway';
   static const String legacyCodexProvider = 'ackwrap_profile';
@@ -221,6 +260,7 @@ class AiClientIntegrator {
   static int _tempSeq = 0;
 
   final Directory? homeDirectoryOverride;
+  final AiClientBinaryProbe? binaryProbe;
 
   Directory? resolveHomeDirectory() {
     if (homeDirectoryOverride != null) return homeDirectoryOverride;
@@ -236,6 +276,45 @@ class AiClientIntegrator {
     for (final client in AiCliClient.values)
       await inspect(client, gatewayPort: gatewayPort),
   ];
+
+  Future<({bool installed, String version})> _detectBinary(
+    AiCliClient client,
+  ) async {
+    if (binaryProbe != null) return binaryProbe!(client);
+    // Avoid shelling out during isolated filesystem tests.
+    if (homeDirectoryOverride != null) {
+      return (installed: false, version: '');
+    }
+    final executable = switch (client) {
+      AiCliClient.codex => 'codex',
+      AiCliClient.claudeCode => 'claude',
+      AiCliClient.geminiCli => 'gemini',
+      AiCliClient.openCode => 'opencode',
+    };
+    try {
+      final locate = Platform.isWindows ? 'where' : 'which';
+      final found = await Process.run(locate, [
+        executable,
+      ]).timeout(const Duration(seconds: 2));
+      if (found.exitCode != 0) return (installed: false, version: '');
+      try {
+        final ver = await Process.run(
+          executable,
+          ['--version'],
+          runInShell: Platform.isWindows,
+        ).timeout(const Duration(seconds: 2));
+        final line = '${ver.stdout}'.trim().split('\n').first.trim();
+        return (
+          installed: true,
+          version: line.length > 48 ? line.substring(0, 48) : line,
+        );
+      } catch (_) {
+        return (installed: true, version: '');
+      }
+    } catch (_) {
+      return (installed: false, version: '');
+    }
+  }
 
   Future<AiClientStatus> inspect(
     AiCliClient client, {
@@ -258,12 +337,14 @@ class AiClientIntegrator {
       );
     }
 
-    return switch (client) {
+    final status = switch (client) {
       AiCliClient.claudeCode => _inspectClaude(home, gatewayPort: gatewayPort),
       AiCliClient.codex => _inspectCodex(home, gatewayPort: gatewayPort),
       AiCliClient.geminiCli => _inspectGemini(home, gatewayPort: gatewayPort),
       AiCliClient.openCode => _inspectOpenCode(home, gatewayPort: gatewayPort),
     };
+    final bin = await _detectBinary(client);
+    return status.copyWith(installed: bin.installed, version: bin.version);
   }
 
   Future<List<AiCliClient>> dependentClients(int? gatewayPort) async {
@@ -311,6 +392,15 @@ class AiClientIntegrator {
       final authToken = _str(env['ANTHROPIC_AUTH_TOKEN']);
       final apiKey = _str(env['ANTHROPIC_API_KEY']);
       final model = _str(env['ANTHROPIC_MODEL']);
+      final reasoningEffort = _str(env['CLAUDE_CODE_EFFORT_LEVEL']);
+      final slotModels = <String, String>{
+        if (_str(env['ANTHROPIC_DEFAULT_OPUS_MODEL']).isNotEmpty)
+          'opus': _str(env['ANTHROPIC_DEFAULT_OPUS_MODEL']),
+        if (_str(env['ANTHROPIC_DEFAULT_SONNET_MODEL']).isNotEmpty)
+          'sonnet': _str(env['ANTHROPIC_DEFAULT_SONNET_MODEL']),
+        if (_str(env['ANTHROPIC_DEFAULT_HAIKU_MODEL']).isNotEmpty)
+          'haiku': _str(env['ANTHROPIC_DEFAULT_HAIKU_MODEL']),
+      };
       final hasAnyOverride =
           baseUrl.isNotEmpty || authToken.isNotEmpty || apiKey.isNotEmpty;
       final pointsToGateway = _isLoopbackUrl(baseUrl, port: gatewayPort);
@@ -341,6 +431,8 @@ class AiClientIntegrator {
         managedByAckwrap: managed,
         hasBackup: hasBackup,
         hasLegacyConfig: hasLegacy,
+        reasoningEffort: reasoningEffort,
+        slotModels: slotModels,
       );
     } catch (_) {
       return AiClientStatus(
@@ -420,6 +512,7 @@ class AiClientIntegrator {
         baseUrl = _str((providers[providerName] as Map)['base_url']);
       }
       final model = _str(values['model']);
+      final reasoningEffort = _str(values['model_reasoning_effort']);
       final isManagedProvider = providerName == managedCodexProvider;
       final isLegacyProvider = providerName == legacyCodexProvider;
 
@@ -458,6 +551,7 @@ class AiClientIntegrator {
         managedByAckwrap: isManagedProvider,
         hasBackup: hasBackup,
         hasLegacyConfig: hasLegacy,
+        reasoningEffort: reasoningEffort,
       );
     } catch (_) {
       return AiClientStatus(
@@ -549,6 +643,16 @@ class AiClientIntegrator {
       );
     }
 
+    final normalizedEffort = _normalizeEffort(request.reasoningEffort);
+    final sanitizedSlots = <String, String>{};
+    for (final entry in request.slotModels.entries) {
+      final v = entry.value.trim();
+      if (v.length > 256 || _controlChars.hasMatch(v)) {
+        throw const FormatException('Slot model contains invalid characters');
+      }
+      if (v.isNotEmpty) sanitizedSlots[entry.key] = v;
+    }
+
     return switch (request.client) {
       AiCliClient.claudeCode => _previewClaude(
         home,
@@ -556,6 +660,8 @@ class AiClientIntegrator {
         baseUrl: resolvedBaseUrl,
         apiKey: resolvedKey,
         model: resolvedModel,
+        reasoningEffort: normalizedEffort,
+        slotModels: sanitizedSlots,
         conflicts: conflicts,
       ),
       AiCliClient.codex => _previewCodex(
@@ -564,6 +670,7 @@ class AiClientIntegrator {
         baseUrl: resolvedBaseUrl,
         apiKey: resolvedKey,
         model: resolvedModel,
+        reasoningEffort: normalizedEffort,
         conflicts: conflicts,
       ),
       AiCliClient.geminiCli => _previewGemini(
@@ -585,12 +692,22 @@ class AiClientIntegrator {
     };
   }
 
+  static String _normalizeEffort(String raw) {
+    final v = raw.trim().toLowerCase();
+    return switch (v) {
+      'low' || 'medium' || 'high' || 'xhigh' => v,
+      _ => '',
+    };
+  }
+
   AiClientApplyPlan _previewClaude(
     Directory home, {
     required AiClientMode mode,
     required String baseUrl,
     required String apiKey,
     required String model,
+    required String reasoningEffort,
+    required Map<String, String> slotModels,
     required List<AiClientConflictKind> conflicts,
   }) {
     final settingsFile = _claudeSettingsFile(home);
@@ -637,7 +754,11 @@ class AiClientIntegrator {
         ..remove('ANTHROPIC_BASE_URL')
         ..remove('ANTHROPIC_AUTH_TOKEN')
         ..remove('ANTHROPIC_API_KEY')
-        ..remove('ANTHROPIC_MODEL');
+        ..remove('ANTHROPIC_MODEL')
+        ..remove('ANTHROPIC_DEFAULT_OPUS_MODEL')
+        ..remove('ANTHROPIC_DEFAULT_SONNET_MODEL')
+        ..remove('ANTHROPIC_DEFAULT_HAIKU_MODEL')
+        ..remove('CLAUDE_CODE_EFFORT_LEVEL');
     } else {
       nextEnv['ANTHROPIC_BASE_URL'] = baseUrl;
       nextEnv.remove('ANTHROPIC_API_KEY');
@@ -651,6 +772,18 @@ class AiClientIntegrator {
       } else {
         nextEnv.remove('ANTHROPIC_MODEL');
       }
+      void setOrClear(String envKey, String? value) {
+        if (value != null && value.isNotEmpty) {
+          nextEnv[envKey] = value;
+        } else {
+          nextEnv.remove(envKey);
+        }
+      }
+
+      setOrClear('ANTHROPIC_DEFAULT_OPUS_MODEL', slotModels['opus']);
+      setOrClear('ANTHROPIC_DEFAULT_SONNET_MODEL', slotModels['sonnet']);
+      setOrClear('ANTHROPIC_DEFAULT_HAIKU_MODEL', slotModels['haiku']);
+      setOrClear('CLAUDE_CODE_EFFORT_LEVEL', reasoningEffort);
     }
 
     if (nextEnv.isEmpty) {
@@ -721,6 +854,7 @@ class AiClientIntegrator {
     required String baseUrl,
     required String apiKey,
     required String model,
+    required String reasoningEffort,
     required List<AiClientConflictKind> conflicts,
   }) {
     final configFile = _codexConfigFile(home);
@@ -778,6 +912,8 @@ class AiClientIntegrator {
           if (beforeToml.values.containsKey('model_provider'))
             'model_provider': null,
           if (beforeToml.values.containsKey('base_url')) 'base_url': null,
+          if (beforeToml.values.containsKey('model_reasoning_effort'))
+            'model_reasoning_effort': null,
         },
       );
       authAfter.remove('OPENAI_API_KEY');
@@ -798,6 +934,10 @@ class AiClientIntegrator {
         topLevel: {
           'model_provider': jsonEncode(managedCodexProvider),
           if (model.isNotEmpty) 'model': jsonEncode(model),
+          if (reasoningEffort.isNotEmpty)
+            'model_reasoning_effort': jsonEncode(reasoningEffort)
+          else if (beforeToml.values.containsKey('model_reasoning_effort'))
+            'model_reasoning_effort': null,
         },
         section: section,
       );

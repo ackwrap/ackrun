@@ -15,6 +15,8 @@ part 'ai_gateway_metrics.dart';
 part 'ai_library.dart';
 part 'ai_editors.dart';
 part 'ai_history.dart';
+part 'ai_provider_presets.dart';
+part 'ai_model_picker.dart';
 
 typedef AiCall = Future<Object?> Function(
   ManagementRoute route, {
@@ -57,6 +59,72 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   Timer? _realtimeTimer;
   bool _realtimePending = false;
   final int _historyDays = 90;
+  final Set<String> _favoriteModels = {};
+  final List<String> _recentModels = [];
+  String _providerSearch = '';
+  String _modelSearch = '';
+  bool _modelOnlyFav = false;
+  final Set<AiCliClient> _cliRestartNeeded = {};
+
+  void _toggleFavoriteModel(String key) {
+    setState(() {
+      if (!_favoriteModels.add(key)) _favoriteModels.remove(key);
+    });
+  }
+
+  void _recordRecentModel(String key) {
+    setState(() {
+      _recentModels.remove(key);
+      _recentModels.insert(0, key);
+      if (_recentModels.length > 12) _recentModels.removeLast();
+    });
+  }
+
+  Future<AiModelSelection?> _pickGlobalModel({
+    bool allowRoutes = true,
+    bool allowCustom = true,
+    String? filterProviderId,
+    String? initialValue,
+    String? title,
+  }) async {
+    final picked = await showAiModelPicker(
+      context,
+      providers: providers,
+      routes: routes,
+      providerTests: _providerTests,
+      favorites: _favoriteModels,
+      recentKeys: _recentModels,
+      onToggleFavorite: _toggleFavoriteModel,
+      allowRoutes: allowRoutes,
+      allowCustom: allowCustom,
+      filterProviderId: filterProviderId,
+      initialValue: initialValue,
+      title: title,
+    );
+    if (picked != null && !picked.isCustom) {
+      _recordRecentModel(picked.uniqueKey);
+    }
+    return picked;
+  }
+
+  Future<void> _quickSwitchGateway() async {
+    final picked = await _pickGlobalModel(
+      allowRoutes: true,
+      allowCustom: false,
+      initialValue: (_status['model'] as String?) ?? source,
+      title: strings.aiQuickSwitch,
+    );
+    if (!mounted || picked == null) return;
+    if (picked.isRoute) {
+      final group = routes.where((r) => r['id'] == picked.routeId).firstOrNull;
+      if (group != null) await _activate(group);
+    } else if (picked.providerId != null) {
+      final prov = providers
+          .where((p) => p['id'] == picked.providerId)
+          .firstOrNull;
+      if (prov != null) await _activate(prov, model: picked.modelId);
+    }
+  }
 
   AiClientIntegrator get _integrator =>
       widget.clientIntegrator ?? const AiClientIntegrator();
@@ -393,6 +461,13 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               actions: running
                   ? [
                       AckwrapActionButton(
+                        key: const ValueKey('ai-overview-quick-switch'),
+                        label: strings.aiQuickSwitch,
+                        icon: Icons.swap_horiz_rounded,
+                        variant: AckwrapButtonVariant.primary,
+                        onPressed: _busy ? null : _quickSwitchGateway,
+                      ),
+                      AckwrapActionButton(
                         label: strings.aiClients,
                         icon: Icons.terminal,
                         onPressed: () => _go(_Tab.clients),
@@ -400,11 +475,21 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                       _stopButton(),
                     ]
                   : [
+                      if (providers.isNotEmpty)
+                        AckwrapActionButton(
+                          key: const ValueKey('ai-overview-quick-switch'),
+                          label: strings.aiQuickSwitch,
+                          icon: Icons.play_arrow_rounded,
+                          variant: AckwrapButtonVariant.primary,
+                          onPressed: _busy ? null : _quickSwitchGateway,
+                        ),
                       AckwrapActionButton(
                         label: providers.isEmpty
                             ? strings.aiProviderAdd
                             : strings.aiProviders,
-                        variant: AckwrapButtonVariant.primary,
+                        variant: providers.isEmpty
+                            ? AckwrapButtonVariant.primary
+                            : AckwrapButtonVariant.secondary,
                         icon: Icons.add,
                         onPressed: _busy
                             ? null
@@ -421,6 +506,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                   ? _GatewayMetrics(status: _status)
                   : Text(strings.aiStartHint),
             ),
+            if (_cliStatuses.isNotEmpty) _overviewClientsCard(),
             _AiTrend(
               days: _rows(_history['days']),
               recent: _rows(_history['recent']),
@@ -524,15 +610,39 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   );
 
   List<Widget> _modelPage() {
+    final q = _modelSearch.trim().toLowerCase();
     final saved = [
       for (final p in providers)
         for (final id in List<String>.from(p['models'] ?? [])) (p, id),
-    ];
+    ].where((entry) {
+      final (p, id) = entry;
+      final key = '${p['id']}:$id';
+      if (_modelOnlyFav && !_favoriteModels.contains(key)) return false;
+      if (q.isEmpty) return true;
+      final spec = _modelSpecOf(p, id);
+      final alias = (spec?['alias'] as String? ?? '').toLowerCase();
+      return id.toLowerCase().contains(q) ||
+          alias.contains(q) ||
+          (p['name'] ?? '').toString().toLowerCase().contains(q) ||
+          (p['protocol'] ?? '').toString().toLowerCase().contains(q);
+    }).toList();
     return [
       AdvancedToolSection(
         title: strings.aiSavedModels,
         description: strings.aiPinHint,
         actions: [
+          AckwrapChoice(
+            label: strings.aiPickerFavorites,
+            selected: _modelOnlyFav,
+            onPressed: () => setState(() => _modelOnlyFav = !_modelOnlyFav),
+          ),
+          AckwrapActionButton(
+            key: const ValueKey('ai-models-quick-switch'),
+            label: strings.aiQuickSwitch,
+            icon: Icons.search_rounded,
+            variant: AckwrapButtonVariant.primary,
+            onPressed: _busy || providers.isEmpty ? null : _quickSwitchGateway,
+          ),
           AckwrapActionButton(
             label: strings.aiProviders,
             icon: Icons.dns_outlined,
@@ -540,28 +650,52 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ),
         ],
         child: Column(
-          spacing: 8,
+          spacing: 10,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            TextField(
+              onChanged: (v) => setState(() => _modelSearch = v),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded),
+                hintText: strings.aiModelSearch,
+              ),
+            ),
             if (saved.isEmpty) Text(strings.aiNoSavedModels),
             for (final (p, id) in saved)
               Builder(
                 builder: (context) {
+                  final t = AckwrapTokens.of(context);
                   final spec = _modelSpecOf(p, id);
                   final isDisabled = spec?['disabled'] == true;
                   final alias = spec?['alias'] as String? ?? '';
                   final ctxWindow = (spec?['context_window'] as num? ?? 0)
                       .toInt();
+                  final favKey = '${p['id']}:$id';
+                  final isFav = _favoriteModels.contains(favKey);
+                  final inP = (spec?['input_price'] as num? ?? 0) > 0
+                      ? (spec!['input_price'] as num).toDouble()
+                      : (p['input_price'] as num? ?? 0).toDouble();
+                  final outP = (spec?['output_price'] as num? ?? 0) > 0
+                      ? (spec!['output_price'] as num).toDouble()
+                      : (p['output_price'] as num? ?? 0).toDouble();
                   return Row(
                     children: [
-                      Icon(
-                        Icons.view_in_ar_outlined,
-                        size: 18,
-                        color: isDisabled
-                            ? AckwrapTokens.of(context).secondary
-                            : AckwrapTokens.of(context).accent,
+                      IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        onPressed: () => _toggleFavoriteModel(favKey),
+                        icon: Icon(
+                          isFav
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          size: 18,
+                          color: isFav ? t.warning : t.secondary,
+                        ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -585,6 +719,13 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                                   _tag(context, strings.aiModelTools),
                                 if (spec?['supports_vision'] == true)
                                   _tag(context, strings.aiModelVision),
+                                if (spec?['supports_reasoning'] == true)
+                                  _tag(context, strings.aiModelReasoning),
+                                if (inP > 0 || outP > 0)
+                                  _tag(
+                                    context,
+                                    '\$${inP.toStringAsFixed(inP < 1 ? 2 : 1)} / \$${outP.toStringAsFixed(outP < 1 ? 2 : 1)}',
+                                  ),
                                 if (isDisabled)
                                   _tag(context, strings.aiModelDisabled),
                               ],

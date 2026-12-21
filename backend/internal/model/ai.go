@@ -47,16 +47,17 @@ type AIProviderTestResult struct {
 }
 
 type AIModelSpec struct {
-	ID              string  `json:"id"`
-	Alias           string  `json:"alias,omitempty"`
-	ContextWindow   int     `json:"context_window,omitempty"`
-	SupportsTools   bool    `json:"supports_tools,omitempty"`
-	SupportsVision  bool    `json:"supports_vision,omitempty"`
-	InputPrice      float64 `json:"input_price,omitempty"`
-	OutputPrice     float64 `json:"output_price,omitempty"`
-	CacheReadPrice  float64 `json:"cache_read_price,omitempty"`
-	CacheWritePrice float64 `json:"cache_write_price,omitempty"`
-	Disabled        bool    `json:"disabled,omitempty"`
+	ID                string  `json:"id"`
+	Alias             string  `json:"alias,omitempty"`
+	ContextWindow     int     `json:"context_window,omitempty"`
+	SupportsTools     bool    `json:"supports_tools,omitempty"`
+	SupportsVision    bool    `json:"supports_vision,omitempty"`
+	SupportsReasoning bool    `json:"supports_reasoning,omitempty"`
+	InputPrice        float64 `json:"input_price,omitempty"`
+	OutputPrice       float64 `json:"output_price,omitempty"`
+	CacheReadPrice    float64 `json:"cache_read_price,omitempty"`
+	CacheWritePrice   float64 `json:"cache_write_price,omitempty"`
+	Disabled          bool    `json:"disabled,omitempty"`
 }
 
 type AIProvider struct {
