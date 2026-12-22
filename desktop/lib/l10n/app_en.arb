@@ -675,7 +675,64 @@
   "cancel": "Cancel",
   "cancelingTracking": "Canceling trace…",
   "cancellationCouldNotBeConfirmedAnd": "The cancellation could not be confirmed, and the backend results were still awaited.",
-  "candidateConfigInvalid": "The candidate configuration did not pass sing-box validation. Check inbound and routing settings.",
+  "candidateConfigInvalid": "The candidate configuration failed sing-box validation. Check recent configuration changes and try again.",
+  "generationGeoMissing": "Routing rules need Geo data that is not ready yet. Sync the Geo database in Rules and generate the configuration again.",
+  "generationGroupType": "A node or policy group uses an unsupported type. Choose manual selection or automatic latency testing.",
+  "generationDnsHosts": "A DNS Hosts mapping is invalid. Check the domain name and its address in DNS management.",
+  "validationMissingDns": "A referenced DNS server is missing. Check that the default server and the servers assigned to rules are enabled in DNS management.",
+  "generationUnavailable": "Could not reach Ackwrap to generate the configuration. Check that the service is running and verify the connection settings.",
+  "generationTimeout": "The configuration request timed out before a result arrived. Check the service status and try again.",
+  "generationBadResponse": "The service returned incomplete configuration data. Refresh the page and check that the panel and service versions match.",
+  "generationTun4": "Invalid TUN IPv4 address. Enter a host address with a prefix length. Avoid network and broadcast addresses.",
+  "generationTun6": "Invalid TUN IPv6 address. Enter an IPv6 host address with a prefix length and avoid the subnet address.",
+  "generationMixedConflict": "The Mixed port conflicts with a built-in service. Choose a different Mixed port in the generation settings.",
+  "generationClashConflict": "The Clash API port conflicts with the core management port. Change the Clash API port in Settings.",
+  "generationDeviceMode": "Device rules require TUN on Linux or OpenWrt. Set the inbound mode to TUN or TUN + Mixed on a supported system.",
+  "generationDeviceDns": "Device rules require DNS to follow the selected outbound. Enable DNS in DNS management.",
+  "generationDeviceNode": "A device rule needs a fixed outbound. In Rules, manually assign one enabled node to the device.",
+  "generationDeviceOverlap": "Device rules have overlapping addresses or duplicate MACs. Adjust the rules so each device has one outbound.",
+  "generationDeviceExclusion": "Device rules conflict with traffic exclusions. Check the excluded interfaces, sources and destinations.",
+  "generationRulePolicy": "An enabled proxy rule has no valid policy group. Assign a policy in Rules or disable the rule.",
+  "generationGroupNodes": "A policy group has no usable nodes. Edit its policy in Rules and select enabled nodes or a node group with matches.",
+  "generationProxyRequired": "DNS or routing requires a proxy, but the policy has no usable proxy outbound. Select an enabled proxy node for the policy.",
+  "generationChain": "A proxy chain has a missing, disabled or invalid dependency. Check the nodes in the chain or sync the subscription again.",
+  "generationWireGuard": "A WireGuard node is invalid. Check its tunnel address, keys and peer settings in Nodes.",
+  "generationNodePort": "A node has an invalid port range. Check port hopping in Nodes or sync the subscription again.",
+  "generationDnsRemote": "DNS leak protection needs a remote DNS server. Add or enable one in DNS management.",
+  "generationDnsFinal": "The default proxy DNS server is unavailable. Select an enabled server that supports remote queries in DNS management.",
+  "generationDnsDirect": "The DNS outbound allows direct connections. Choose a proxy-only policy for this DNS server.",
+  "generationDnsDetour": "A DNS server refers to an unavailable outbound. In DNS management, select a policy with usable proxy nodes.",
+  "generationDnsServer": "A DNS server configuration is invalid. Check the server type, address and options in DNS management.",
+  "generationDnsRule": "A DNS rule has invalid match conditions. Check and save the rule again in DNS management.",
+  "generationWrite": "Could not write the temporary configuration. Check write permissions on the service data directory and available disk space.",
+  "generationSaveSettings": "Validation passed, but the service could not save the generation or log settings. Check that the service database is writable.",
+  "validationLocation": "sing-box validation failed at {location}. {advice}",
+  "@validationLocation": {
+    "placeholders": {
+      "location": {
+        "type": "String"
+      },
+      "advice": {
+        "type": "String"
+      }
+    }
+  },
+  "validationReason": "sing-box validation failed. {advice}",
+  "@validationReason": {
+    "placeholders": {
+      "advice": {
+        "type": "String"
+      }
+    }
+  },
+  "validationUnknownOutbound": "The core does not support this outbound protocol. Check the node type or update the subscription.",
+  "validationDuplicateOutbound": "Two nodes or policy groups share an outbound name. Rename the duplicate and generate the configuration again.",
+  "validationDuplicateDns": "Two DNS servers share a name. Rename the duplicate in DNS management.",
+  "validationMissingOutbound": "A referenced outbound is missing. Check the default outbound and the policies assigned to routing rules.",
+  "validationMissingRuleSet": "A rule set is missing. Check that rule subscriptions and Geo data are enabled and up to date.",
+  "validationInbound": "The inbound configuration is invalid. Check the inbound mode, listening port and TUN addresses.",
+  "validationOutbound": "The outbound configuration is invalid. Check node protocols, ports and policy group members.",
+  "validationRouting": "The routing configuration is invalid. Check rule conditions and referenced outbounds.",
   "candidateConfigurationGeneratedWithEmbeddedCore": "The candidate configuration is generated with an embedded core check and does not modify the activity configuration.",
   "cannotBackUpSelectedConfigurationConfirm": "Cannot back up the selected configuration. Please confirm the selected file and try again.",
   "cannotBeDisabledAtThisTime": "{arg0}, cannot be disabled at this time.",
@@ -805,7 +862,7 @@
   "configurationPreviewHasBeenCopied": "The configuration preview has been copied.",
   "configureBackup": "Configuration Backups",
   "configureFileName": "Configure File Name",
-  "configureGenerationParametersInvalid": "Configure generation parameters is invalid.",
+  "configureGenerationParametersInvalid": "The generation settings are invalid. Check the Mixed port and TUN addresses, then refresh the settings and try again.",
   "configureProxyPolicy": "Please configure the proxy policy.",
   "configureProxyPolicy2": "Configure proxy policy",
   "configureSummary": "Configuration Summary",
@@ -987,7 +1044,7 @@
       }
     }
   },
-  "couldNotGenerateAndVerifyCheck": "Could not generate and verify. Check the service settings or check the log for retrying.",
+  "couldNotGenerateAndVerifyCheck": "Could not generate and validate the configuration. Check the service settings or logs and try again.",
   "couldNotReadAlternativeStrategyTry": "Could not read alternative strategy, please try again.",
   "couldNotReadCheckYourHost": "Could not read {arg0}. Check your host connection or refresh it.",
   "@couldNotReadCheckYourHost": {

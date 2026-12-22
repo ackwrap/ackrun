@@ -13,6 +13,7 @@ import 'l10n/desktop_language.dart';
 export 'management_routes.dart';
 
 part 'ackwrap_advanced_errors.dart';
+part 'ackwrap_config_errors.dart';
 part 'ackwrap_management_routes.dart';
 
 enum CoreAction { start, stop, reload, restart }
@@ -242,8 +243,12 @@ class ManagedServiceUnavailable extends ApiException {
 
 typedef ManagedServiceDetails = ({int port, String token});
 
-class ConfigValidationException extends ApiException {
-  ConfigValidationException() : super(strings.candidateConfigInvalid);
+class _ApiUnavailable extends ApiException {
+  _ApiUnavailable() : super(strings.localAckwrapApiUnavailable);
+}
+
+class _ApiTimeout extends ApiException {
+  _ApiTimeout() : super(strings.ackwrapApiRequestsTimeout);
 }
 
 class _InvalidApiResponse extends ApiException {
@@ -314,8 +319,7 @@ class AckwrapApi
   static ApiException get _invalidBase =>
       ApiException(strings.enterHttpRingbackAddressEG);
   static ApiException get _invalidResponse => _InvalidApiResponse();
-  static ApiException get _transportError =>
-      ApiException(strings.localAckwrapApiUnavailable);
+  static ApiException get _transportError => _ApiUnavailable();
   static ApiException get _closedClient =>
       ApiException(strings.ackwrapApiClientClosed);
   static ApiException get _requestTooLarge =>
@@ -1190,13 +1194,13 @@ class AckwrapApi
     String? tunIpv6,
   }) async {
     if (mixedPort != null && (mixedPort < 1 || mixedPort > 65535)) {
-      throw ApiException(strings.mixedPortMustBeBetween1);
+      throw _GenerationFailure(strings.mixedPortMustBeBetween1);
     }
     if ((outbound != null && outbound != 'direct' && outbound != 'proxy') ||
         (logLevel != null && !configLogLevels.contains(logLevel)) ||
         (tunIpv4 != null && !isConfigCidr(tunIpv4, ipv6: false)) ||
         (tunIpv6 != null && !isConfigCidr(tunIpv6, ipv6: true))) {
-      throw ApiException(strings.configureGenerationParametersInvalid);
+      throw _GenerationFailure(strings.configureGenerationParametersInvalid);
     }
     final defaults = await _getGenerateRequest();
     final data = await _request(
@@ -1214,7 +1218,7 @@ class AckwrapApi
       timeout: _configValidationTimeout,
     );
     if (data case {'valid': false}) {
-      throw ConfigValidationException();
+      throw ConfigValidationException(diagnostic: data['error']);
     }
     if (data case {
       'valid': true,
@@ -1544,6 +1548,11 @@ class AckwrapApi
           );
         }
       }
+      if (path case ['config', 'generate']
+          when response.statusCode == HttpStatus.badRequest ||
+              response.statusCode == HttpStatus.internalServerError) {
+        throw await _generationHttpError(response);
+      }
       if (path case ['ai', ...]) {
         String? code;
         try {
@@ -1637,7 +1646,7 @@ class AckwrapApi
         if (discardLateResult != null) {
           unawaited(pending.then<void>(discardLateResult, onError: (_, _) {}));
         }
-        throw ApiException(strings.ackwrapApiRequestsTimeout);
+        throw _ApiTimeout();
       }
     } on ApiException {
       rethrow;

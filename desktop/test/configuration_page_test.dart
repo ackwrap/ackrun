@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart'
     show ApiException, ConfigValidationException;
+import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/configuration_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
@@ -599,6 +600,69 @@ void main() {
     },
   );
 
+  testWidgets(
+    'explains a missing node in the toast and preview, then clears it on retry',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 820);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _FakeConfigApi()
+        ..generateError = const ApiException(
+          'private fixture',
+          statusCode: 409,
+          code: 'NO_ENABLED_NODES',
+        );
+      await tester.pumpWidget(_host(api));
+      await tester.pumpAndSettle();
+      await _tap(tester, '生成完整配置');
+      expect(find.textContaining('没有可用节点'), findsNWidgets(2));
+      expect(find.textContaining('private fixture'), findsNothing);
+      expect(find.textContaining('未能生成并通过校验'), findsNothing);
+      expect(_action(tester, 'config-save').onPressed, isNull);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('没有可用节点'), findsOneWidget);
+      api.generateError = null;
+      await _tap(tester, '生成完整配置');
+      expect(find.textContaining('没有可用节点'), findsNothing);
+      expect(_action(tester, 'config-save').onPressed, isNotNull);
+    },
+  );
+
+  testWidgets('uses the generic failure only for an unrecognized cause', (
+    tester,
+  ) async {
+    final api = _FakeConfigApi()
+      ..generateError = const ApiException('private fixture', statusCode: 500);
+    await tester.pumpWidget(_host(api));
+    await tester.pumpAndSettle();
+    await _tap(tester, '生成完整配置');
+    expect(find.textContaining('未能生成并通过校验'), findsNWidgets(2));
+    expect(find.textContaining('private fixture'), findsNothing);
+  });
+
+  testWidgets('shows the failing field and advice in both English messages', (
+    tester,
+  ) async {
+    _setDesktopSize(tester);
+    initializeDesktopLanguage(const [Locale('en')]);
+    addTearDown(() => initializeDesktopLanguage(const [Locale('zh')]));
+    final api = _FakeConfigApi()
+      ..generateError = ConfigValidationException(
+        diagnostic: 'outbounds[3].type: unknown outbound type: private fixture',
+      );
+    await tester.pumpWidget(_host(api, workspace: true));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('config-generate'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('outbounds[3].type'), findsNWidgets(2));
+    expect(find.textContaining('Check the node type'), findsNWidgets(2));
+    expect(find.textContaining('private fixture'), findsNothing);
+    expect(_action(tester, 'config-save').onPressed, isNull);
+  });
+
   testWidgets('exposes a safe validation failure and prevents a stale save', (
     tester,
   ) async {
@@ -610,7 +674,8 @@ void main() {
     api.generateError = ConfigValidationException();
     await _tap(tester, '生成完整配置');
     expect(find.text('校验失败'), findsOneWidget);
-    expect(find.textContaining('未通过 sing-box 校验'), findsOneWidget);
+    expect(find.textContaining('未通过 sing-box 校验'), findsNWidgets(2));
+    expect(find.textContaining('未能生成并通过校验'), findsNothing);
     expect(_action(tester, 'config-save').onPressed, isNull);
     expect(find.text('预览最终配置文件'), findsNothing);
   });

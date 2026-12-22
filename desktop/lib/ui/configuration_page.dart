@@ -6,7 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ackwrap_api.dart'
-    show ApiException, ConfigValidationException, isConfigCidr;
+    show
+        ApiException,
+        ConfigValidationException,
+        configGenerationErrorMessage,
+        isConfigCidr;
 import '../management_api.dart';
 import 'source_widgets.dart' show SourceDialogScope;
 import 'workspace_page_insets.dart';
@@ -169,7 +173,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     String? conflict,
     bool readBack = false,
     VoidCallback? onConflict,
-    void Function(String message, Object error)? onFailure,
+    String Function(Object error, String fallback)? onFailure,
   }) async {
     if (_busy) return;
     setState(() => _pending = pending);
@@ -191,8 +195,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
             error.statusCode == 409) {
           onConflict();
         } else {
-          final message = _safeError(error, failure, conflict: conflict);
-          onFailure?.call(message, error);
+          final fallback = _safeError(error, failure, conflict: conflict);
+          final message = onFailure?.call(error, fallback) ?? fallback;
           AckwrapToastHost.show(context, message, kind: AckwrapToastKind.error);
         }
       }
@@ -352,12 +356,16 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     await _perform(
       pending: strings.generatingAndValidatingConfiguration,
       failure: strings.couldNotGenerateAndVerifyCheck,
-      onFailure: (message, error) => setState(() {
-        _generationFailure = (
-          message: error is ConfigValidationException ? error.message : message,
-          invalid: error is ConfigValidationException,
-        );
-      }),
+      onFailure: (error, fallback) {
+        final message = configGenerationErrorMessage(error) ?? fallback;
+        setState(() {
+          _generationFailure = (
+            message: message,
+            invalid: error is ConfigValidationException,
+          );
+        });
+        return message;
+      },
       action: (api) async {
         final preview = await api.generateConfiguration(
           mixedPort: int.tryParse(_port.text.trim()),
