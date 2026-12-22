@@ -55,6 +55,9 @@ extension _Library on _AiWorkbenchPageState {
             return (p['name'] ?? '').toString().toLowerCase().contains(q) ||
                 (p['protocol'] ?? '').toString().toLowerCase().contains(q) ||
                 (p['base_url'] ?? '').toString().toLowerCase().contains(q) ||
+                _rows(p['accounts']).any(
+                  (a) => (a['name'] as String? ?? '').toLowerCase().contains(q),
+                ) ||
                 models.any((m) => m.toLowerCase().contains(q));
           }).toList();
     final canCreate = !route || providers.any((p) => p['enabled'] == true);
@@ -63,6 +66,24 @@ extension _Library on _AiWorkbenchPageState {
       description: route ? strings.aiRouteHint : strings.aiProviderHint,
       actions: [
         if (running) _stopButton(),
+        if (route)
+          AckwrapActionButton(
+            key: const ValueKey('ai-route-simulator-btn'),
+            label: strings.aiRouteSimTitle,
+            icon: Icons.science_outlined,
+            onPressed: _busy || providers.isEmpty
+                ? null
+                : _openRouteSimulatorDialog,
+          ),
+        if (route)
+          AckwrapActionButton(
+            key: const ValueKey('ai-route-autogroup-btn'),
+            label: strings.aiAutoGroup,
+            icon: Icons.auto_awesome_outlined,
+            onPressed: _busy || providers.length < 2
+                ? null
+                : _openAutoGroupDialog,
+          ),
         AckwrapActionButton(
           label: route ? strings.aiRouteAdd : strings.aiProviderAdd,
           icon: Icons.add,
@@ -113,22 +134,40 @@ extension _Library on _AiWorkbenchPageState {
     );
   }
 
+  bool _routeEnabled(_Row routeItem, [Set<String>? seen]) {
+    final visited = seen ?? <String>{};
+    final id = routeItem['id'] as String? ?? '';
+    if (id.isNotEmpty && !visited.add(id)) return false;
+    final members = _rows(routeItem['members']);
+    if (members.isEmpty) return false;
+    return members.every((m) {
+      final childRouteId = m['route'] as String? ?? '';
+      if (childRouteId.isNotEmpty) {
+        final child = routes.where((r) => r['id'] == childRouteId).firstOrNull;
+        return child != null && _routeEnabled(child, {...visited});
+      }
+      return providers.any(
+        (p) => p['id'] == m['provider'] && p['enabled'] == true,
+      );
+    });
+  }
+
   Widget _libraryRow(_Row item, bool route) {
     final t = AckwrapTokens.of(context);
     final id = item['id'] as String;
     final active = id == source;
     final locked = _active(id) || _busy;
     final members = _rows(item['members']);
-    final enabled = route
-        ? members.every(
-            (m) => providers.any(
-              (p) => p['id'] == m['provider'] && p['enabled'] == true,
-            ),
+    final enabled = route ? _routeEnabled(item) : item['enabled'] == true;
+    final referenced = route
+        ? routes.any(
+            (r) =>
+                r['id'] != id &&
+                _rows(r['members']).any((m) => m['route'] == id),
           )
-        : item['enabled'] == true;
-    final referenced =
-        !route &&
-        routes.any((r) => _rows(r['members']).any((m) => m['provider'] == id));
+        : routes.any(
+            (r) => _rows(r['members']).any((m) => m['provider'] == id),
+          );
     final models = List<String>.from(item['models'] ?? []);
     return Container(
       padding: const EdgeInsets.all(14),
@@ -172,25 +211,32 @@ extension _Library on _AiWorkbenchPageState {
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text(
-                  switch (item['strategy']) {
-                    'priority' => strings.aiPriority,
-                    'round_robin' => strings.aiRound,
-                    'weighted' => strings.aiStrategyWeighted,
-                    'cost' => strings.aiStrategyCost,
-                    'latency' => strings.aiStrategyLatency,
-                    'sticky' => strings.aiStrategySticky,
-                    _ => '${item['strategy'] ?? ''}',
-                  },
-                  style: TextStyle(color: t.accent),
-                ),
+                Text(switch (item['strategy']) {
+                  'priority' => strings.aiPriority,
+                  'round_robin' => strings.aiRound,
+                  'weighted' => strings.aiStrategyWeighted,
+                  'cost' => strings.aiStrategyCost,
+                  'latency' => strings.aiStrategyLatency,
+                  'sticky' => strings.aiStrategySticky,
+                  'quota' => strings.aiStrategyQuota,
+                  'context' => strings.aiStrategyContext,
+                  _ => '${item['strategy'] ?? ''}',
+                }, style: TextStyle(color: t.accent)),
                 for (final (i, m) in members.indexed) ...[
                   if (i > 0) const Icon(Icons.arrow_forward_rounded, size: 16),
-                  _tag(
-                    context,
-                    '${_name(m['provider'])} / ${m['model']}'
-                    '${(m['weight'] as num? ?? 1) > 1 ? ' ×${m['weight']}' : ''}',
-                  ),
+                  if ((m['route'] as String? ?? '').isNotEmpty)
+                    _tag(
+                      context,
+                      '${strings.aiNestedGroupTag} · ${_name(m['route'])}'
+                      '${(m['weight'] as num? ?? 1) > 1 ? ' ×${m['weight']}' : ''}',
+                      active: true,
+                    )
+                  else
+                    _tag(
+                      context,
+                      '${_name(m['provider'])} / ${m['model']}'
+                      '${(m['weight'] as num? ?? 1) > 1 ? ' ×${m['weight']}' : ''}',
+                    ),
                 ],
               ],
             )
@@ -199,14 +245,11 @@ extension _Library on _AiWorkbenchPageState {
               spacing: 8,
               runSpacing: 8,
               children: [
-                _tag(
-                  context,
-                  switch (item['protocol']) {
-                    'openai' => strings.aiOpen,
-                    'anthropic' => 'Anthropic',
-                    _ => strings.aiGemini,
-                  },
-                ),
+                _tag(context, switch (item['protocol']) {
+                  'openai' => strings.aiOpen,
+                  'anthropic' => 'Anthropic',
+                  _ => strings.aiGemini,
+                }),
                 _tag(
                   context,
                   item['has_key'] == true
@@ -217,6 +260,7 @@ extension _Library on _AiWorkbenchPageState {
                 if (models.length > 4) _tag(context, '+${models.length - 4}'),
               ],
             ),
+            _accountSection(item),
             if (_providerTests[id] case final probe?)
               Text(
                 probe['ok'] == true
@@ -318,8 +362,201 @@ extension _Library on _AiWorkbenchPageState {
     builder: (_) => _RouteEditor(
       item: item,
       providers: providers,
+      routes: routes,
       save: _edit,
       active: () => mounted,
     ),
   );
+
+  Future<void> _openAutoGroupDialog() async {
+    final call = widget.call;
+    if (call == null) return;
+    try {
+      Future<List<_Row>> preview() async {
+        final response = await call(
+          ManagementRoute.postAiPreview,
+          body: {'action': 'auto_group_preview'},
+        ) as Map;
+        return _rows(response['groups']);
+      }
+
+      final groups = await preview();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _AutoGroupDialog(
+          groups: groups,
+          onCreate: (modelKey, strategy) async {
+            await _edit({
+              'action': 'route_auto_group',
+              if (modelKey != null && modelKey.isNotEmpty) 'model': modelKey,
+              'route': {'strategy': strategy},
+            });
+            return preview();
+          },
+        ),
+      );
+    } catch (e) {
+      if (mounted) _updateState(() => _error = advancedToolError(e));
+    }
+  }
+}
+
+class _AutoGroupDialog extends StatefulWidget {
+  const _AutoGroupDialog({required this.groups, required this.onCreate});
+  final List<_Row> groups;
+  final Future<List<_Row>> Function(String? modelKey, String strategy) onCreate;
+
+  @override
+  State<_AutoGroupDialog> createState() => _AutoGroupDialogState();
+}
+
+class _AutoGroupDialogState extends State<_AutoGroupDialog> {
+  String _strategy = 'priority';
+  bool _saving = false;
+  late List<_Row> _groups = widget.groups;
+  String? _error;
+
+  String _strategyLabel(String s) => switch (s) {
+    'priority' => strings.aiPriority,
+    'round_robin' => strings.aiRound,
+    'weighted' => strings.aiStrategyWeighted,
+    'cost' => strings.aiStrategyCost,
+    'latency' => strings.aiStrategyLatency,
+    'sticky' => strings.aiStrategySticky,
+    'quota' => strings.aiStrategyQuota,
+    'context' => strings.aiStrategyContext,
+    _ => s,
+  };
+
+  Future<void> _run(String? key) async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final updated = await widget.onCreate(key, _strategy);
+      if (mounted) setState(() => _groups = updated);
+    } catch (e) {
+      if (mounted) setState(() => _error = advancedToolError(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final pendingCount = _groups.where((g) => g['exists'] != true).length;
+    return AlertDialog(
+      title: Text(strings.aiAutoGroupTitle),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              Text(
+                strings.aiAutoGroupHint,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (_error != null)
+                AckwrapNotice(message: _error!, isError: true),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final s in [
+                    'priority',
+                    'quota',
+                    'context',
+                    'cost',
+                    'latency',
+                    'round_robin',
+                  ])
+                    AckwrapChoice(
+                      label: _strategyLabel(s),
+                      selected: _strategy == s,
+                      onPressed: () {
+                        if (!_saving) setState(() => _strategy = s);
+                      },
+                    ),
+                ],
+              ),
+              if (_groups.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(strings.aiAutoGroupEmpty),
+                ),
+              for (final g in _groups)
+                Builder(
+                  builder: (context) {
+                    final key = g['key'] as String? ?? '';
+                    final exists = g['exists'] == true;
+                    final provNames = List<String>.from(
+                      g['provider_names'] ?? [],
+                    );
+                    return Container(
+                      key: ValueKey('ai-autogroup-item-$key'),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: t.line),
+                        borderRadius: BorderRadius.circular(t.radiusSmall),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 4,
+                              children: [
+                                Text(
+                                  g['suggested_name'] as String? ?? key,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    for (final pn in provNames)
+                                      _tag(context, pn),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          if (exists)
+                            _tag(context, strings.aiAutoGroupExists)
+                          else
+                            AckwrapActionButton(
+                              key: ValueKey('ai-autogroup-create-$key'),
+                              label: strings.aiAutoGroupCreateOne,
+                              onPressed: _saving ? null : () => _run(key),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: Text(strings.aiClose),
+        ),
+        if (pendingCount > 0)
+          FilledButton(
+            key: const ValueKey('ai-autogroup-create-all'),
+            onPressed: _saving ? null : () => _run(null),
+            child: Text('${strings.aiAutoGroupCreateAll} ($pendingCount)'),
+          ),
+      ],
+    );
+  }
 }

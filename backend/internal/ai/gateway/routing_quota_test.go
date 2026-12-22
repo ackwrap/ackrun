@@ -18,7 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-func TestMagpieRoutingStrategies(t *testing.T) {
+func TestAIRoutingStrategies(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	s := &Server{lifetime: context.Background(), now: func() time.Time { return now }}
 	makePlan := func(strategy string) *Plan {
@@ -81,7 +81,7 @@ func TestMagpieRoutingStrategies(t *testing.T) {
 	}
 }
 
-func TestMagpiePlanQuotaParsers(t *testing.T) {
+func TestAIPlanQuotaParsers(t *testing.T) {
 	// Zhipu GLM
 	plan, ws, err := readZhipuPlanQuota([]byte(`{"success":true,"data":{"level":"pro","limits":[{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":25,"nextResetTime":1760000000000},{"type":"TIME_LIMIT","unit":5,"number":1,"percentage":10}]}}`))
 	if err != nil || plan != "pro" || len(ws) != 2 || ws[0].Name != "5 hours" || ws[0].UsedPercent != 25 || !ws[1].Aside {
@@ -193,6 +193,10 @@ func TestGeminiTranslationAndModelAliasDisable(t *testing.T) {
 		t.Fatalf("unexpected record metadata: %+v", lastRec)
 	}
 
+	if !lastRec.Priced || lastRec.Cost != 44.0/1e6 || lastRec.Input != 12 || lastRec.Billing == nil || lastRec.Billing.ReportedInput != 20 {
+		t.Fatal("translated Gemini usage double counted cache")
+	}
+
 	// 2. Gemini CLI client (/v1beta/models/gpt-5:generateContent) -> OpenAI upstream.
 	openaiPlan := &Plan{Entries: []Entry{{
 		Provider: model.AIProvider{ID: "po", Name: "OpenAI", Protocol: "openai", BaseURL: "https://api.openai.com/v1"},
@@ -202,6 +206,10 @@ func TestGeminiTranslationAndModelAliasDisable(t *testing.T) {
 	s.forward(wGem, httptest.NewRequest("POST", "/v1beta/models/gpt-5:generateContent", strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`)), openaiPlan, false)
 	if wGem.Code != 200 || !strings.Contains(wGem.Body.String(), `"hi from openai"`) {
 		t.Fatalf("gemini->openai got %d: %s", wGem.Code, wGem.Body.String())
+	}
+	lastRec = records[len(records)-1]
+	if lastRec.CacheRead != 4 || lastRec.Input != 8 || lastRec.Priced {
+		t.Fatal("translated OpenAI cache usage or price mismatch")
 	}
 }
 

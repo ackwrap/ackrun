@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -144,28 +143,6 @@ func entrySeatKey(e Entry) string {
 	return e.Provider.ID + "|" + e.Model
 }
 
-func entryPricing(e Entry, spec *model.AIModelSpec) (inPrice, outPrice, cacheReadPrice, cacheWritePrice float64) {
-	inPrice = e.Provider.InputPrice
-	outPrice = e.Provider.OutputPrice
-	cacheReadPrice = e.Provider.CacheReadPrice
-	cacheWritePrice = e.Provider.CacheWritePrice
-	if spec != nil {
-		if spec.InputPrice > 0 {
-			inPrice = spec.InputPrice
-		}
-		if spec.OutputPrice > 0 {
-			outPrice = spec.OutputPrice
-		}
-		if spec.CacheReadPrice > 0 {
-			cacheReadPrice = spec.CacheReadPrice
-		}
-		if spec.CacheWritePrice > 0 {
-			cacheWritePrice = spec.CacheWritePrice
-		}
-	}
-	return
-}
-
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, p *Plan, models bool) {
 	s.forwardWithAuth(w, r, p, models, authResult{})
 }
@@ -182,13 +159,27 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 		Route:    p.Name,
 		Status:   502,
 	}
+	if r.Header.Get("X-Ackwrap-Client") != "" {
+		switch clientID {
+		case "claude":
+			log.Client = "claude-code"
+		case "gemini":
+			log.Client = "gemini-cli"
+		case "codex", "opencode":
+			log.Client = clientID
+		}
+	}
 	if auth.keyID != "" && auth.keyName != "" {
+		log.KeyID = auth.keyID
 		log.KeyName = auth.keyName
 	}
 	s.requests.Add(1)
 	var inFlightID string
 	var activeSeatKey string
 	var decisionSteps []string
+	var detectedIntent string
+	var matchedRule string
+	var selectedRoutePath []string
 	defer func() {
 		if log.Status >= 400 {
 			s.failed.Add(1)
@@ -205,7 +196,11 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 				Strategy:         p.effectiveStrategy(),
 				RequestedModel:   log.RequestedModel,
 				SelectedProvider: log.Provider,
+				SelectedAccount:  log.AccountName,
 				SelectedModel:    log.Model,
+				RoutePath:        selectedRoutePath,
+				DetectedIntent:   detectedIntent,
+				MatchedRule:      matchedRule,
 				Attempts:         log.Attempts,
 				Status:           log.Status,
 				DurationMs:       log.Duration,
@@ -215,7 +210,7 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 		} else if inFlightID != "" {
 			s.finishInFlight(inFlightID, activeSeatKey, log.Status, log.Duration, log.First, model.AIRouteDecision{})
 		}
-		if auth.keyID != "" && !models && log.Status < 400 {
+		if auth.keyID != "" && !models && r.URL.Path != "/v1/messages/count_tokens" && log.Status < 400 {
 			s.recordKeyUsage(auth.keyID, log.Cost)
 		}
 		if s.record != nil && !models && r.URL.Path != "/v1/messages/count_tokens" {
@@ -238,7 +233,7 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			return
 		}
 		if !isGeminiReq {
-			if p.Entries[0].Model != "" {
+			if leaf, ok := p.FirstLeaf(); ok && leaf.Model != "" {
 				if json.Unmarshal(rawPayload, &fields) != nil || fields == nil {
 					log.Status = 400
 					http.Error(w, "Invalid request", 400)
@@ -252,20 +247,32 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 				requestedModel = head.Model
 			}
 		}
+		project := strings.HasPrefix(requestedModel, ProjectModelPrefix)
+		var projectAlias string
+		if project {
+			projectAlias = requestedModel
+			target := s.projectPlan(requestedModel)
+			if target == nil {
+				log.Status = http.StatusConflict
+				http.Error(w, "Project target unavailable", log.Status)
+				return
+			}
+			p = target
+			log.Route = p.Name
+			// Apply access-key restrictions to the actual selected model or group.
+			requestedModel = p.Name
+			if p.Name == "" {
+				leaf, _ := p.FirstLeaf()
+				requestedModel = leaf.Model
+			}
+			decisionSteps = append(decisionSteps, "project binding")
+		}
 		log.RequestedModel = requestedModel
 		log.Model = requestedModel
 		if statusCode, msg := s.checkKeyAllowance(auth, clientID, requestedModel, p.Name); statusCode != 0 {
 			log.Status = statusCode
 			http.Error(w, msg, statusCode)
 			return
-		}
-		if condPlan, ruleName := s.matchConditionPlan(clientID, rawPayload); condPlan != nil {
-			p = condPlan
-			log.Route = p.Name
-			decisionSteps = append(decisionSteps, fmt.Sprintf("condition match: %s -> %s", ruleName, condPlan.Entries[0].Provider.Name))
-			if !isGeminiReq && p.Entries[0].Model != "" && fields == nil {
-				_ = json.Unmarshal(rawPayload, &fields)
-			}
 		}
 		if nextPayload, blocked, matched := s.applyPrivacy(rawPayload); blocked {
 			log.Status = 400
@@ -280,15 +287,93 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			}
 			decisionSteps = append(decisionSteps, fmt.Sprintf("privacy redacted (%s)", strings.Join(matched, ", ")))
 		}
+		if r.URL.Path != "/v1/messages/count_tokens" {
+			observeContext(&log, r.Header, rawPayload, p, projectAlias)
+		}
+		if !project {
+			projectHint := extractProjectHint(r, rawPayload)
+			if r.URL.Path != "/v1/messages/count_tokens" {
+				if intent, _, step := s.classifyIntent(r.Context(), rawPayload, auth); step != "" {
+					detectedIntent = intent
+					decisionSteps = append(decisionSteps, step)
+				}
+			}
+			if condPlan, ruleName := s.matchConditionPlanContext(clientID, rawPayload, projectHint, detectedIntent); condPlan != nil {
+				p = condPlan
+				matchedRule = ruleName
+				log.Route = p.Name
+				targetName := condPlan.Name
+				if targetName == "" {
+					if leaf, ok := condPlan.FirstLeaf(); ok {
+						targetName = leaf.Provider.Name
+					}
+				}
+				decisionSteps = append(decisionSteps, fmt.Sprintf("condition match: %s -> %s", ruleName, targetName))
+				if !isGeminiReq && fields == nil {
+					if leaf, ok := p.FirstLeaf(); ok && leaf.Model != "" {
+						_ = json.Unmarshal(rawPayload, &fields)
+					}
+				}
+			} else if detectedIntent != "" {
+				cfg, intentTargets, _ := s.intentConfigSnapshot()
+				if cfg.Enabled {
+					if targetPlan := intentTargets[detectedIntent]; targetPlan != nil {
+						p = targetPlan
+						log.Route = p.Name
+						targetName := targetPlan.Name
+						if targetName == "" {
+							if leaf, ok := targetPlan.FirstLeaf(); ok {
+								targetName = leaf.Provider.Name
+							}
+						}
+						decisionSteps = append(decisionSteps, fmt.Sprintf("intent route: %s -> %s", detectedIntent, targetName))
+						if !isGeminiReq && fields == nil {
+							if leaf, ok := p.FirstLeaf(); ok && leaf.Model != "" {
+								_ = json.Unmarshal(rawPayload, &fields)
+							}
+						}
+					}
+				}
+			}
+
+		}
 	}
 
 	sessionKey := ""
-	if !models && p.effectiveStrategy() == "sticky" {
+	if !models && p.hasSticky() {
 		sessionKey = extractSessionKey(r, rawPayload)
 	}
-	order, selectSteps := s.selectEntriesDetailed(p, models, requestedModel, sessionKey)
+	estTokens := 0
 	if !models {
-		decisionSteps = append(decisionSteps, selectSteps...)
+		estTokens = estimateRequestTokens(rawPayload, payloadHasImage(rawPayload))
+	}
+	eval := s.evaluatePlan(p, planEvalOptions{
+		models:          models,
+		requestedModel:  requestedModel,
+		sessionKey:      sessionKey,
+		estimatedTokens: estTokens,
+		mutate:          true,
+	})
+	if !models {
+		decisionSteps = append(decisionSteps, eval.steps...)
+	}
+	order := eval.ordered
+	if len(order) == 0 {
+		if eval.allDisabled {
+			log.Status = http.StatusForbidden
+			log.FailoverReason = "model_disabled"
+			http.Error(w, "Model disabled", log.Status)
+			return
+		}
+		log.Status = http.StatusServiceUnavailable
+		if eval.allPaused {
+			log.FailoverReason = "all_paused"
+			http.Error(w, "All route members are manually paused", log.Status)
+			return
+		}
+		log.FailoverReason = "account_unavailable"
+		http.Error(w, "No active provider account", log.Status)
+		return
 	}
 
 	for attempt, e := range order {
@@ -298,8 +383,30 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 		}
 		log.Provider = e.Provider.Name
 		log.Attempts = attempt + 1
+		if e.AccountID == "" && e.Accounts != nil {
+			selected, ok := e.SelectAccount(s.currentTime())
+			if !ok {
+				log.FailoverReason = "account_unavailable"
+				decisionSteps = append(decisionSteps, fmt.Sprintf("skip %s (no active account)", e.Provider.Name))
+				if attempt+1 < len(order) {
+					continue
+				}
+				log.Status = http.StatusServiceUnavailable
+				http.Error(w, "No active provider account", log.Status)
+				return
+			}
+			e = selected
+		}
+		log.AccountID, log.AccountName = e.AccountID, e.AccountName
+		selectedRoutePath = e.RoutePath
 
 		effectiveModel, spec, disabled := resolveEntryModel(e, requestedModel)
+		if log.Context != nil {
+			log.Context.Window = 0
+			if spec != nil {
+				log.Context.Window = spec.ContextWindow
+			}
+		}
 		if !models && disabled {
 			log.Status = 403
 			decisionSteps = append(decisionSteps, fmt.Sprintf("reject %s/%s (disabled)", e.Provider.Name, effectiveModel))
@@ -315,7 +422,7 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			} else {
 				s.updateInFlight(inFlightID, activeSeatKey, e, log.Model, attempt+1)
 			}
-			activeSeatKey = entrySeatKey(e)
+			activeSeatKey = entryTargetSeatKey(e.Provider.ID, e.AccountID, log.Model)
 		}
 
 		mode := determineTranslateMode(r.URL.Path, isGeminiReq, models, e.Provider.Protocol)
@@ -360,18 +467,33 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			}
 		}
 
+		targetLabel := formatTargetLabel(e)
+		sameProviderNextAccount := attempt+1 < len(order) &&
+			e.AccountID != "" &&
+			order[attempt+1].Provider.ID == e.Provider.ID &&
+			order[attempt+1].AccountID != "" &&
+			order[attempt+1].AccountID != e.AccountID
 		if statusCode == 429 {
 			cool := parseCooldownDuration(resp)
-			s.markCooldown(e.Provider.ID, cool)
-			decisionSteps = append(decisionSteps, fmt.Sprintf("attempt %d: %s/%s -> 429 (cooldown %ds)", attempt+1, e.Provider.Name, log.Model, int(cool.Seconds())))
+			s.markTargetCooldown(e.Provider.ID, e.AccountID, log.Model, cool, true)
+			decisionSteps = append(decisionSteps, fmt.Sprintf("attempt %d: %s -> 429 (cooldown %ds)", attempt+1, targetLabel, int(cool.Seconds())))
+		} else if statusCode == 503 {
+			s.markTargetCooldown(e.Provider.ID, e.AccountID, log.Model, 15*time.Second, false)
+			decisionSteps = append(decisionSteps, fmt.Sprintf("attempt %d: %s -> 503 (model cooldown 15s)", attempt+1, targetLabel))
+		} else if (statusCode == 401 || statusCode == 403) && sameProviderNextAccount {
+			s.markTargetCooldown(e.Provider.ID, e.AccountID, log.Model, 60*time.Second, true)
+			decisionSteps = append(decisionSteps, fmt.Sprintf("attempt %d: %s -> %d (account cooldown 60s)", attempt+1, targetLabel, statusCode))
 		} else if !models {
-			decisionSteps = append(decisionSteps, fmt.Sprintf("attempt %d: %s/%s -> %d", attempt+1, e.Provider.Name, log.Model, statusCode))
+			decisionSteps = append(decisionSteps, fmt.Sprintf("attempt %d: %s -> %d", attempt+1, targetLabel, statusCode))
 		}
-		if attempt+1 < len(order) && (statusCode == 429 || statusCode == 503) {
-			if statusCode == 429 {
+		if attempt+1 < len(order) && (statusCode == 429 || statusCode == 503 || ((statusCode == 401 || statusCode == 403) && sameProviderNextAccount)) {
+			switch statusCode {
+			case 429:
 				log.FailoverReason = "rate_limited"
-			} else {
+			case 503:
 				log.FailoverReason = "unavailable"
+			default:
+				log.FailoverReason = "auth_failed"
 			}
 			resp.Body.Close()
 			continue
@@ -385,9 +507,9 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			http.Error(w, http.StatusText(statusCode), statusCode)
 			return
 		}
-		s.clearCooldown(e.Provider.ID)
-		if sessionKey != "" {
-			s.routes.stickyBind(sessionKey, entrySeatKey(e), s.currentTime())
+		s.clearTargetCooldown(e.Provider.ID, e.AccountID, log.Model)
+		for _, pick := range e.stickyPicks {
+			s.routes.stickyBind(pick.session, pick.target, s.currentTime())
 		}
 
 		if mode != translateNone {
@@ -518,88 +640,13 @@ func (s *Server) selectEntries(p *Plan, models bool, requestedModel, sessionKey 
 }
 
 func (s *Server) selectEntriesDetailed(p *Plan, models bool, requestedModel, sessionKey string) ([]Entry, []string) {
-	if models || len(p.Entries) <= 1 {
-		entries := p.Entries[:min(1, len(p.Entries))]
-		if models || len(entries) == 0 {
-			return entries, nil
-		}
-		return entries, []string{fmt.Sprintf("direct %s", entries[0].Provider.Name)}
-	}
-	now := s.currentTime()
-	steps := []string{fmt.Sprintf("strategy=%s", p.effectiveStrategy())}
-
-	// Filter out manually paused seats when at least one unpaused member exists.
-	candidates := make([]Entry, 0, len(p.Entries))
-	for _, e := range p.Entries {
-		if s.isSeatPaused(entrySeatKey(e)) {
-			steps = append(steps, fmt.Sprintf("skip %s/%s (paused)", e.Provider.Name, e.Model))
-			continue
-		}
-		candidates = append(candidates, e)
-	}
-	if len(candidates) == 0 {
-		candidates = p.Entries
-		steps = append(steps, "all members paused -> fallback to full pool")
-	}
-
-	seats := make([]routeSeat, len(candidates))
-	for i, e := range candidates {
-		exp := s.cooldownExpiry(e.Provider.ID)
-		_, spec, _ := resolveEntryModel(e, requestedModel)
-		inP, outP, cacheReadP, _ := entryPricing(e, spec)
-		ttft, tps := s.routes.speedOf(entrySeatKey(e), now)
-		resting := exp.After(now)
-		if resting {
-			sec := int(math.Ceil(exp.Sub(now).Seconds()))
-			steps = append(steps, fmt.Sprintf("deprioritize %s/%s (cooldown %ds)", e.Provider.Name, e.Model, sec))
-		}
-		seats[i] = routeSeat{
-			key:       entrySeatKey(e),
-			weight:    max(e.Weight, 1),
-			resting:   resting,
-			expiry:    exp,
-			ttftMs:    ttft,
-			tps:       tps,
-			priced:    inP > 0 || outP > 0,
-			cost:      inP + outP,
-			cacheCost: cacheReadP,
-		}
-	}
-
-	pool := "route/" + p.ID
-	var idxs []int
-	switch p.effectiveStrategy() {
-	case "round_robin":
-		first := int((s.next.Add(1) - 1) % uint64(len(candidates)))
-		idxs = orderRotatedWithCooldown(seats, first)
-	case "weighted":
-		best := s.routes.smoothWeightedPick(pool, seats)
-		idxs = orderWeightedWithCooldown(seats, best)
-	case "cost":
-		idxs = orderCheapest(seats)
-	case "latency":
-		idxs = s.routes.orderFastest(pool, seats)
-	case "sticky":
-		first := int((s.next.Add(1) - 1) % uint64(len(candidates)))
-		idxs = orderRotatedWithCooldown(seats, first)
-		if keptKey := s.routes.stickyLookup(sessionKey, now); keptKey != "" {
-			for i, seat := range seats {
-				if seat.key == keptKey && !seat.resting {
-					idxs = putIndexFirst(idxs, i)
-					steps = append(steps, fmt.Sprintf("sticky hit %s", candidates[i].Provider.Name))
-					break
-				}
-			}
-		}
-	default: // priority
-		idxs = orderRotatedWithCooldown(seats, 0)
-	}
-
-	out := make([]Entry, len(idxs))
-	for i, idx := range idxs {
-		out[i] = candidates[idx]
-	}
-	return out, steps
+	eval := s.evaluatePlan(p, planEvalOptions{
+		models:         models,
+		requestedModel: requestedModel,
+		sessionKey:     sessionKey,
+		mutate:         true,
+	})
+	return eval.ordered, eval.steps
 }
 
 func orderRotatedWithCooldown(seats []routeSeat, first int) []int {
@@ -693,28 +740,21 @@ func (c *cancelReadCloser) Close() error {
 }
 
 func (s *Server) recordUsage(e Entry, spec *model.AIModelSpec, stats usageStats, started time.Time, log *model.AIRequest) {
+	if ctx := log.Context; ctx != nil {
+		ctx.InputKnown, ctx.OutputKnown = stats.inputKnown, stats.outputKnown
+		ctx.ReadKnown, ctx.WriteKnown = stats.readKnown, stats.writeKnown
+		ctx.Compacted = stats.compacted
+	}
 	if stats.reported {
-		s.input.Add(stats.input)
-		s.output.Add(stats.output)
-		s.cacheRead.Add(stats.cacheRead)
-		s.cacheWrite.Add(stats.cacheWrite)
-		s.metered.Add(1)
-		log.Input, log.Output = stats.input, stats.output
-		log.CacheRead, log.CacheWrite = stats.cacheRead, stats.cacheWrite
-		log.Metered = true
-
-		inP, outP, cacheReadP, cacheWriteP := entryPricing(e, spec)
-		log.Priced = inP > 0 && outP > 0
-		if log.Priced {
-			cost := (float64(log.Input)*inP + float64(log.Output)*outP) / 1e6
-			if cacheReadP > 0 && log.CacheRead > 0 {
-				cost += float64(log.CacheRead) * cacheReadP / 1e6
-			}
-			if cacheWriteP > 0 && log.CacheWrite > 0 {
-				cost += float64(log.CacheWrite) * cacheWriteP / 1e6
-			}
-			log.Cost = cost
+		billUsage(e, spec, stats, log)
+		if log.Context != nil && log.Context.InputKnown {
+			calibrateParts(log.Context.Parts, log.Input+log.CacheRead+log.CacheWrite)
 		}
+		s.input.Add(log.Input)
+		s.output.Add(log.Output)
+		s.cacheRead.Add(log.CacheRead)
+		s.cacheWrite.Add(log.CacheWrite)
+		s.metered.Add(1)
 		if log.Output > 0 {
 			genMs := time.Since(started).Milliseconds() - log.First
 			if genMs <= 0 {
@@ -726,7 +766,11 @@ func (s *Server) recordUsage(e Entry, spec *model.AIModelSpec, stats usageStats,
 		}
 	}
 	if log.First > 0 {
-		s.routes.recordSpeed(entrySeatKey(e), float64(log.First), log.TokensPerSec, s.currentTime())
+		now := s.currentTime()
+		s.routes.recordSpeed(entrySeatKey(e), float64(log.First), log.TokensPerSec, now)
+		if e.AccountID != "" {
+			s.routes.recordSpeed(entryTargetSeatKey(e.Provider.ID, e.AccountID, log.Model), float64(log.First), log.TokensPerSec, now)
+		}
 	}
 }
 
@@ -798,38 +842,34 @@ func (s *Server) writeTranslatedResponse(
 		firstByte := func() {
 			log.First = time.Since(started).Milliseconds()
 		}
-		var (
-			stats usageStats
-			err   error
-		)
+		var err error
+		var upstream meter
+		source := io.TeeReader(resp.Body, &upstream)
 		switch mode {
 		case translateMessagesToChat:
-			in, out, met, e2 := streamChatToMessages(w, resp.Body, log.Model, firstByte)
-			stats, err = usageStats{input: in, output: out, reported: met}, e2
+			_, _, _, err = streamChatToMessages(w, source, log.Model, firstByte)
 		case translateResponsesToChat:
-			in, out, met, e2 := streamChatToResponses(w, resp.Body, log.Model, firstByte)
-			stats, err = usageStats{input: in, output: out, reported: met}, e2
+			_, _, _, err = streamChatToResponses(w, source, log.Model, firstByte)
 		case translateChatToMessages:
-			in, out, met, e2 := streamMessagesToChat(w, resp.Body, log.Model, firstByte)
-			stats, err = usageStats{input: in, output: out, reported: met}, e2
+			_, _, _, err = streamMessagesToChat(w, source, log.Model, firstByte)
 		case translateResponsesToMessages:
-			in, out, met, e2 := streamMessagesToResponses(w, resp.Body, log.Model, firstByte)
-			stats, err = usageStats{input: in, output: out, reported: met}, e2
+			_, _, _, err = streamMessagesToResponses(w, source, log.Model, firstByte)
 		case translateGeminiToChat:
-			stats, err = streamChatToGemini(w, resp.Body, log.Model, firstByte)
+			_, err = streamChatToGemini(w, source, log.Model, firstByte)
 		case translateGeminiToMessages:
-			stats, err = streamMessagesToGemini(w, resp.Body, log.Model, firstByte)
+			_, err = streamMessagesToGemini(w, source, log.Model, firstByte)
 		case translateChatToGemini:
-			stats, err = streamGeminiToChat(w, resp.Body, log.Model, firstByte)
+			_, err = streamGeminiToChat(w, source, log.Model, firstByte)
 		case translateResponsesToGemini:
-			stats, err = streamGeminiToResponses(w, resp.Body, log.Model, firstByte)
+			_, err = streamGeminiToResponses(w, source, log.Model, firstByte)
 		case translateMessagesToGemini:
-			stats, err = streamGeminiToMessages(w, resp.Body, log.Model, firstByte)
+			_, err = streamGeminiToMessages(w, source, log.Model, firstByte)
 		}
 		if err != nil {
 			panic(http.ErrAbortHandler)
 		}
-		s.recordUsage(e, spec, stats, started, log)
+		upstream.finish()
+		s.recordUsage(e, spec, upstream.stats(), started, log)
 		log.Status = code
 		return
 	}
@@ -840,49 +880,43 @@ func (s *Server) writeTranslatedResponse(
 		http.Error(w, "Provider unavailable", 502)
 		return
 	}
-	var (
-		out   []byte
-		stats usageStats
-	)
+	var out []byte
+	var upstream meter
+	upstream.feed(raw, false)
+	upstream.finish()
 	switch mode {
 	case translateMessagesToChat:
-		b, in, o, met, e2 := translateChatToMessagesResponse(raw, log.Model)
-		out, stats, err = b, usageStats{input: in, output: o, reported: met}, e2
+		out, _, _, _, err = translateChatToMessagesResponse(raw, log.Model)
 	case translateResponsesToChat:
-		b, in, o, met, e2 := translateChatToResponsesResponse(raw, log.Model)
-		out, stats, err = b, usageStats{input: in, output: o, reported: met}, e2
+		out, _, _, _, err = translateChatToResponsesResponse(raw, log.Model)
 	case translateChatToMessages:
-		b, in, o, met, e2 := translateMessagesToChatResponse(raw, log.Model)
-		out, stats, err = b, usageStats{input: in, output: o, reported: met}, e2
+		out, _, _, _, err = translateMessagesToChatResponse(raw, log.Model)
 	case translateResponsesToMessages:
-		b, in, o, met, e2 := translateMessagesToResponsesResponse(raw, log.Model)
-		out, stats, err = b, usageStats{input: in, output: o, reported: met}, e2
+		out, _, _, _, err = translateMessagesToResponsesResponse(raw, log.Model)
 	case translateGeminiToChat:
-		out, stats, err = translateChatToGeminiResponse(raw, log.Model)
+		out, _, err = translateChatToGeminiResponse(raw, log.Model)
 	case translateGeminiToMessages:
 		chatJSON, _, _, _, e1 := translateMessagesToChatResponse(raw, log.Model)
 		if e1 != nil {
 			err = e1
 		} else {
-			out, stats, err = translateChatToGeminiResponse(chatJSON, log.Model)
+			out, _, err = translateChatToGeminiResponse(chatJSON, log.Model)
 		}
 	case translateChatToGemini:
-		out, stats, err = translateGeminiToChatResponse(raw, log.Model)
+		out, _, err = translateGeminiToChatResponse(raw, log.Model)
 	case translateResponsesToGemini:
-		chatJSON, st, e1 := translateGeminiToChatResponse(raw, log.Model)
+		chatJSON, _, e1 := translateGeminiToChatResponse(raw, log.Model)
 		if e1 != nil {
 			err = e1
 		} else {
-			b, _, _, _, e2 := translateChatToResponsesResponse(chatJSON, log.Model)
-			out, stats, err = b, st, e2
+			out, _, _, _, err = translateChatToResponsesResponse(chatJSON, log.Model)
 		}
 	case translateMessagesToGemini:
-		chatJSON, st, e1 := translateGeminiToChatResponse(raw, log.Model)
+		chatJSON, _, e1 := translateGeminiToChatResponse(raw, log.Model)
 		if e1 != nil {
 			err = e1
 		} else {
-			b, _, _, _, e2 := translateChatToMessagesResponse(chatJSON, log.Model)
-			out, stats, err = b, st, e2
+			out, _, _, _, err = translateChatToMessagesResponse(chatJSON, log.Model)
 		}
 	}
 	if err != nil {
@@ -897,6 +931,6 @@ func (s *Server) writeTranslatedResponse(
 		log.Status = 499
 		return
 	}
-	s.recordUsage(e, spec, stats, started, log)
+	s.recordUsage(e, spec, upstream.stats(), started, log)
 	log.Status = code
 }

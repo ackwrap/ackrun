@@ -64,6 +64,18 @@ func aiError(c *gin.Context, code string) {
 		message = "Cannot access saved credentials. Check the local key file"
 	case "AI_NEW_KEY":
 		message = "Enter a new key after changing the address or protocol"
+	case "AI_RESOURCE_CHANGED":
+		message = "The resource changed. Refresh the resource library"
+	case "AI_RESOURCE_ASSIGNED":
+		message = "Unassign this resource before changing the target or removing it"
+	case "AI_SESSION_UNAVAILABLE":
+		status = http.StatusConflict
+		message = "The conversation is no longer available for this project"
+	case "AI_PROJECT_CHANGED":
+		status = http.StatusConflict
+		message = "Project changed. Refresh and retry"
+	case "AI_PROJECT_DUPLICATE":
+		message = "This client and directory are already saved in the selected environment"
 	case "AI_CHANGED":
 		message = "Provider is disabled or unavailable. Refresh the workspace"
 	case "AI_DUPLICATE":
@@ -71,9 +83,12 @@ func aiError(c *gin.Context, code string) {
 	case "AI_IN_USE":
 		message = "Switch or stop the gateway before editing its active configuration"
 	case "AI_ROUTE":
-		message = "Choose enabled providers with the same protocol and distinct model targets"
+		message = "Choose enabled providers and distinct model targets"
+	case "AI_ROUTE_CYCLE":
+		status = http.StatusBadRequest
+		message = "Route group contains a circular reference"
 	case "AI_REFERENCED":
-		message = "Remove this provider from routing groups first"
+		message = "Remove this target from projects, routing groups, bindings or rules first"
 	case "AI_PROTOCOL":
 		message = "Stop the gateway to change protocol or port"
 	case "AI_STOPPED":
@@ -94,6 +109,19 @@ func aiError(c *gin.Context, code string) {
 	case "AI_MODELS_LIMIT":
 		status = 429
 		message = "The provider is rate limiting requests. Try again later"
+	case "AI_ACCOUNT_UNAVAILABLE":
+		message = "Enable an unexpired provider account first"
+	case "AI_ACCOUNT_CHANGED":
+		status = 409
+		message = "Refresh the provider accounts and try again"
+	case "AI_ACCOUNT_LIMIT":
+		message = "A provider can have up to 32 accounts"
+	case "AI_AUTH_EXPIRED":
+		status = 409
+		message = "Start a new authorization"
+	case "AI_AUTH_FAILED":
+		status = 502
+		message = "Could not exchange the authorization code"
 	case "AI_UNAVAILABLE":
 		status = http.StatusServiceUnavailable
 		message = "AI gateway is unavailable"
@@ -114,7 +142,65 @@ func (h *AIHandler) History(c *gin.Context) {
 			days = parsed
 		}
 	}
-	result, code := h.Gateway.History(days)
+	var filter model.AIHistoryFilter
+	if c.Request.Method == http.MethodPost {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
+		if c.ContentType() != "application/json" || c.ShouldBindJSON(&filter) != nil || len(filter.Query) > 512 || len(filter.Value) > 512 || filter.BeforeID < 0 || filter.BeforeTime < 0 || (filter.BeforeID == 0) != (filter.BeforeTime == 0) {
+			aiError(c, "AI_INVALID")
+			return
+		}
+		sessions := filter.View == "sessions"
+		if (filter.View != "" && !sessions) || filter.SnapshotID < 0 || len(filter.Client) > 128 || len(filter.ProjectID) > 128 ||
+			(sessions && (filter.Dimension != "" || filter.Query != "" || filter.Failed || filter.CompactionsOnly || (filter.BeforeID > 0 && filter.SnapshotID == 0))) ||
+			(!sessions && (filter.Client != "" || filter.ProjectID != "" || filter.SnapshotID != 0)) {
+			aiError(c, "AI_INVALID")
+			return
+		}
+		switch filter.Dimension {
+		case "", "client", "model", "provider", "route", "key", "account", "project", "session":
+		default:
+			aiError(c, "AI_INVALID")
+			return
+		}
+		filter.PageOnly = true
+		filter.Limit = 12
+		filter.SummaryDays = days
+	} else {
+		filter.SummaryDays, _ = strconv.Atoi(c.Query("window"))
+	}
+	result, code := h.Gateway.History(days, filter)
+	if code != "" {
+		aiError(c, code)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+func (h *AIHandler) Preview(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var edit model.AIEdit
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+	if c.ContentType() != "application/json" || c.ShouldBindJSON(&edit) != nil {
+		aiError(c, "AI_INVALID")
+		return
+	}
+	res, code := h.Gateway.Preview(edit)
+	if code != "" {
+		aiError(c, code)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *AIHandler) Authorize(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var input model.AIAuthorization
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	if c.ContentType() != "application/json" || c.ShouldBindJSON(&input) != nil {
+		aiError(c, "AI_INVALID")
+		return
+	}
+	result, code := h.Gateway.Authorize(c.Request.Context(), input)
 	if code != "" {
 		aiError(c, code)
 		return

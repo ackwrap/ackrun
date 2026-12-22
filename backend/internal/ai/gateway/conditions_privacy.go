@@ -5,12 +5,12 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ackwrap/ackrun/internal/model"
 )
@@ -132,6 +132,22 @@ func payloadHasReasoning(payload []byte) bool {
 		bytes.Contains(payload, []byte(`"thinking"`))
 }
 
+func ValidTimeWindow(window string) bool {
+	if window == "" {
+		return true
+	}
+	parts := strings.Split(window, "-")
+	if len(parts) != 2 {
+		return false
+	}
+	for _, v := range parts {
+		if _, err := time.Parse("15:04", v); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func inTimeWindow(window string, now time.Time) bool {
 	window = strings.TrimSpace(window)
 	if window == "" {
@@ -167,35 +183,54 @@ func inTimeWindow(window string, now time.Time) bool {
 }
 
 func (s *Server) matchConditionPlan(clientID string, payload []byte) (*Plan, string) {
+	return s.matchConditionPlanContext(clientID, payload, "", "")
+}
+
+func (s *Server) matchConditionPlanContext(clientID string, payload []byte, project, intent string) (*Plan, string) {
 	listPtr := s.conditionPlans.Load()
 	if listPtr == nil || len(*listPtr) == 0 {
 		return nil, ""
 	}
-	now := s.currentTime()
-	hasImg := payloadHasImage(payload)
-	hasReas := payloadHasReasoning(payload)
-	ctxChars := len(payload)
-
+	in := ConditionInput{
+		Client:       clientID,
+		HasImage:     payloadHasImage(payload),
+		HasReasoning: payloadHasReasoning(payload),
+		ContextChars: utf8.RuneCount(payload),
+		Project:      project,
+		Intent:       intent,
+		Now:          s.currentTime(),
+	}
 	for _, item := range *listPtr {
-		r := item.rule
-		if r.Client != "" && normalizeClientID(r.Client) != clientID {
+		if !MatchesConditionContext(item.rule, in) {
 			continue
 		}
-		if r.HasImage && !hasImg {
-			continue
-		}
-		if r.HasReasoning && !hasReas {
-			continue
-		}
-		if r.MinContextChars > 0 && ctxChars < r.MinContextChars {
-			continue
-		}
-		if r.TimeWindow != "" && !inTimeWindow(r.TimeWindow, now) {
-			continue
-		}
-		return item.plan, r.Name
+		return item.plan, item.rule.Name
 	}
 	return nil, ""
+}
+
+func MatchesCondition(r model.AIConditionRule, clientID string, image, reasoning bool, chars int, now time.Time) bool {
+	return MatchesConditionContext(r, ConditionInput{
+		Client:       clientID,
+		HasImage:     image,
+		HasReasoning: reasoning,
+		ContextChars: chars,
+		Now:          now,
+	})
+}
+
+// Preview uses an isolated engine. It cannot modify the live configuration,
+// increment real counters or contact a provider.
+func PreviewPrivacy(cfg model.AIPrivacyConfig, sample string) map[string]any {
+	var preview Server
+	preview.SetPrivacyConfig(cfg)
+	data, _ := json.Marshal(sample)
+	out, blocked, hits := preview.applyPrivacy(data)
+	var value string
+	if !blocked {
+		_ = json.Unmarshal(out, &value)
+	}
+	return map[string]any{"blocked": blocked, "hits": hits, "value": value}
 }
 
 // applyPrivacy inspects JSON string values in payload (preserving JSON validity)
@@ -233,7 +268,7 @@ func (s *Server) applyPrivacy(payload []byte) (next []byte, blocked bool, matche
 				if rule.re.MatchString(cur) {
 					hitSet[rule.name] = true
 					if action == "redact" {
-						cur = rule.re.ReplaceAllString(cur, fmt.Sprintf("[REDACTED:%s]", rule.name))
+						cur = rule.re.ReplaceAllLiteralString(cur, "[REDACTED:"+rule.name+"]")
 					}
 				}
 			}

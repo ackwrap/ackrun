@@ -1317,6 +1317,7 @@ class DesktopSession extends ChangeNotifier {
       case 'ai.provider':
       case 'ai.route':
       case 'ai.request':
+      case 'ai.inflight':
       case 'ai.quota':
       case 'ai.budget':
         if (page == DesktopPage.aiWorkbench) _workspaceUpdates.add(event);

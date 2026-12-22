@@ -68,7 +68,7 @@ def package_windows(backend: Path, client: Path, work: Path, output: Path, versi
 
     license_notice = work / "Licenses.txt"
     license_sections = [
-        ("Magpie — MIT License / MIT 许可证", ROOT / "backend/internal/ai/gateway/Magpie-LICENSE.txt"),
+        ("AI Gateway — Third-party MIT License / AI 网关第三方 MIT 许可证", ROOT / "backend/internal/ai/gateway/AI-Gateway-LICENSE.txt"),
         ("Ackwrap — MIT License / MIT 许可证", ROOT / "LICENSE"),
         ("sing-box — Upstream license notice / 上游许可声明", ROOT / "sing-box" / "LICENSE"),
         ("Wintun — Driver license / 驱动许可", work / "Wintun-LICENSE.txt"),
@@ -109,7 +109,7 @@ def package_linux(backend: Path, client: Path, work: Path, output: Path, version
     shutil.copytree(client, payload / "usr/lib/ackwrap/panel", symlinks=True)
     install_file(source / "ackwrap.service", payload / "usr/lib/systemd/system/ackwrap.service")
     install_file(source / "setup-panel-access", payload / "usr/lib/ackwrap/setup-panel-access", executable=True)
-    install_file(ROOT / "backend/internal/ai/gateway/Magpie-LICENSE.txt", payload / "usr/share/doc/ackwrap/Magpie-LICENSE.txt")
+    install_file(ROOT / "backend/internal/ai/gateway/AI-Gateway-LICENSE.txt", payload / "usr/share/doc/ackwrap/AI-Gateway-LICENSE.txt")
     install_file(ROOT / "LICENSE", payload / "usr/share/doc/ackwrap/copyright")
     app_id = "com.ackwrap.ackwrap_desktop"
     install_file(source / f"{app_id}.desktop", payload / f"usr/share/applications/{app_id}.desktop")
@@ -146,7 +146,7 @@ def package_macos(backend: Path, client: Path, work: Path, output: Path, version
     payload = work / "payload"
     source = PACKAGING / "macos"
     install_file(backend, payload / "Library/Ackwrap/ackwrap", executable=True)
-    install_file(ROOT / "backend/internal/ai/gateway/Magpie-LICENSE.txt", payload / "Library/Ackwrap/Magpie-LICENSE.txt")
+    install_file(ROOT / "backend/internal/ai/gateway/AI-Gateway-LICENSE.txt", payload / "Library/Ackwrap/AI-Gateway-LICENSE.txt")
     install_file(ROOT / "LICENSE", payload / "Library/Ackwrap/LICENSE")
     install_file(source / "com.ackwrap.service.plist", payload / "Library/LaunchDaemons/com.ackwrap.service.plist")
     shutil.copytree(client, payload / "Applications/Ackwrap.app", symlinks=True)

@@ -4,7 +4,7 @@ package gateway
 
 // Official provider plan quota parsers adapted from yetone/magpie
 // internal/provider/planquota.go at commit
-// f1ba51c1bd1151756d1f9b7c79ba2ed0ed2c4335 (MIT, see Magpie-LICENSE.txt).
+// f1ba51c1bd1151756d1f9b7c79ba2ed0ed2c4335 (MIT, see AI-Gateway-LICENSE.txt).
 // Only officially documented key-based quota endpoints are queried; accounts
 // without an official key endpoint are marked unsupported rather than scraped.
 
@@ -37,6 +37,9 @@ func resolvePlanQuotaEndpoint(baseURL, apiKey string) (planQuotaEndpoint, bool) 
 	host := strings.ToLower(u.Hostname())
 	lowerBase := strings.ToLower(baseURL)
 
+	if baseURL == "https://openrouter.ai/api/v1" {
+		return planQuotaEndpoint{url: openRouterKeyURL, bearer: true}, true
+	}
 	if host == "opencode.ai" && strings.Contains(lowerBase, "/zen/go") {
 		return planQuotaEndpoint{url: "https://opencode.ai/zen/go/v1/usage", bearer: true, read: readOpenCodeGoQuota}, true
 	}
@@ -137,6 +140,12 @@ func fetchQuotaFromEndpoint(ctx context.Context, client *http.Client, ep planQuo
 		result.Error = "AI_QUOTA_FAILED"
 		return result
 	}
+	if ep.url == openRouterKeyURL {
+		if !readOpenRouterQuota(body, &result) {
+			result.Error = "AI_QUOTA_FORMAT"
+		}
+		return result
+	}
 	plan, windows, err := ep.read(body)
 	if err != nil {
 		result.Error = "AI_QUOTA_FORMAT"
@@ -186,11 +195,15 @@ func readZhipuPlanQuota(b []byte) (string, []model.AIQuotaWindow, error) {
 	out := make([]model.AIQuotaWindow, 0, len(r.Data.Limits))
 	for _, l := range r.Data.Limits {
 		w := model.AIQuotaWindow{}
-		if l.Percentage != nil {
-			w.UsedPercent = clampQuotaPct(*l.Percentage)
+		if l.Percentage == nil {
+			continue
 		}
+		w.UsedPercent = clampQuotaPct(*l.Percentage)
 		if l.NextResetTime > 0 {
 			w.ResetsAt = l.NextResetTime
+			if w.ResetsAt < 1e11 {
+				w.ResetsAt *= 1000
+			}
 		}
 		switch {
 		case strings.EqualFold(l.Type, "TIME_LIMIT"):

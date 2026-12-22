@@ -5,9 +5,31 @@ extension _CliIntegrations on _AiWorkbenchPageState {
   String get _runningProtocol => (_status['protocol'] as String?) ?? '';
 
   Future<void> _refreshCliStatuses() async {
-    final statuses = await _integrator.inspectAll(gatewayPort: _runningPort);
-    if (!mounted) return;
-    _updateState(() => _cliStatuses = statuses);
+    final revision = ++_cliRevision;
+    try {
+      final statuses = await _integrator.inspectAll(gatewayPort: _runningPort);
+      if (!mounted || revision != _cliRevision) return;
+      _updateState(() => _setCliStatuses(statuses));
+    } on Exception {
+      if (!mounted || revision != _cliRevision) return;
+      _updateState(() => _environmentError = strings.aiEnvironmentFailed);
+    }
+  }
+
+  void _setCliStatuses(
+    List<AiClientStatus> statuses, [
+    Map<AiCliClient, bool?>? checks,
+  ]) {
+    _environmentError = null;
+    _cliStatuses = statuses;
+    _knownDependencies[_environment] = statuses;
+    _cliChecks =
+        checks ??
+        {
+          for (final s in statuses)
+            s.client: _integrator.matchesManagedFiles(s.client),
+        };
+    _cliRestartNeeded.removeWhere((client) => _cliChecks[client] == null);
   }
 
   List<_Row> get _clientBindings => _rows(workspaceSettings['client_bindings']);
@@ -22,15 +44,18 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     final picked = await _pickGlobalModel(
       allowRoutes: true,
       allowCustom: false,
-      initialValue:
-          (existing?['model'] as String?) ?? (existing?['source'] as String?),
+      initialValue: existing == null
+          ? null
+          : (existing['model'] ?? '') == ''
+          ? 'route:${existing['source']}'
+          : '${existing['source']}:${existing['model']}',
       title: '${client.displayName} · ${strings.aiBindingLabel}',
     );
     if (!mounted || picked == null) return;
     final src = picked.isRoute ? picked.routeId! : (picked.providerId ?? '');
     if (src.isEmpty) return;
     final toast = strings.aiBindingSaved;
-    await _send(
+    final result = await _sendAndReturn(
       ManagementRoute.postAiWorkspace,
       body: {
         'action': 'client_binding',
@@ -42,12 +67,14 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         },
       },
     );
-    if (mounted) AckwrapToastHost.show(context, toast);
+    if (mounted && result != null && _error == null) {
+      AckwrapToastHost.show(context, toast);
+    }
   }
 
   Future<void> _clearClientBinding(AiCliClient client) async {
     final toast = strings.aiBindingSaved;
-    await _send(
+    final result = await _sendAndReturn(
       ManagementRoute.postAiWorkspace,
       body: {
         'action': 'client_binding',
@@ -59,7 +86,9 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         },
       },
     );
-    if (mounted) AckwrapToastHost.show(context, toast);
+    if (mounted && result != null && _error == null) {
+      AckwrapToastHost.show(context, toast);
+    }
   }
 
   Widget _profilesSection() {
@@ -111,14 +140,15 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                           spacing: 6,
                           runSpacing: 4,
                           children: [
-                            if ((p['default_source'] as String? ?? '').isNotEmpty)
+                            if ((p['default_source'] as String? ?? '')
+                                .isNotEmpty)
                               _tag(
                                 context,
                                 '${_name(p['default_source'] as String)}${(p['default_model'] as String? ?? '').isNotEmpty ? ' / ${p['default_model']}' : ''}',
                               ),
-                            for (final b in _rows(p['bindings']).where(
-                              (e) => e['enabled'] == true,
-                            ))
+                            for (final b in _rows(
+                              p['bindings'],
+                            ).where((e) => e['enabled'] == true))
                               _tag(
                                 context,
                                 '${b['client']}: ${_name(b['source'] as String? ?? '')}',
@@ -132,18 +162,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                     key: ValueKey('ai-profile-apply-${p['id']}'),
                     label: strings.aiProfileApply,
                     icon: Icons.play_arrow_rounded,
-                    onPressed: _busy
-                        ? null
-                        : () async {
-                            final toast = strings.aiProfileApplied;
-                            await _send(
-                              ManagementRoute.postAiWorkspace,
-                              body: {'action': 'profile_apply', 'id': p['id']},
-                            );
-                            if (mounted) {
-                              AckwrapToastHost.show(context, toast);
-                            }
-                          },
+                    onPressed: _busy ? null : () => _applyProfile(p),
                   ),
                   IconButton(
                     key: ValueKey('ai-profile-delete-${p['id']}'),
@@ -168,12 +187,153 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     );
   }
 
+  Future<void> _applyProfile(_Row profile) async {
+    if (!running) {
+      _updateState(() => _error = strings.aiStartHint);
+      return;
+    }
+    final instance = _status['instance'];
+    final plans = <AiClientApplyPlan>[];
+    try {
+      for (final snapshot in _rows(profile['clients'])) {
+        final client = AiCliClient.values.firstWhere(
+          (c) => c.id == snapshot['client'],
+        );
+        final status = _cliStatuses
+            .where((s) => s.client == client)
+            .firstOrNull;
+        if (status == null ||
+            !status.managedByAckwrap ||
+            status.detectedMode != AiClientDetectedMode.gateway ||
+            _integrator.matchesManagedFiles(client) != true) {
+          throw ApiException(strings.aiDiskMismatch);
+        }
+        plans.add(
+          await _integrator.preview(
+            AiClientApplyRequest(
+              client: client,
+              mode: AiClientMode.gateway,
+              model: snapshot['model'] as String? ?? '',
+              reasoningEffort: snapshot['reasoning_effort'] as String? ?? '',
+              slotModels: Map<String, String>.from(
+                snapshot['slot_models'] ?? {},
+              ),
+              gatewayRunning: running,
+              gatewayPort: _runningPort,
+              gatewayProtocol: _runningProtocol,
+              gatewayAccessKey: _key,
+            ),
+          ),
+        );
+      }
+      if (!mounted) return;
+      final changed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _CliPreviewConfirmDialog(
+          title: '${strings.aiProfileApply} · ${profile['name']}',
+          summary: [
+            if ((profile['default_source'] ?? '') != '')
+              '${strings.aiGateway} → ${_name(profile['default_source'])} ${profile['default_model'] ?? ''}',
+            for (final c in AiCliClient.values)
+              _profileBindingLabel(c, _rows(profile['bindings'])),
+          ].join('\n'),
+          integrator: _integrator,
+          plans: plans,
+          gatewayInstance: instance as String?,
+          verify: () => _verifyGateway(instance),
+          commitWorkspace: () => _commitWorkspace({
+            'action': 'profile_apply',
+            'id': profile['id'],
+            'updated_at': profile['updated_at'],
+            'instance': instance,
+          }),
+        ),
+      );
+      if (!mounted || changed != true) return;
+      _updateState(
+        () => _cliRestartNeeded.addAll(
+          plans.where((p) => p.hasChanges).map((p) => p.client),
+        ),
+      );
+      await _refreshCliStatuses();
+      if (mounted) AckwrapToastHost.show(context, strings.aiProfileApplied);
+    } catch (e) {
+      if (mounted) _updateState(() => _error = advancedToolError(e));
+    }
+  }
+
+  String _profileBindingLabel(AiCliClient client, List<_Row> list) {
+    final b = list
+        .where((v) => v['client'] == client.id && v['enabled'] == true)
+        .firstOrNull;
+    final target = b == null
+        ? strings.aiBindingFollowGlobal
+        : '${_name(b['source'])} ${b['model'] ?? ''}';
+    return '${client.displayName} → $target';
+  }
+
+  String _unchangedBinding(AiCliClient client) {
+    final target = _profileBindingLabel(client, _clientBindings);
+    return '${strings.aiBindingKeep}\n$target\n${strings.aiGateway} → $_destination';
+  }
+
+  Future<void> _verifyGateway(Object? instance) async {
+    if (!mounted ||
+        widget.call == null ||
+        !running ||
+        instance != _status['instance']) {
+      throw ApiException(strings.aiModelsChanged);
+    }
+    final current = await widget.call!(ManagementRoute.getAiStatus) as Map;
+    if (!mounted ||
+        current['running'] != true ||
+        current['instance'] != instance ||
+        current['workspace_error'] == true ||
+        _status['instance'] != instance) {
+      throw ApiException(strings.aiModelsChanged);
+    }
+  }
+
+  Future<void> _commitWorkspace(_Row body) async {
+    if (!mounted || body['instance'] != _status['instance'] || !running) {
+      throw ApiException(strings.aiModelsChanged);
+    }
+    await _edit(body);
+  }
+
+  Future<void> _bindSelection(
+    AiCliClient client,
+    AiModelSelection picked,
+    Object? instance,
+  ) => _commitWorkspace({
+    'action': 'client_binding',
+    'instance': instance,
+    'client_binding': {
+      'client': client.id,
+      'source': picked.routeId ?? picked.providerId,
+      'model': picked.isRoute ? '' : picked.modelId,
+      'enabled': true,
+    },
+  });
+
   Future<void> _openSaveProfileDialog() async {
     final result = await showDialog<({String name, String desc})>(
       context: context,
       builder: (_) => const _SaveProfileDialog(),
     );
     if (mounted && result != null) {
+      await _refreshCliStatuses();
+      if (!mounted) return;
+      if (_cliStatuses.any(
+        (s) =>
+            s.managedByAckwrap &&
+            s.detectedMode == AiClientDetectedMode.gateway &&
+            _cliChecks[s.client] != true,
+      )) {
+        _updateState(() => _error = strings.aiDiskMismatch);
+        return;
+      }
       await _send(
         ManagementRoute.postAiWorkspace,
         body: {
@@ -184,6 +344,17 @@ extension _CliIntegrations on _AiWorkbenchPageState {
             'default_source': source,
             'default_model': _status['model'] as String? ?? '',
             'bindings': _clientBindings,
+            'clients': [
+              for (final c in _cliStatuses)
+                if (c.managedByAckwrap &&
+                    c.detectedMode == AiClientDetectedMode.gateway)
+                  {
+                    'client': c.client.id,
+                    'model': c.activeModel,
+                    'reasoning_effort': c.reasoningEffort,
+                    'slot_models': c.slotModels,
+                  },
+            ],
           },
         },
       );
@@ -195,7 +366,13 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     return AdvancedToolSection(
       title: strings.aiCliSectionTitle,
       description: strings.aiCliSectionHint,
-      actions: const [],
+      actions: [
+        AckwrapActionButton(
+          label: strings.aiRecheck,
+          icon: Icons.refresh,
+          onPressed: _busy ? null : _refreshCliStatuses,
+        ),
+      ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
@@ -209,7 +386,9 @@ extension _CliIntegrations on _AiWorkbenchPageState {
   Widget _overviewClientsCard() {
     final t = AckwrapTokens.of(context);
     return AdvancedToolSection(
-      title: strings.aiOverviewClients,
+      title: _environment == 'native'
+          ? strings.aiOverviewClients
+          : '${strings.aiOverviewClients} · $_environment',
       description: strings.aiCliSectionHint,
       actions: [
         AckwrapActionButton(
@@ -226,7 +405,8 @@ extension _CliIntegrations on _AiWorkbenchPageState {
             Builder(
               builder: (context) {
                 final dependent = status.dependsOnGateway(_runningPort);
-                final active = status.detectedMode == AiClientDetectedMode.gateway;
+                final active =
+                    status.detectedMode == AiClientDetectedMode.gateway;
                 return Row(
                   children: [
                     Icon(
@@ -286,22 +466,44 @@ extension _CliIntegrations on _AiWorkbenchPageState {
   Future<void> _previewAndConfirmCliRequest(
     AiClientApplyRequest req, {
     required String title,
+    AiModelSelection? selection,
   }) async {
+    final instance = _status['instance'];
     try {
       final plan = await _integrator.preview(req);
       if (!mounted) return;
       final applied = await showDialog<bool>(
         context: context,
+        barrierDismissible: false,
         builder: (_) => _CliPreviewConfirmDialog(
           integrator: _integrator,
           title: title,
-          plan: plan,
+          plans: [plan],
+          gatewayInstance: instance as String?,
+          verify: req.mode == AiClientMode.gateway
+              ? () => _verifyGateway(instance)
+              : null,
+          summary: selection != null
+              ? '${strings.aiBindingWrite} → ${selection.displayLabel}'
+              : req.mode == AiClientMode.gateway
+              ? _unchangedBinding(req.client)
+              : null,
+          commitWorkspace: selection == null
+              ? null
+              : () => _bindSelection(req.client, selection, instance),
         ),
       );
       if (mounted && applied == true) {
-        _updateState(() => _cliRestartNeeded.add(req.client));
+        if (plan.hasChanges) {
+          _updateState(() => _cliRestartNeeded.add(req.client));
+        }
         await _refreshCliStatuses();
-        if (mounted) AckwrapToastHost.show(context, strings.aiCliApplied);
+        if (mounted) {
+          AckwrapToastHost.show(
+            context,
+            plan.hasChanges ? strings.aiCliApplied : strings.aiBindingSaved,
+          );
+        }
       }
     } catch (e) {
       if (mounted) _updateState(() => _error = advancedToolError(e));
@@ -315,10 +517,15 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     final currentVal = slotKey == null
         ? status.activeModel
         : (status.slotModels[slotKey] ?? '');
+    final bound = _bindingFor(status.client);
+    final target = bound?['source'] ?? source;
     final picked = await _pickGlobalModel(
-      allowRoutes: true,
+      allowRoutes: slotKey == null,
+      filterProviderId: slotKey == null ? null : target,
       allowCustom: true,
-      initialValue: currentVal,
+      initialValue: routes.any((r) => r['id'] == target)
+          ? 'route:$target'
+          : '$target:$currentVal',
       title: slotKey == null
           ? '${status.client.displayName} · ${strings.aiPickerTitle}'
           : '${status.client.displayName} · ${slotKey.toUpperCase()}',
@@ -342,6 +549,14 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         _key!.isNotEmpty &&
         status.client.supportsGatewayProtocol(_runningProtocol);
     if (!canGateway) {
+      if (!picked.isCustom && slotKey == null) {
+        _updateState(
+          () => _error = running
+              ? strings.aiCliConflictMissingKey
+              : strings.aiStartHint,
+        );
+        return;
+      }
       await _openCliConfigureDialog(
         status,
         overrideModel: nextModel,
@@ -362,13 +577,11 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         gatewayAccessKey: _key,
       ),
       title: '${status.client.displayName} · $nextModel',
+      selection: slotKey == null && !picked.isCustom ? picked : null,
     );
   }
 
-  Future<void> _quickChangeEffort(
-    AiClientStatus status,
-    String effort,
-  ) async {
+  Future<void> _quickChangeEffort(AiClientStatus status, String effort) async {
     final canGateway =
         running &&
         _key != null &&
@@ -444,8 +657,13 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     final supportsEffort =
         status.client == AiCliClient.codex ||
         status.client == AiCliClient.claudeCode;
-    final effortValue = const {'low', 'medium', 'high', 'xhigh'}
-            .contains(status.reasoningEffort)
+    final effortValue =
+        const {
+          'low',
+          'medium',
+          'high',
+          'xhigh',
+        }.contains(status.reasoningEffort)
         ? status.reasoningEffort
         : 'auto';
 
@@ -507,12 +725,20 @@ extension _CliIntegrations on _AiWorkbenchPageState {
               Switch(
                 key: ValueKey('ai-cli-switch-${status.client.id}'),
                 value: isGateway,
-                onChanged: _busy
-                    ? null
-                    : (v) => _quickToggleGateway(status, v),
+                onChanged: _busy ? null : (v) => _quickToggleGateway(status, v),
               ),
             ],
           ),
+          if (status.executablePath.isNotEmpty)
+            SelectableText(
+              status.executablePath,
+              style: Theme.of(context).textTheme.bodySmall,
+            )
+          else if (!status.installed)
+            Text(
+              strings.aiCliNotInstalled,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           // Inline quick controls: model picker + reasoning effort
           Wrap(
             spacing: 10,
@@ -593,7 +819,8 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                       key: ValueKey('ai-cli-claude-slot-$slot'),
                       compact: true,
                       label: status.slotModels[slot] ?? '',
-                      placeholder: '${slot[0].toUpperCase()}${slot.substring(1)}',
+                      placeholder:
+                          '${slot[0].toUpperCase()}${slot.substring(1)}',
                       enabled: !_busy,
                       onTap: () => _quickPickCliModel(status, slotKey: slot),
                     ),
@@ -638,27 +865,29 @@ extension _CliIntegrations on _AiWorkbenchPageState {
             spacing: 8,
             runSpacing: 6,
             children: [
-              _tag(
-                context,
-                switch (status.client.protocol) {
-                  'openai' => strings.aiOpen,
-                  'anthropic' => 'Anthropic',
-                  'gemini' => strings.aiGemini,
-                  _ => status.client.protocol,
-                },
-              ),
+              _tag(context, switch (status.client.protocol) {
+                'openai' => strings.aiOpen,
+                'anthropic' => 'Anthropic',
+                'gemini' => strings.aiGemini,
+                _ => status.client.protocol,
+              }),
               if (status.hasOfficialOAuth)
                 _tag(context, strings.aiCliOAuthDetected, active: true),
               if (status.activeBaseUrl.isNotEmpty)
                 _tag(context, status.activeBaseUrl),
             ],
           ),
+          if (_cliChecks[status.client] != null)
+            Text(
+              _cliChecks[status.client] == true
+                  ? strings.aiDiskMatches
+                  : strings.aiDiskMismatch,
+            ),
           if (_cliRestartNeeded.contains(status.client))
             Text(
               strings.aiCliRestartHint,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: t.warning),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: t.warning),
             ),
           if (status.hasLegacyConfig)
             Text(
@@ -675,6 +904,20 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                 icon: Icons.tune_rounded,
                 variant: AckwrapButtonVariant.primary,
                 onPressed: _busy ? null : () => _openCliConfigureDialog(status),
+              ),
+              AckwrapActionButton(
+                key: ValueKey('ai-cli-folder-${status.client.id}'),
+                label: strings.aiCliOpenFolder,
+                icon: Icons.folder_open_outlined,
+                onPressed: _busy || status.configPath.isEmpty
+                    ? null
+                    : () => _openCliFolder(status),
+              ),
+              AckwrapActionButton(
+                key: ValueKey('ai-cli-guide-${status.client.id}'),
+                label: strings.aiCliGuide,
+                icon: Icons.help_outline_rounded,
+                onPressed: _busy ? null : () => _showCliGuide(status.client),
               ),
               if (status.detectedMode == AiClientDetectedMode.gateway ||
                   status.detectedMode == AiClientDetectedMode.direct)
@@ -713,6 +956,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     String? overrideEffort,
     Map<String, String>? overrideSlots,
   }) async {
+    final instance = _status['instance'];
     final matchingGateway =
         running && status.client.supportsGatewayProtocol(_runningProtocol);
     final initialMode = matchingGateway
@@ -720,11 +964,17 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         : status.detectedMode == AiClientDetectedMode.direct
         ? AiClientMode.direct
         : AiClientMode.official;
-    final applied = await showDialog<bool>(
+    final applied = await showDialog<AiClientApplyPlan>(
       context: context,
+      barrierDismissible: false,
       builder: (_) => _CliConfigureDialog(
+        unchangedBinding: _unchangedBinding(status.client),
+        gatewayInstance: instance as String?,
         integrator: _integrator,
         status: status,
+        bind: (picked) => _bindSelection(status.client, picked, instance),
+        verify: () => _verifyGateway(instance),
+        onRecent: _recordRecentModel,
         initialMode: initialMode,
         gatewayRunning: running,
         gatewayProtocol: _runningProtocol,
@@ -741,10 +991,17 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         onToggleFavorite: _toggleFavoriteModel,
       ),
     );
-    if (mounted && applied == true) {
-      _updateState(() => _cliRestartNeeded.add(status.client));
+    if (mounted && applied != null) {
+      if (applied.hasChanges) {
+        _updateState(() => _cliRestartNeeded.add(status.client));
+      }
       await _refreshCliStatuses();
-      if (mounted) AckwrapToastHost.show(context, strings.aiCliApplied);
+      if (mounted) {
+        AckwrapToastHost.show(
+          context,
+          applied.hasChanges ? strings.aiCliApplied : strings.aiBindingSaved,
+        );
+      }
     }
   }
 
@@ -756,8 +1013,9 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         context: context,
         builder: (_) => _CliPreviewConfirmDialog(
           integrator: _integrator,
-          title: '${strings.aiCliCleanLegacy} · ${AiCliClient.codex.displayName}',
-          plan: plan,
+          title:
+              '${strings.aiCliCleanLegacy} · ${AiCliClient.codex.displayName}',
+          plans: [plan],
         ),
       );
       if (mounted && applied == true) {
@@ -880,10 +1138,17 @@ class _SaveProfileDialogState extends State<_SaveProfileDialog> {
 }
 
 class _CliConfigureDialog extends StatefulWidget {
+  final String unchangedBinding;
+  final String? gatewayInstance;
   const _CliConfigureDialog({
+    required this.unchangedBinding,
+    required this.gatewayInstance,
     required this.integrator,
     required this.status,
     required this.initialMode,
+    required this.bind,
+    required this.verify,
+    required this.onRecent,
     required this.gatewayRunning,
     required this.gatewayProtocol,
     required this.gatewayPort,
@@ -902,6 +1167,9 @@ class _CliConfigureDialog extends StatefulWidget {
   final AiClientIntegrator integrator;
   final AiClientStatus status;
   final AiClientMode initialMode;
+  final Future<void> Function(AiModelSelection) bind;
+  final Future<void> Function() verify;
+  final ValueChanged<String> onRecent;
   final bool gatewayRunning;
   final String gatewayProtocol;
   final int? gatewayPort;
@@ -921,6 +1189,7 @@ class _CliConfigureDialog extends StatefulWidget {
 }
 
 class _CliConfigureDialogState extends State<_CliConfigureDialog> {
+  AiModelSelection? _selected;
   late AiClientMode _mode = widget.initialMode;
   late final _baseUrl = TextEditingController(
     text: widget.status.detectedMode == AiClientDetectedMode.direct
@@ -945,8 +1214,11 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
   bool _busy = false;
 
   void _invalidatePreview() {
-    if (_plan != null || _error != null) {
+    final changedSelection =
+        _selected != null && _selected!.modelId != _model.text;
+    if (changedSelection || _plan != null || _error != null) {
       setState(() {
+        if (changedSelection) _selected = null;
         _plan = null;
         _error = null;
       });
@@ -1002,6 +1274,11 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
     }
   }
 
+  bool get _updatesBinding =>
+      _mode == AiClientMode.gateway &&
+      _selected != null &&
+      !_selected!.isCustom;
+
   Future<void> _applyPlan() async {
     final plan = _plan;
     if (plan == null || !plan.canApply || _busy) return;
@@ -1010,8 +1287,15 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
       _error = null;
     });
     try {
-      await widget.integrator.apply(plan);
-      if (mounted) Navigator.pop(context, true);
+      if (_mode == AiClientMode.gateway) await widget.verify();
+      if (!mounted) return;
+      final selection = _selected;
+      await widget.integrator.applyTogether(
+        [plan],
+        gatewayInstance: widget.gatewayInstance,
+        commitWorkspace: _updatesBinding ? () => widget.bind(selection!) : null,
+      );
+      if (mounted) Navigator.pop(context, plan);
     } on AiClientConflictException catch (e) {
       if (mounted) {
         setState(() {
@@ -1032,7 +1316,9 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
   Widget build(BuildContext context) {
     final plan = _plan;
     return AlertDialog(
-      title: Text('${strings.aiCliConfigure} · ${widget.status.client.displayName}'),
+      title: Text(
+        '${strings.aiCliConfigure} · ${widget.status.client.displayName}',
+      ),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
@@ -1057,6 +1343,7 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
                         if (!_busy && _mode != m) {
                           setState(() {
                             _mode = m;
+                            _selected = null;
                             _plan = null;
                             _error = null;
                           });
@@ -1110,10 +1397,19 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
                                 favorites: widget.favorites,
                                 recentKeys: widget.recentKeys,
                                 onToggleFavorite: widget.onToggleFavorite,
-                                initialValue: _model.text.trim(),
+                                allowRoutes: _mode == AiClientMode.gateway,
+                                initialValue:
+                                    _selected?.uniqueKey ?? _model.text.trim(),
                               );
                               if (picked != null && mounted) {
+                                if (!picked.isCustom) {
+                                  widget.onRecent(picked.uniqueKey);
+                                }
                                 _model.text = picked.modelId;
+                                setState(() {
+                                  _selected = picked;
+                                  _plan = null;
+                                });
                               }
                             },
                       icon: const Icon(Icons.search_rounded),
@@ -1124,9 +1420,7 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
                     widget.status.client == AiCliClient.claudeCode)
                   DropdownButtonFormField<String>(
                     initialValue: _effort,
-                    decoration: InputDecoration(
-                      labelText: strings.aiCliEffort,
-                    ),
+                    decoration: InputDecoration(labelText: strings.aiCliEffort),
                     items: [
                       DropdownMenuItem(
                         value: 'auto',
@@ -1160,6 +1454,12 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
               ],
               if (_error != null)
                 AckwrapNotice(message: _error!, isError: true),
+              if (_mode == AiClientMode.gateway)
+                Text(
+                  _updatesBinding
+                      ? '${strings.aiBindingWrite} → ${_selected!.displayLabel}'
+                      : widget.unchangedBinding,
+                ),
               if (plan != null) _CliPlanPreviewBody(plan: plan),
             ],
           ),
@@ -1167,7 +1467,7 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _busy ? null : () => Navigator.pop(context, false),
+          onPressed: _busy ? null : () => Navigator.pop(context),
           child: Text(strings.aiCancel),
         ),
         if (plan == null || !plan.canApply)
@@ -1183,7 +1483,9 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
           ),
           FilledButton(
             key: const ValueKey('ai-cli-apply-btn'),
-            onPressed: _busy ? null : _applyPlan,
+            onPressed: _busy || (!plan.hasChanges && !_updatesBinding)
+                ? null
+                : _applyPlan,
             child: Text(strings.aiCliApplyAction),
           ),
         ],
@@ -1196,12 +1498,19 @@ class _CliPreviewConfirmDialog extends StatefulWidget {
   const _CliPreviewConfirmDialog({
     required this.integrator,
     required this.title,
-    required this.plan,
+    required this.plans,
+    this.gatewayInstance,
+    this.commitWorkspace,
+    this.verify,
+    this.summary,
   });
 
   final AiClientIntegrator integrator;
   final String title;
-  final AiClientApplyPlan plan;
+  final List<AiClientApplyPlan> plans;
+  final String? gatewayInstance;
+  final String? summary;
+  final Future<void> Function()? commitWorkspace, verify;
 
   @override
   State<_CliPreviewConfirmDialog> createState() =>
@@ -1218,7 +1527,13 @@ class _CliPreviewConfirmDialogState extends State<_CliPreviewConfirmDialog> {
       _error = null;
     });
     try {
-      await widget.integrator.apply(widget.plan);
+      await widget.verify?.call();
+      if (!mounted) return;
+      await widget.integrator.applyTogether(
+        widget.plans,
+        gatewayInstance: widget.gatewayInstance,
+        commitWorkspace: widget.commitWorkspace,
+      );
       if (mounted) Navigator.pop(context, true);
     } on AiClientConflictException catch (e) {
       if (mounted) {
@@ -1246,7 +1561,11 @@ class _CliPreviewConfirmDialogState extends State<_CliPreviewConfirmDialog> {
           spacing: 12,
           children: [
             if (_error != null) AckwrapNotice(message: _error!, isError: true),
-            _CliPlanPreviewBody(plan: widget.plan),
+            if (widget.summary != null) Text(widget.summary!),
+            for (final plan in widget.plans) ...[
+              Text(plan.client.displayName),
+              _CliPlanPreviewBody(plan: plan),
+            ],
           ],
         ),
       ),
@@ -1256,7 +1575,9 @@ class _CliPreviewConfirmDialogState extends State<_CliPreviewConfirmDialog> {
         onPressed: _busy ? null : () => Navigator.pop(context, false),
         child: Text(strings.aiCancel),
       ),
-      if (widget.plan.canApply && widget.plan.hasChanges)
+      if (widget.plans.every((p) => p.canApply) &&
+          (widget.commitWorkspace != null ||
+              widget.plans.any((p) => p.hasChanges)))
         FilledButton(
           key: const ValueKey('ai-cli-quick-apply-btn'),
           onPressed: _busy ? null : _confirm,
@@ -1277,6 +1598,8 @@ class _CliPlanPreviewBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
+        if (plan.targetModel.isNotEmpty)
+          Text('${strings.aiModel} · ${plan.targetModel}'),
         for (final conflict in plan.conflicts)
           AckwrapNotice(
             message: _conflictMessage(conflict),
@@ -1314,9 +1637,8 @@ class _CliPlanPreviewBody extends StatelessWidget {
                   file.beforeRedacted.isEmpty
                       ? strings.aiCliEmptyFile
                       : file.beforeRedacted.trimRight(),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(fontFamily: 'monospace'),
                 ),
                 const Divider(height: 12),
                 Text(
@@ -1327,9 +1649,8 @@ class _CliPlanPreviewBody extends StatelessWidget {
                   file.afterRedacted.isEmpty
                       ? strings.aiCliEmptyFile
                       : file.afterRedacted.trimRight(),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(fontFamily: 'monospace'),
                 ),
               ],
             ),

@@ -54,6 +54,27 @@ func (s *Server) SetGatewayKeys(keys []model.AIGatewayKey) {
 	s.authState.mu.Unlock()
 }
 
+const ProjectModelPrefix = "ackwrap-project-"
+
+// Each terminal passes only the opaque model ID. Project paths and client
+// configuration are never forwarded or used as authentication.
+func (s *Server) SetProjectPlans(plans map[string]*Plan) {
+	cp := make(map[string]*Plan, len(plans))
+	for id, p := range plans {
+		if p != nil && p.valid(s.port) {
+			cp[id] = p
+		}
+	}
+	s.projectPlans.Store(&cp)
+}
+
+func (s *Server) projectPlan(id string) *Plan {
+	if plans := s.projectPlans.Load(); plans != nil {
+		return (*plans)[id]
+	}
+	return nil
+}
+
 func (s *Server) SetClientPlans(plans map[string]*Plan) {
 	cp := make(map[string]*Plan, len(plans))
 	for k, v := range plans {
@@ -62,6 +83,37 @@ func (s *Server) SetClientPlans(plans map[string]*Plan) {
 		}
 	}
 	s.clientPlans.Store(&cp)
+}
+
+func (s *Server) RestoreKeyUsage(keys []model.AIGatewayKey) {
+	today := s.currentTime().Format("2006-01-02")
+	s.authState.mu.Lock()
+	defer s.authState.mu.Unlock()
+	if s.authState.usage == nil {
+		s.authState.usage = make(map[string]*keyUsageBucket)
+	}
+	if s.authState.lastUsed == nil {
+		s.authState.lastUsed = make(map[string]int64)
+	}
+	for _, k := range keys {
+		if k.LastUsedAt > 0 {
+			s.authState.lastUsed[k.ID] = k.LastUsedAt
+		}
+		if k.TodayRequests > 0 {
+			s.authState.usage[k.ID] = &keyUsageBucket{day: today, requests: k.TodayRequests, costUSD: k.TodayCost}
+		}
+	}
+}
+func (s *Server) FillUsage(keys []model.AIGatewayKey) {
+	today := s.currentTime().Format("2006-01-02")
+	s.authState.mu.Lock()
+	defer s.authState.mu.Unlock()
+	for i, k := range keys {
+		if b := s.authState.usage[k.ID]; b != nil && b.day == today {
+			keys[i].TodayRequests = b.requests
+			keys[i].TodayCost = b.costUSD
+		}
+	}
 }
 
 func (s *Server) KeyLastUsedSnapshot() map[string]int64 {
@@ -193,6 +245,10 @@ func (s *Server) checkKeyAllowance(auth authResult, clientID, requestedModel, ro
 }
 
 func (s *Server) recordKeyUsage(keyID string, costUSD float64) {
+	s.addKeyUsage(keyID, 1, costUSD)
+}
+
+func (s *Server) addKeyUsage(keyID string, requests int, costUSD float64) {
 	if keyID == "" {
 		return
 	}
@@ -206,7 +262,7 @@ func (s *Server) recordKeyUsage(keyID string, costUSD float64) {
 		b = &keyUsageBucket{day: today}
 		s.authState.usage[keyID] = b
 	}
-	b.requests++
+	b.requests += requests
 	if costUSD > 0 {
 		b.costUSD += costUSD
 	}

@@ -4,7 +4,7 @@ package gateway
 
 // Google Gemini generateContent / streamGenerateContent translation adapted
 // from yetone/magpie internal/gateway/gemini.go at commit
-// f1ba51c1bd1151756d1f9b7c79ba2ed0ed2c4335 (MIT, see Magpie-LICENSE.txt).
+// f1ba51c1bd1151756d1f9b7c79ba2ed0ed2c4335 (MIT, see AI-Gateway-LICENSE.txt).
 
 import (
 	"crypto/rand"

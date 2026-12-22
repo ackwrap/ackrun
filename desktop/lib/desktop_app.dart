@@ -352,6 +352,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
   DesktopSession get session => widget.session;
   final _scaffold = GlobalKey<ScaffoldState>();
   int _refreshRevision = 0;
+  SettingsCategory _initialSettings = SettingsCategory.general;
   bool? _railExpanded;
   bool _advancedExpanded = false;
   bool _drawerOpen = false;
@@ -485,6 +486,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
       session: session,
     ),
     DesktopPage.settings => SettingsPage(
+      initialCategory: _initialSettings,
       key: ValueKey(session.connectionIdentity),
       api: _settings,
       endpoint: session.endpoint,
@@ -580,6 +582,10 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
               ),
             },
     DesktopPage.aiWorkbench => AiWorkbenchPage(
+      onOpenMcpSettings: () {
+        _initialSettings = SettingsCategory.mcp;
+        session.goTo(DesktopPage.settings);
+      },
       key: ValueKey(session.connectionIdentity),
       call: const {'localhost', '127.0.0.1', '::1'}.contains(session.endpoint?.host)
           ? session.managementTransport?.callManagement
@@ -699,6 +705,9 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
         _bindWorkspace();
         final text = AppLocalizations.of(context) ?? strings;
         final page = session.page;
+        if (page != DesktopPage.settings) {
+          _initialSettings = SettingsCategory.general;
+        }
         final mobileHost = SystemVpnScope.maybeOf(context) != null;
         final advancedPages = _advancedPagesFor(mobileHost: mobileHost);
         if (mobileHost &&

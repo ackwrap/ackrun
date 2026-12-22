@@ -9,10 +9,11 @@ package gateway
 //   - internal/routes/fastest.go
 //   - internal/routes/strategies.go
 //   - internal/gateway/affinity.go (concept)
-// at commit f1ba51c1bd1151756d1f9b7c79ba2ed0ed2c4335 (MIT, see Magpie-LICENSE.txt).
+// at commit f1ba51c1bd1151756d1f9b7c79ba2ed0ed2c4335 (MIT, see AI-Gateway-LICENSE.txt).
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"sort"
 	"sync"
@@ -20,7 +21,7 @@ import (
 )
 
 const (
-	// RefTokens is the reply length (in tokens) used by Magpie's Fastest
+	// routeRefTokens is the reply length (in tokens) used by the fastest
 	// strategy to combine TTFT and TPS into a single completion estimate.
 	routeRefTokens = 200.0
 	// routeProbeEvery gives 1 in N requests to an unmeasured seat so newly
@@ -33,15 +34,21 @@ const (
 )
 
 type routeSeat struct {
-	key       string
-	weight    int
-	resting   bool
-	expiry    time.Time
-	ttftMs    float64
-	tps       float64
-	priced    bool
-	cost      float64
-	cacheCost float64
+	key             string
+	weight          int
+	resting         bool
+	expiry          time.Time
+	ttftMs          float64
+	tps             float64
+	priced          bool
+	cost            float64
+	cacheCost       float64
+	quotaKnown      bool
+	quotaRemaining  float64
+	quotaExhausted  bool
+	contextWindow   int
+	contextFits     bool
+	contextTooSmall bool
 }
 
 type routeSpeed struct {
@@ -68,10 +75,38 @@ type stickyBinding struct {
 
 type routeState struct {
 	mu     sync.Mutex
+	turns  map[string]uint64
 	rounds map[string]*weightedRound
 	probes map[string]fastProbe
 	speeds map[string]routeSpeed
 	sticky map[string]stickyBinding
+}
+
+// Simulation must use the current scheduling position without advancing it.
+func (rs *routeState) preview() *routeState {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	out := &routeState{
+		turns: maps.Clone(rs.turns), rounds: make(map[string]*weightedRound, len(rs.rounds)),
+		probes: maps.Clone(rs.probes), sticky: maps.Clone(rs.sticky),
+	}
+	for id, round := range rs.rounds {
+		copyRound := *round
+		copyRound.cur = maps.Clone(round.cur)
+		out.rounds[id] = &copyRound
+	}
+	return out
+}
+
+func (rs *routeState) nextTurn(pool string, size int) int {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.turns == nil {
+		rs.turns = make(map[string]uint64)
+	}
+	pos := rs.turns[pool]
+	rs.turns[pool]++
+	return int(pos % uint64(size))
 }
 
 func (rs *routeState) recordSpeed(seatKey string, ttftMs, tps float64, now time.Time) {
@@ -155,7 +190,7 @@ func (rs *routeState) smoothWeightedPick(pool string, seats []routeSeat) int {
 }
 
 // moveWeightedRound credits the last pick to kept when sticky affinity
-// overrides the weighted choice (ported from magpie routes.MoveRound).
+// overrides the weighted choice (adapted from upstream routes.MoveRound).
 func (rs *routeState) moveWeightedRound(pool, picked, kept string) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
@@ -293,6 +328,68 @@ func compareCheaper(a, b routeSeat) int {
 		return cmp.Compare(a.cacheCost, b.cacheCost)
 	}
 	return 0
+}
+
+// orderQuota prioritizes awake targets with the highest known remaining quota
+// percentage, keeps unknown-quota targets ahead of known-exhausted targets
+// (never treating unknown as 0), and puts cooling targets last by earliest expiry.
+func orderQuota(seats []routeSeat) []int {
+	var knownAvail, unknown, exhausted, resting []int
+	for i, s := range seats {
+		switch {
+		case s.resting:
+			resting = append(resting, i)
+		case s.quotaKnown && !s.quotaExhausted:
+			knownAvail = append(knownAvail, i)
+		case !s.quotaKnown:
+			unknown = append(unknown, i)
+		default:
+			exhausted = append(exhausted, i)
+		}
+	}
+	sort.SliceStable(knownAvail, func(a, b int) bool {
+		return seats[knownAvail[a]].quotaRemaining > seats[knownAvail[b]].quotaRemaining
+	})
+	sortCoolingByExpiry(resting, seats)
+	out := make([]int, 0, len(seats))
+	out = append(out, knownAvail...)
+	out = append(out, unknown...)
+	out = append(out, exhausted...)
+	out = append(out, resting...)
+	return out
+}
+
+// orderContext prioritizes awake targets whose known context window fits the
+// estimated request tokens (best-fit smallest sufficient window first), then
+// targets with unknown context window, then insufficient-context targets
+// (largest context first), then cooling targets by earliest expiry.
+func orderContext(seats []routeSeat) []int {
+	var fits, unknown, tooSmall, resting []int
+	for i, s := range seats {
+		switch {
+		case s.resting:
+			resting = append(resting, i)
+		case s.contextFits:
+			fits = append(fits, i)
+		case s.contextTooSmall:
+			tooSmall = append(tooSmall, i)
+		default:
+			unknown = append(unknown, i)
+		}
+	}
+	sort.SliceStable(fits, func(a, b int) bool {
+		return seats[fits[a]].contextWindow < seats[fits[b]].contextWindow
+	})
+	sort.SliceStable(tooSmall, func(a, b int) bool {
+		return seats[tooSmall[a]].contextWindow > seats[tooSmall[b]].contextWindow
+	})
+	sortCoolingByExpiry(resting, seats)
+	out := make([]int, 0, len(seats))
+	out = append(out, fits...)
+	out = append(out, unknown...)
+	out = append(out, tooSmall...)
+	out = append(out, resting...)
+	return out
 }
 
 func (rs *routeState) stickyLookup(sessionKey string, now time.Time) string {

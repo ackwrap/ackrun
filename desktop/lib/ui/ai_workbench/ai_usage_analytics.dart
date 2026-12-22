@@ -1,14 +1,26 @@
 part of 'ai_workbench_page.dart';
 
-enum _UsageDimension { client, model, provider, route }
+enum _UsageDimension { client, model, provider, account, route, key }
+
+String _dimensionLabel(String d) => switch (d) {
+  'client' => strings.aiClients,
+  'model' => strings.aiModels,
+  'provider' => strings.aiProviders,
+  'account' => strings.aiAccounts,
+  'route' => strings.aiRouting,
+  'key' => strings.aiKeysTitle,
+  _ => d,
+};
 
 class _AiBudgetAndCacheCard extends StatelessWidget {
   const _AiBudgetAndCacheCard({
     required this.days,
+    required this.window,
     required this.settings,
   });
 
   final List<_Row> days;
+  final int window;
   final _Row settings;
 
   @override
@@ -23,17 +35,29 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
     num totalInput = 0;
     num totalCacheRead = 0;
     num totalCacheWrite = 0;
-    num totalCost = 0;
+    num estimatedSavings = 0, savingsKnown = 0;
+    num todayPriced = 0, monthPriced = 0, todayCount = 0, monthCount = 0;
 
+    final start = _date(DateTime(now.year, now.month, now.day - window + 1));
     for (final d in days) {
       final day = d['day'] as String? ?? '';
       final cost = d['cost'] as num? ?? 0;
-      if (day == todayKey) todaySpent += cost;
-      if (day.startsWith(monthPrefix)) monthSpent += cost;
+      if (day == todayKey) {
+        todaySpent += cost;
+        todayCount += d['count'] as num? ?? 0;
+        todayPriced += d['priced'] as num? ?? 0;
+      }
+      if (day.startsWith(monthPrefix)) {
+        monthSpent += cost;
+        monthCount += d['count'] as num? ?? 0;
+        monthPriced += d['priced'] as num? ?? 0;
+      }
+      if (day.compareTo(start) < 0) continue;
       totalInput += d['input_tokens'] as num? ?? 0;
       totalCacheRead += d['cache_read_tokens'] as num? ?? 0;
       totalCacheWrite += d['cache_write_tokens'] as num? ?? 0;
-      totalCost += cost;
+      estimatedSavings += d['cache_savings'] as num? ?? 0;
+      savingsKnown += d['savings_known'] as num? ?? 0;
     }
 
     final dailyBudget = (settings['daily_budget_usd'] as num? ?? 0).toDouble();
@@ -44,13 +68,18 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
         ? (monthSpent / now.day) * daysInMonth
         : 0.0;
 
-    final cacheBase = totalInput + totalCacheRead;
+    final cacheBase = totalInput + totalCacheRead + totalCacheWrite;
     final cacheHitRate = cacheBase > 0 ? (totalCacheRead * 100 / cacheBase) : 0;
-    // Rough savings estimate when cache hits avoid full input cost.
-    final avgPerToken = totalInput > 0 && totalCost > 0
-        ? (totalCost / (totalInput + totalCacheRead))
-        : 0.0;
-    final estimatedSavings = totalCacheRead * avgPerToken * 0.75;
+    String knownCost(num amount, num priced, num count) {
+      if (count == 0) return _cost(0);
+      if (priced == 0) return '—';
+      return priced < count
+          ? '${_cost(amount)} · ${strings.aiPartialCost}'
+          : _cost(amount);
+    }
+
+    final todayCost = knownCost(todaySpent, todayPriced, todayCount);
+    final monthCost = knownCost(monthSpent, monthPriced, monthCount);
 
     return AdvancedToolSection(
       key: const ValueKey('ai-budget-cache-card'),
@@ -65,13 +94,13 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
             spacing: 24,
             runSpacing: 10,
             children: [
-              _metricCol(context, t, strings.aiTodaySpent, _cost(todaySpent)),
-              _metricCol(context, t, strings.aiMonthSpent, _cost(monthSpent)),
+              _metricCol(context, t, strings.aiTodaySpent, todayCost),
+              _metricCol(context, t, strings.aiMonthSpent, monthCost),
               _metricCol(
                 context,
                 t,
                 strings.aiProjectedMonth,
-                _cost(projectedMonth),
+                monthPriced == monthCount ? _cost(projectedMonth) : '—',
               ),
               _metricCol(
                 context,
@@ -85,21 +114,24 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
                 strings.aiCacheReadWrite,
                 'R ${_count(totalCacheRead)} / W ${_count(totalCacheWrite)}',
               ),
-              if (estimatedSavings > 0.0001)
+              if (totalCacheRead > 0)
                 _metricCol(
                   context,
                   t,
                   strings.aiCacheSavings,
-                  _cost(estimatedSavings),
+                  savingsKnown > 0 ? _cost(estimatedSavings) : '—',
                 ),
             ],
           ),
-          if (dailyBudget > 0) ...[
-            Row(
+          if (dailyBudget > 0 && (todayPriced > 0 || todayCount == 0)) ...[
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              runSpacing: 4,
               children: [
-                Expanded(child: Text(strings.aiDailyBudgetProgress)),
+                Text(strings.aiDailyBudgetProgress),
                 Text(
-                  '${_cost(todaySpent)} / ${_cost(dailyBudget)} (${(todaySpent * 100 / dailyBudget).toStringAsFixed(0)}%)',
+                  '$todayCost / ${_cost(dailyBudget)} (${(todaySpent * 100 / dailyBudget).toStringAsFixed(0)}%)',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -109,12 +141,15 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
               color: todaySpent >= dailyBudget ? t.error : t.accent,
             ),
           ],
-          if (monthlyBudget > 0) ...[
-            Row(
+          if (monthlyBudget > 0 && (monthPriced > 0 || monthCount == 0)) ...[
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              runSpacing: 4,
               children: [
-                Expanded(child: Text(strings.aiMonthlyBudgetProgress)),
+                Text(strings.aiMonthlyBudgetProgress),
                 Text(
-                  '${_cost(monthSpent)} / ${_cost(monthlyBudget)} (${(monthSpent * 100 / monthlyBudget).toStringAsFixed(0)}%)',
+                  '$monthCost / ${_cost(monthlyBudget)} (${(monthSpent * 100 / monthlyBudget).toStringAsFixed(0)}%)',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -140,15 +175,13 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
     children: [
       Text(
         label,
-        style: Theme.of(
-          context,
-        ).textTheme.bodySmall?.copyWith(color: t.secondary),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: t.secondary),
       ),
       Text(
         value,
-        style: Theme.of(
-          context,
-        ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+        style: Theme.of(context).textTheme.titleSmall
+            ?.copyWith(fontWeight: FontWeight.w600),
       ),
     ],
   );
@@ -158,10 +191,13 @@ class _AiDimensionBreakdown extends StatefulWidget {
   const _AiDimensionBreakdown({
     required this.history,
     required this.onDrillDown,
+    required this.keyName,
+    required this.accountName,
   });
 
   final _Row history;
-  final ValueChanged<String> onDrillDown;
+  final void Function(String, String) onDrillDown;
+  final String Function(String) keyName, accountName;
 
   @override
   State<_AiDimensionBreakdown> createState() => _AiDimensionBreakdownState();
@@ -176,6 +212,8 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
       _UsageDimension.model => 'by_model',
       _UsageDimension.provider => 'by_provider',
       _UsageDimension.route => 'by_route',
+      _UsageDimension.key => 'by_key',
+      _UsageDimension.account => 'by_account',
     };
     final serverRows = _rows(widget.history[key]);
     if (serverRows.isNotEmpty) return serverRows;
@@ -187,6 +225,8 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
       _UsageDimension.model => 'model',
       _UsageDimension.provider => 'provider',
       _UsageDimension.route => 'route',
+      _UsageDimension.key => 'key_id',
+      _UsageDimension.account => 'account_id',
     };
     final grouped = <String, List<_Row>>{};
     for (final r in recent) {
@@ -210,10 +250,14 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
       out.add({
         'key': e.key,
         'count': list.length,
+        'priced': list.where((r) => r['priced'] == true).length,
+        'metered': list.where((r) => r['metered'] == true).length,
+        'cache_write_tokens': list.fold<num>(
+          0,
+          (s, r) => s + (r['cache_write_tokens'] as num? ?? 0),
+        ),
         'failed': list.where((r) => (r['status'] as num? ?? 0) >= 400).length,
-        'failovers': list
-            .where((r) => (r['attempts'] as num? ?? 0) > 1)
-            .length,
+        'failovers': list.where((r) => (r['attempts'] as num? ?? 0) > 1).length,
         'input_tokens': list.fold<num>(
           0,
           (s, r) => s + (r['input_tokens'] as num? ?? 0),
@@ -264,12 +308,7 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
         for (final d in _UsageDimension.values)
           AckwrapChoice(
             key: ValueKey('ai-usage-dim-${d.name}'),
-            label: switch (d) {
-              _UsageDimension.client => strings.aiClients,
-              _UsageDimension.model => strings.aiModels,
-              _UsageDimension.provider => strings.aiProviders,
-              _UsageDimension.route => strings.aiRouting,
-            },
+            label: _dimensionLabel(d.name),
             selected: _dim == d,
             onPressed: () => setState(() => _dim = d),
           ),
@@ -287,11 +326,16 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
                 final failed = (r['failed'] as num? ?? 0).toInt();
                 final failovers = (r['failovers'] as num? ?? 0).toInt();
                 final cost = (r['cost'] as num? ?? 0).toDouble();
+                final priced = r['priced'] as num? ?? (cost > 0 ? count : 0);
+                final metered = r['metered'] as num? ?? priced;
                 final tokens =
                     (r['input_tokens'] as num? ?? 0) +
-                    (r['output_tokens'] as num? ?? 0);
+                    (r['output_tokens'] as num? ?? 0) +
+                    (r['cache_read_tokens'] as num? ?? 0) +
+                    (r['cache_write_tokens'] as num? ?? 0);
                 final avgDur = (r['avg_duration_ms'] as num? ?? 0).toInt();
                 final avgSpd = (r['avg_speed'] as num? ?? 0).toDouble();
+                final hasShare = totalCost <= 0 || priced > 0;
                 final share = totalCost > 0
                     ? cost / totalCost
                     : (totalReqs > 0 ? count / totalReqs : 0.0);
@@ -301,7 +345,7 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
                 return InkWell(
                   key: ValueKey('ai-breakdown-row-${_dim.name}-$key'),
                   borderRadius: BorderRadius.circular(t.radiusSmall),
-                  onTap: () => widget.onDrillDown(key),
+                  onTap: () => widget.onDrillDown(_dim.name, key),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       vertical: 6,
@@ -315,21 +359,26 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
                           children: [
                             Expanded(
                               child: Text(
-                                key,
+                                _dim == _UsageDimension.key
+                                    ? widget.keyName(key)
+                                    : _dim == _UsageDimension.account
+                                    ? widget.accountName(key)
+                                    : key,
                                 style: Theme.of(context).textTheme.titleSmall,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             Text(
-                              '${(share * 100).toStringAsFixed(1)}%',
+                              hasShare
+                                  ? '${(share * 100).toStringAsFixed(1)}%'
+                                  : '—',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                             const SizedBox(width: 10),
-                            if (cost > 0)
-                              Text(
-                                _cost(cost),
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
+                            Text(
+                              priced > 0 ? _cost(cost) : '—',
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
                             const SizedBox(width: 6),
                             Icon(
                               Icons.chevron_right_rounded,
@@ -338,7 +387,8 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
                             ),
                           ],
                         ),
-                        LinearProgressIndicator(value: share.clamp(0.0, 1.0)),
+                        if (hasShare)
+                          LinearProgressIndicator(value: share.clamp(0.0, 1.0)),
                         Wrap(
                           spacing: 14,
                           runSpacing: 4,
@@ -351,6 +401,16 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
                               '${strings.aiSuccessRate} $successRate%',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
+                            if (priced < metered || metered < count)
+                              Text(
+                                priced > 0
+                                    ? strings.aiPartialCost
+                                    : metered > 0
+                                    ? strings.aiRateMissing
+                                    : strings.aiUsageMissing,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: t.warning),
+                              ),
                             if (tokens > 0)
                               Text(
                                 '${_count(tokens)} Token',

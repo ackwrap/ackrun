@@ -5,6 +5,9 @@ import 'package:crypto/crypto.dart';
 import 'package:toml/toml.dart';
 
 import '../codex_toml.dart';
+import '../mcp_client_installer.dart';
+
+part 'ai_resource_files.dart';
 
 enum AiCliClient {
   codex('codex', 'Codex CLI', 'openai'),
@@ -65,7 +68,8 @@ class AiClientConflictException implements Exception {
   final String detail;
 
   @override
-  String toString() => 'AiClientConflictException($code${detail.isEmpty ? '' : ': $detail'})';
+  String toString() =>
+      'AiClientConflictException($code${detail.isEmpty ? '' : ': $detail'})';
 }
 
 class AiClientStatus {
@@ -83,6 +87,7 @@ class AiClientStatus {
     required this.hasLegacyConfig,
     this.installed = false,
     this.version = '',
+    this.executablePath = '',
     this.reasoningEffort = '',
     this.slotModels = const {},
   });
@@ -100,12 +105,14 @@ class AiClientStatus {
   final bool hasLegacyConfig;
   final bool installed;
   final String version;
+  final String executablePath;
   final String reasoningEffort;
   final Map<String, String> slotModels;
 
   AiClientStatus copyWith({
     bool? installed,
     String? version,
+    String? executablePath,
   }) => AiClientStatus(
     client: client,
     configPath: configPath,
@@ -120,6 +127,7 @@ class AiClientStatus {
     hasLegacyConfig: hasLegacyConfig,
     installed: installed ?? this.installed,
     version: version ?? this.version,
+    executablePath: executablePath ?? this.executablePath,
     reasoningEffort: reasoningEffort,
     slotModels: slotModels,
   );
@@ -226,13 +234,18 @@ class AiClientApplyRequest {
   final String? gatewayAccessKey;
 }
 
-typedef AiClientBinaryProbe = Future<({bool installed, String version})>
-    Function(AiCliClient client);
+typedef AiClientBinaryProbe =
+    Future<({bool installed, String version})> Function(AiCliClient client);
+
+typedef AiClientBinary = ({bool installed, String version, String path});
 
 class AiClientIntegrator {
   const AiClientIntegrator({
     this.homeDirectoryOverride,
     this.binaryProbe,
+    this.inspectBinary,
+    this.restrictPermissions,
+    this.projectDirectory,
   });
 
   static const String managedCodexProvider = 'ackwrap_gateway';
@@ -261,6 +274,9 @@ class AiClientIntegrator {
 
   final Directory? homeDirectoryOverride;
   final AiClientBinaryProbe? binaryProbe;
+  final Future<AiClientBinary> Function(AiCliClient)? inspectBinary;
+  final void Function(File)? restrictPermissions;
+  final Directory Function(String)? projectDirectory;
 
   Directory? resolveHomeDirectory() {
     if (homeDirectoryOverride != null) return homeDirectoryOverride;
@@ -272,54 +288,115 @@ class AiClientIntegrator {
     return Directory(candidate.trim());
   }
 
-  Future<List<AiClientStatus>> inspectAll({int? gatewayPort}) async => [
-    for (final client in AiCliClient.values)
-      await inspect(client, gatewayPort: gatewayPort),
-  ];
-
-  Future<({bool installed, String version})> _detectBinary(
-    AiCliClient client,
-  ) async {
-    if (binaryProbe != null) return binaryProbe!(client);
-    // Avoid shelling out during isolated filesystem tests.
-    if (homeDirectoryOverride != null) {
-      return (installed: false, version: '');
+  // Adapted from internal/library/skill_adopt.go
+  // in yetone/magpie @ 757c20deefb6a63d4462174c5f91a192145c65c5. List
+  // only immediate skill folders and read the selected document on demand.
+  // (c) 2026 yetone, MIT. See backend/internal/ai/gateway/AI-Gateway-LICENSE.txt.
+  Future<List<AiLocalSkill>> localSkills({
+    String? directory,
+    String? projectClient,
+  }) async {
+    final root = _resourceRoot(directory);
+    if (await FileSystemEntity.type(root.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      _resourceConflict();
     }
-    final executable = switch (client) {
-      AiCliClient.codex => 'codex',
-      AiCliClient.claudeCode => 'claude',
-      AiCliClient.geminiCli => 'gemini',
-      AiCliClient.openCode => 'opencode',
-    };
-    try {
-      final locate = Platform.isWindows ? 'where' : 'which';
-      final found = await Process.run(locate, [
-        executable,
-      ]).timeout(const Duration(seconds: 2));
-      if (found.exitCode != 0) return (installed: false, version: '');
-      try {
-        final ver = await Process.run(
-          executable,
-          ['--version'],
-          runInShell: Platform.isWindows,
-        ).timeout(const Duration(seconds: 2));
-        final line = '${ver.stdout}'.trim().split('\n').first.trim();
-        return (
-          installed: true,
-          version: line.length > 48 ? line.substring(0, 48) : line,
-        );
-      } catch (_) {
-        return (installed: true, version: '');
+    final found = <AiLocalSkill>[];
+    final sep = Platform.pathSeparator;
+    for (final client in AiCliClient.values) {
+      if (projectClient != null && client.id != projectClient) continue;
+      final relative = _resourcePath(
+        'skill',
+        'sample',
+        client,
+        directory != null,
+      );
+      var folder = root;
+      final parts = relative.split('/');
+      var present = true;
+      for (final component in parts.take(parts.length - 2)) {
+        folder = Directory('${folder.path}$sep$component');
+        if (await FileSystemEntity.type(folder.path, followLinks: false) !=
+            FileSystemEntityType.directory) {
+          present = false;
+          break;
+        }
       }
-    } catch (_) {
-      return (installed: false, version: '');
+      if (!present) continue;
+      await for (final entity in folder.list(followLinks: false)) {
+        if (entity is! Directory) continue;
+        final name = entity.path.split(sep).last;
+        if (name.startsWith('.')) continue;
+        final file = File('${entity.path}${sep}SKILL.md');
+        if (await FileSystemEntity.type(file.path, followLinks: false) ==
+            FileSystemEntityType.file) {
+          found.add(AiLocalSkill._(root, file, client, name));
+        }
+      }
+    }
+    found.sort((a, b) => a.name.compareTo(b.name));
+    return found;
+  }
+
+  Future<List<AiClientStatus>> inspectAll({int? gatewayPort}) => Future.wait([
+    for (final client in AiCliClient.values)
+      inspect(client, gatewayPort: gatewayPort),
+  ]);
+
+  Future<AiClientBinary> _detectBinary(AiCliClient client) async {
+    if (inspectBinary != null) return inspectBinary!(client);
+    if (binaryProbe != null) {
+      final info = await binaryProbe!(client);
+      return (installed: info.installed, version: info.version, path: '');
+    }
+    const absent = (installed: false, version: '', path: '');
+    if (homeDirectoryOverride != null) return absent;
+    try {
+      final found = await Process.run(
+        Platform.isWindows ? 'where.exe' : 'which',
+        [Platform.isWindows ? '\$PATH:${client.id}' : client.id],
+      ).timeout(const Duration(seconds: 3));
+      if (found.exitCode != 0) return absent;
+      final path = const LineSplitter()
+          .convert(found.stdout as String)
+          .map((line) => line.trim())
+          .where(
+            (line) =>
+                File(line).isAbsolute &&
+                (!Platform.isWindows ||
+                    RegExp(
+                      r'\.(exe|cmd|bat)$',
+                      caseSensitive: false,
+                    ).hasMatch(line)),
+          )
+          .firstOrNull;
+      if (path == null) return absent;
+      var version = '';
+      try {
+        final result = await Process.run(path, [
+          '--version',
+        ]).timeout(const Duration(seconds: 3));
+        if (result.exitCode == 0) {
+          version = versionLine(result.stdout as String);
+        }
+      } on Exception {
+        // The path remains useful even if --version is unsupported.
+      }
+      return (installed: true, version: version, path: path);
+    } on Exception {
+      return absent;
     }
   }
 
-  Future<AiClientStatus> inspect(
-    AiCliClient client, {
-    int? gatewayPort,
-  }) async {
+  static String versionLine(String output) {
+    final line = const LineSplitter().convert(output.trim()).firstOrNull ?? '';
+    return (line.length > 64 ? line.substring(0, 64) : line).replaceAll(
+      _controlChars,
+      '',
+    );
+  }
+
+  Future<AiClientStatus> inspect(AiCliClient client, {int? gatewayPort}) async {
     final home = resolveHomeDirectory();
     if (home == null) {
       return AiClientStatus(
@@ -344,7 +421,11 @@ class AiClientIntegrator {
       AiCliClient.openCode => _inspectOpenCode(home, gatewayPort: gatewayPort),
     };
     final bin = await _detectBinary(client);
-    return status.copyWith(installed: bin.installed, version: bin.version);
+    return status.copyWith(
+      installed: bin.installed,
+      version: bin.version,
+      executablePath: bin.path,
+    );
   }
 
   Future<List<AiCliClient>> dependentClients(int? gatewayPort) async {
@@ -986,12 +1067,15 @@ class AiClientIntegrator {
             baseFingerprint: cfgExisting == null ? null : _sha256(cfgExisting),
             preview: cfgPreview,
           ),
-        if (authNext != null && authExisting != authNext)
+        if (authNext != null &&
+            (authExisting != authNext || mode == AiClientMode.gateway))
           _PlannedWrite(
             file: authFile,
             existingContent: authExisting,
             nextContent: authNext,
-            baseFingerprint: authExisting == null ? null : _sha256(authExisting),
+            baseFingerprint: authExisting == null
+                ? null
+                : _sha256(authExisting),
             preview: authPreview,
           ),
       ],
@@ -1091,11 +1175,72 @@ class AiClientIntegrator {
     );
   }
 
-  Future<void> apply(AiClientApplyPlan plan) async {
+  Future<void> apply(AiClientApplyPlan plan) => applyTogether([plan]);
+
+  // One backup/write set for all confirmed CLI previews. If the local service
+  // rejects the corresponding workspace change, restore only our own writes.
+  Future<void> applyTogether(
+    List<AiClientApplyPlan> plans, {
+    Future<void> Function()? commitWorkspace,
+    String? gatewayInstance,
+  }) async {
+    final mutations = [
+      for (final plan in plans) ..._mutations(plan, gatewayInstance),
+    ];
+    await _commitWithWorkspace(mutations, commitWorkspace);
+  }
+
+  Future<void> _commitWithWorkspace(
+    List<_FileMutation> mutations,
+    Future<void> Function()? commitWorkspace,
+  ) async {
+    if (mutations.map((m) => m.file.path).toSet().length != mutations.length) {
+      throw const AiClientConflictException(
+        AiClientConflictCode.changedSincePreview,
+      );
+    }
+    _commitAtomically(mutations);
+    try {
+      await commitWorkspace?.call();
+    } catch (_) {
+      final rollback = <_FileMutation>[];
+      for (final m in mutations.reversed) {
+        _rejectSymlink(m.file);
+        if (_readRegularOrNull(m.file) != m.after) {
+          throw AiClientConflictException(
+            AiClientConflictCode.modifiedExternally,
+            m.file.path,
+          );
+        }
+        rollback.add(
+          _FileMutation(file: m.file, before: m.after, after: m.before),
+        );
+      }
+      _commitAtomically(rollback);
+      rethrow;
+    }
+  }
+
+  List<_FileMutation> _mutations(
+    AiClientApplyPlan plan,
+    String? gatewayInstance,
+  ) {
     if (!plan.canApply) {
       throw StateError('Cannot apply a plan with blocking issues');
     }
-    if (plan._writes.isEmpty) return;
+    if (plan._writes.isEmpty) return const [];
+
+    final home = resolveHomeDirectory();
+    final targets = home == null
+        ? <String>{}
+        : _targets(home, plan.client).map((file) => file.absolute.path).toSet();
+    if (plan._writes.any(
+      (write) => !targets.contains(write.file.absolute.path),
+    )) {
+      throw const AiClientConflictException(
+        AiClientConflictCode.changedSincePreview,
+      );
+    }
 
     // Optimistic concurrency check: refuse to overwrite if any target changed
     // between preview() and apply().
@@ -1113,8 +1258,15 @@ class AiClientIntegrator {
 
     final changes = <_FileMutation>[];
     for (final w in plan._writes) {
-      if (!w.preview.changed) continue;
       final file = w.file;
+      final stampInstance =
+          plan.mode == AiClientMode.gateway &&
+          gatewayInstance != null &&
+          gatewayInstance.isNotEmpty &&
+          file.path == _credentialFile(home!, plan.client).path;
+      if (!w.preview.changed && !(stampInstance && _hasManagedBackup(file))) {
+        continue;
+      }
       final origFile = _origBackupFile(file);
       final absentFile = _absentBackupFile(file);
       final metaFile = _metaFile(file);
@@ -1126,11 +1278,7 @@ class AiClientIntegrator {
       if (!origFile.existsSync() && !absentFile.existsSync()) {
         if (w.existingContent == null) {
           changes.add(
-            _FileMutation(
-              file: absentFile,
-              before: null,
-              after: 'absent\n',
-            ),
+            _FileMutation(file: absentFile, before: null, after: 'absent\n'),
           );
           origHash = null;
         } else {
@@ -1147,12 +1295,10 @@ class AiClientIntegrator {
         origHash = _readOriginalHash(file);
       }
 
+      // Store only the public generation of the verified gateway. Codex may
+      // rotate auth.json without changing config.toml when a port is reused.
       final metaPayload =
-          '${const JsonEncoder.withIndent('  ').convert({
-            'orig_sha256': origHash,
-            'written_sha256': _sha256(w.nextContent),
-            'mode': plan.isLegacyCleanup ? 'legacy_cleanup' : plan.mode.id,
-          })}\n';
+          '${const JsonEncoder.withIndent('  ').convert({'orig_sha256': origHash, 'written_sha256': _sha256(w.nextContent), if (stampInstance) 'gateway_instance': gatewayInstance, 'mode': plan.isLegacyCleanup ? 'legacy_cleanup' : plan.mode.id})}\n';
       changes.add(
         _FileMutation(
           file: metaFile,
@@ -1160,6 +1306,7 @@ class AiClientIntegrator {
           after: metaPayload,
         ),
       );
+      if (!w.preview.changed) continue;
       changes.add(
         _FileMutation(
           file: file,
@@ -1169,19 +1316,69 @@ class AiClientIntegrator {
       );
     }
 
-    _commitAtomically(changes);
+    return changes;
   }
+
+  File _credentialFile(Directory home, AiCliClient client) =>
+      client == AiCliClient.codex
+      ? _codexAuthFile(home)
+      : _targets(home, client).single;
+
+  bool matchesGateway(AiCliClient client, String? instance) {
+    final home = resolveHomeDirectory();
+    if (home == null ||
+        instance == null ||
+        instance.isEmpty ||
+        matchesManagedFiles(client) != true) {
+      return false;
+    }
+    try {
+      final file = _credentialFile(home, client);
+      final meta = _readRegularOrNull(_metaFile(file));
+      if (meta == null || !_hasManagedBackup(file)) return false;
+      final data = jsonDecode(meta);
+      return data['mode'] == AiClientMode.gateway.id &&
+          data['gateway_instance'] == instance;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Compare managed files only. Disk consistency cannot prove a running
+  // CLI has already reloaded them.
+  bool? matchesManagedFiles(AiCliClient client) {
+    final home = resolveHomeDirectory();
+    if (home == null) return null;
+    try {
+      var found = false;
+      for (final file in _targets(home, client)) {
+        if (!_hasManagedBackup(file)) continue;
+        found = true;
+        final meta = _readRegularOrNull(_metaFile(file));
+        final content = _readRegularOrNull(file);
+        if (meta == null ||
+            content == null ||
+            jsonDecode(meta)['written_sha256'] != _sha256(content)) {
+          return false;
+        }
+      }
+      return found ? true : null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  List<File> _targets(Directory home, AiCliClient client) => switch (client) {
+    AiCliClient.claudeCode => [_claudeSettingsFile(home)],
+    AiCliClient.codex => [_codexConfigFile(home), _codexAuthFile(home)],
+    AiCliClient.geminiCli => [_geminiEnvFile(home)],
+    AiCliClient.openCode => [_openCodeConfigFile(home)],
+  };
 
   Future<bool> restore(AiCliClient client, {bool force = false}) async {
     final home = resolveHomeDirectory();
     if (home == null) return false;
-    final targets = switch (client) {
-      AiCliClient.claudeCode => [_claudeSettingsFile(home)],
-      AiCliClient.codex => [_codexConfigFile(home), _codexAuthFile(home)],
-      AiCliClient.geminiCli => [_geminiEnvFile(home)],
-      AiCliClient.openCode => [_openCodeConfigFile(home)],
-    };
-
+    final targets = _targets(home, client);
     if (!targets.any(_hasManagedBackup)) return false;
 
     final changes = <_FileMutation>[];
@@ -1772,7 +1969,8 @@ class AiClientIntegrator {
     final trimmed = raw.trim().replaceAll(RegExp(r'/+$'), '');
     if (trimmed.isEmpty) {
       return switch (client) {
-        AiCliClient.codex || AiCliClient.openCode => 'https://api.openai.com/v1',
+        AiCliClient.codex ||
+        AiCliClient.openCode => 'https://api.openai.com/v1',
         AiCliClient.claudeCode => 'https://api.anthropic.com',
         AiCliClient.geminiCli => 'https://generativelanguage.googleapis.com',
       };
@@ -1921,7 +2119,7 @@ class AiClientIntegrator {
   static String _redactToml(CodexToml doc) =>
       TomlDocument.fromMap(_redactJsonValue(doc.values) as Map).toString();
 
-  static void _commitAtomically(List<_FileMutation> mutations) {
+  void _commitAtomically(List<_FileMutation> mutations) {
     final applied = <_FileMutation>[];
     try {
       for (final m in mutations) {
@@ -1954,7 +2152,7 @@ class AiClientIntegrator {
     '${target.path}.ackwrap.$pid.${DateTime.now().microsecondsSinceEpoch}.${_tempSeq++}.$suffix',
   );
 
-  static void _writeRestrictedAtomicSync(File target, String content) {
+  void _writeRestrictedAtomicSync(File target, String content) {
     final temp = _uniqueSibling(target, 'tmp');
     var tempPlaced = false;
     try {
@@ -1994,7 +2192,8 @@ class AiClientIntegrator {
     }
   }
 
-  static void _restrictPermissionsSync(File file) {
+  void _restrictPermissionsSync(File file) {
+    if (restrictPermissions != null) return restrictPermissions!(file);
     if (Platform.isWindows) return;
     final result = Process.runSync('chmod', ['600', file.path]);
     if (result.exitCode != 0) {

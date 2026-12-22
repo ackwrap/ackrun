@@ -4,7 +4,7 @@ package gateway
 
 // Responses over WebSocket adapted from yetone/magpie
 // internal/gateway/responses_ws.go at commit
-// f1ba51c1bd1151756d1f9b7c79ba2ed0ed2c4335 (MIT, see Magpie-LICENSE.txt),
+// f1ba51c1bd1151756d1f9b7c79ba2ed0ed2c4335 (MIT, see AI-Gateway-LICENSE.txt),
 // using Ackwrap's pinned gorilla/websocket dependency instead of adding a new
 // WebSocket package.
 
@@ -164,8 +164,9 @@ func (s *Server) serveResponsesWebSocket(w http.ResponseWriter, r *http.Request)
 			header: make(http.Header),
 			send:   writeText,
 		}
-		plan := s.plan.Load()
-		s.forward(emitter, subReq, plan, false)
+		// Each turn is a POST, so a live binding change, rotation or limit
+		// takes effect without waiting for a new socket.
+		s.ServeHTTP(emitter, subReq)
 		emitter.finish()
 
 		if emitter.status >= 400 {

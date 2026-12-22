@@ -29,9 +29,8 @@ class AiModelSelection {
   }
 
   /// Key used for favorites and recent usage lists.
-  String get uniqueKey => isRoute
-      ? 'route:$routeId'
-      : '${providerId ?? 'custom'}:$modelId';
+  String get uniqueKey =>
+      isRoute ? 'route:$routeId' : '${providerId ?? 'custom'}:$modelId';
 }
 
 enum _ModelPickerSort { grouped, cheapest, largestContext }
@@ -84,9 +83,8 @@ class AiModelPickerTrigger extends StatelessWidget {
               child: Text(
                 effectiveText,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: isPlaceholder ? t.secondary : null,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: isPlaceholder ? t.secondary : null),
               ),
             ),
             const SizedBox(width: 4),
@@ -152,20 +150,12 @@ class _PickerModelEntry {
   bool get supportsVision => spec?['supports_vision'] == true;
   bool get supportsReasoning => spec?['supports_reasoning'] == true;
 
-  double get inputPrice {
-    final s = (spec?['input_price'] as num? ?? 0).toDouble();
-    return s > 0 ? s : (provider['input_price'] as num? ?? 0).toDouble();
-  }
-
-  double get outputPrice {
-    final s = (spec?['output_price'] as num? ?? 0).toDouble();
-    return s > 0 ? s : (provider['output_price'] as num? ?? 0).toDouble();
-  }
-
-  double get cacheReadPrice {
-    final s = (spec?['cache_read_price'] as num? ?? 0).toDouble();
-    return s > 0 ? s : (provider['cache_read_price'] as num? ?? 0).toDouble();
-  }
+  double? get inputPrice => _effectivePrice(spec, provider, 'input');
+  double? get outputPrice => _effectivePrice(spec, provider, 'output');
+  double? get cacheReadPrice => _effectivePrice(spec, provider, 'cache_read');
+  double get sortCost => inputPrice == null || outputPrice == null
+      ? double.infinity
+      : inputPrice! + outputPrice!;
 
   int get latencyMs => (probe?['latency_ms'] as num? ?? 0).toInt();
   bool get probeOk => probe?['ok'] == true;
@@ -268,13 +258,10 @@ class _AiModelPickerDialogState extends State<_AiModelPickerDialog> {
     return '$ctx ctx';
   }
 
-  String _formatPrice(double inP, double outP, double cacheP) {
-    if (inP <= 0 && outP <= 0) return '';
-    final base = '\$${inP.toStringAsFixed(inP < 1 ? 2 : 1)} / \$${outP.toStringAsFixed(outP < 1 ? 2 : 1)}';
-    if (cacheP > 0) {
-      return '$base · C \$${cacheP.toStringAsFixed(cacheP < 1 ? 2 : 1)}';
-    }
-    return base;
+  String _formatPrice(double? inP, double? outP, double? cacheP) {
+    if (inP == null && outP == null && cacheP == null) return '';
+    final base = '${_priceLabel(inP)} / ${_priceLabel(outP)}';
+    return cacheP == null ? base : '$base · C ${_priceLabel(cacheP)}';
   }
 
   @override
@@ -283,7 +270,8 @@ class _AiModelPickerDialogState extends State<_AiModelPickerDialog> {
     final q = _search.text.trim().toLowerCase();
     final all = _allEntries();
 
-    final matchingRoutes = !widget.allowRoutes || widget.filterProviderId != null
+    final matchingRoutes =
+        !widget.allowRoutes || widget.filterProviderId != null
         ? const <_Row>[]
         : widget.routes.where((r) {
             final key = 'route:${r['id']}';
@@ -294,7 +282,7 @@ class _AiModelPickerDialogState extends State<_AiModelPickerDialog> {
           }).toList();
 
     final matchingModels = _onlyRoutes
-        ? const <_PickerModelEntry>[]
+        ? <_PickerModelEntry>[]
         : all.where((e) {
             if (_onlyFavorites && !_favorites.contains(e.uniqueKey)) {
               return false;
@@ -310,23 +298,29 @@ class _AiModelPickerDialogState extends State<_AiModelPickerDialog> {
           }).toList();
 
     if (_sort == _ModelPickerSort.cheapest) {
-      matchingModels.sort((a, b) {
-        final ap = a.inputPrice <= 0 && a.outputPrice <= 0
-            ? double.infinity
-            : a.inputPrice + a.outputPrice;
-        final bp = b.inputPrice <= 0 && b.outputPrice <= 0
-            ? double.infinity
-            : b.inputPrice + b.outputPrice;
-        return ap.compareTo(bp);
-      });
+      matchingModels.sort((a, b) => a.sortCost.compareTo(b.sortCost));
     } else if (_sort == _ModelPickerSort.largestContext) {
       matchingModels.sort((a, b) => b.contextWindow.compareTo(a.contextWindow));
     }
 
-    final recentEntries = [
-      for (final key in widget.recentKeys)
-        ...matchingModels.where((e) => e.uniqueKey == key),
-    ];
+    final recentEntries = <Widget>[];
+    if (q.isEmpty && !_onlyFavorites) {
+      for (final key in widget.recentKeys) {
+        final route = matchingRoutes
+            .where((r) => 'route:${r['id']}' == key)
+            .firstOrNull;
+        final model = matchingModels
+            .where((m) => !m.disabled && m.uniqueKey == key)
+            .firstOrNull;
+        if (route != null) {
+          recentEntries.add(_routeTile(context, route, t, recent: true));
+        }
+        if (model != null) {
+          recentEntries.add(_modelTile(context, model, t, recent: true));
+        }
+        if (recentEntries.length >= 4) break;
+      }
+    }
 
     final grouped = <String, List<_PickerModelEntry>>{};
     for (final e in matchingModels) {
@@ -384,8 +378,7 @@ class _AiModelPickerDialogState extends State<_AiModelPickerDialog> {
                     key: const ValueKey('ai-picker-filter-routes'),
                     label: strings.aiRouting,
                     selected: _onlyRoutes,
-                    onPressed: () =>
-                        setState(() => _onlyRoutes = !_onlyRoutes),
+                    onPressed: () => setState(() => _onlyRoutes = !_onlyRoutes),
                   ),
                 AckwrapChoice(
                   key: const ValueKey('ai-picker-filter-tools'),
@@ -446,10 +439,9 @@ class _AiModelPickerDialogState extends State<_AiModelPickerDialog> {
                     _sectionHeader(context, strings.aiRouting, t),
                     for (final r in matchingRoutes) _routeTile(context, r, t),
                   ],
-                  if (recentEntries.isNotEmpty && q.isEmpty && !_onlyFavorites) ...[
+                  if (recentEntries.isNotEmpty) ...[
                     _sectionHeader(context, strings.aiPickerRecent, t),
-                    for (final e in recentEntries.take(4))
-                      _modelTile(context, e, t),
+                    ...recentEntries,
                   ],
                   if (_sort == _ModelPickerSort.grouped)
                     for (final entry in grouped.entries) ...[
@@ -485,22 +477,35 @@ class _AiModelPickerDialogState extends State<_AiModelPickerDialog> {
         padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
         child: Text(
           label,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: t.secondary,
-            fontWeight: FontWeight.w600,
-          ),
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(color: t.secondary, fontWeight: FontWeight.w600),
         ),
       );
 
-  Widget _routeTile(BuildContext context, _Row r, AckwrapTokens t) {
+  Widget _routeTile(
+    BuildContext context,
+    _Row r,
+    AckwrapTokens t, {
+    bool recent = false,
+  }) {
     final id = r['id'] as String? ?? '';
     final name = r['name'] as String? ?? '';
     final key = 'route:$id';
     final fav = _favorites.contains(key);
     final members = _rows(r['members']);
-    final selected = widget.initialValue == id || widget.initialValue == name;
+    final selected = widget.initialValue == key || widget.initialValue == id;
+    final enabled =
+        members.isNotEmpty &&
+        members.every(
+          (m) => widget.providers.any(
+            (p) => p['id'] == m['provider'] && p['enabled'] == true,
+          ),
+        );
     return ListTile(
-      key: ValueKey('ai-picker-route-$id'),
+      key: ValueKey(
+        recent ? 'ai-picker-recent-route-$id' : 'ai-picker-route-$id',
+      ),
+      enabled: enabled,
       dense: true,
       selected: selected,
       leading: Icon(Icons.alt_route_rounded, size: 18, color: t.accent),
@@ -516,24 +521,34 @@ class _AiModelPickerDialogState extends State<_AiModelPickerDialog> {
         ),
         onPressed: () => _toggleFav(key),
       ),
-      onTap: () => Navigator.pop(
-        context,
-        AiModelSelection(modelId: name, routeId: id, routeName: name),
-      ),
+      onTap: !enabled
+          ? null
+          : () => Navigator.pop(
+              context,
+              AiModelSelection(modelId: name, routeId: id, routeName: name),
+            ),
     );
   }
 
   Widget _modelTile(
     BuildContext context,
     _PickerModelEntry e,
-    AckwrapTokens t,
-  ) {
+    AckwrapTokens t, {
+    bool recent = false,
+  }) {
     final fav = _favorites.contains(e.uniqueKey);
     final ctx = _formatCtx(e.contextWindow);
     final price = _formatPrice(e.inputPrice, e.outputPrice, e.cacheReadPrice);
-    final selected = widget.initialValue == e.modelId;
+    final selected =
+        widget.initialValue == e.uniqueKey ||
+        (widget.initialValue == e.modelId &&
+            widget.filterProviderId == e.providerId);
     return ListTile(
-      key: ValueKey('ai-picker-model-${e.providerId}-${e.modelId}'),
+      key: ValueKey(
+        recent
+            ? 'ai-picker-recent-model-${e.uniqueKey}'
+            : 'ai-picker-model-${e.providerId}-${e.modelId}',
+      ),
       dense: true,
       enabled: !e.disabled,
       selected: selected,

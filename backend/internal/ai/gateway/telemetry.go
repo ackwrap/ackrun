@@ -77,7 +77,7 @@ func (s *Server) isSeatPaused(seatKey string) bool {
 func (s *Server) startInFlight(client, routeName string, e Entry, modelID string, attempt int) string {
 	id := fmt.Sprintf("req-%d", s.telemetry.seq.Add(1))
 	nowMs := s.currentTime().UnixMilli()
-	seatKey := entrySeatKey(e)
+	seatKey := entryTargetSeatKey(e.Provider.ID, e.AccountID, modelID)
 	req := model.AIInFlightRequest{
 		ID:           id,
 		Client:       client,
@@ -111,7 +111,7 @@ func (s *Server) updateInFlight(id string, prevSeatKey string, e Entry, modelID 
 	if id == "" {
 		return
 	}
-	nextSeatKey := entrySeatKey(e)
+	nextSeatKey := entryTargetSeatKey(e.Provider.ID, e.AccountID, modelID)
 	s.telemetry.mu.Lock()
 	if req, ok := s.telemetry.inFlight[id]; ok {
 		req.ProviderID = e.Provider.ID
@@ -186,7 +186,7 @@ func (s *Server) TelemetrySnapshot() *model.AIRouteTelemetry {
 		return nil
 	}
 
-	// Gather unique seats from default plan and any bound client plans.
+	// Gather unique seats from default plan, condition plans, intent plans, and bound client plans.
 	type seatEntry struct {
 		entry     Entry
 		routeName string
@@ -197,20 +197,35 @@ func (s *Server) TelemetrySnapshot() *model.AIRouteTelemetry {
 		if pl == nil {
 			return
 		}
-		for _, e := range pl.Entries {
-			k := entrySeatKey(e)
-			if seenSeats[k] {
-				continue
+		for _, leaf := range pl.AllLeafEntries() {
+			accts := leaf.ActiveAccounts(now)
+			if len(accts) == 0 {
+				accts = []Entry{leaf}
 			}
-			seenSeats[k] = true
-			allSeats = append(allSeats, seatEntry{entry: e, routeName: pl.Name})
+			for _, e := range accts {
+				k := entryTargetSeatKey(e.Provider.ID, e.AccountID, e.Model)
+				if seenSeats[k] {
+					continue
+				}
+				seenSeats[k] = true
+				allSeats = append(allSeats, seatEntry{entry: e, routeName: pl.Name})
+			}
 		}
 	}
 	addPlan(p)
+	if rules := s.conditionPlans.Load(); rules != nil {
+		for _, item := range *rules {
+			addPlan(item.plan)
+		}
+	}
 	if cp := s.clientPlans.Load(); cp != nil {
 		for _, pl := range *cp {
 			addPlan(pl)
 		}
+	}
+	_, intentTargets, _ := s.intentConfigSnapshot()
+	for _, pl := range intentTargets {
+		addPlan(pl)
 	}
 
 	s.telemetry.mu.Lock()
@@ -229,25 +244,43 @@ func (s *Server) TelemetrySnapshot() *model.AIRouteTelemetry {
 		return 0
 	})
 
-	members := make([]model.AIMemberHealth, 0, len(allSeats))
-	for _, se := range allSeats {
-		e := se.entry
-		seatKey := entrySeatKey(e)
+	buildMember := func(e Entry, routeName string) model.AIMemberHealth {
+		seatKey := entryTargetSeatKey(e.Provider.ID, e.AccountID, e.Model)
+		legacyKey := entrySeatKey(e)
 		st := s.telemetry.memberStats[seatKey]
-		paused := s.telemetry.pausedSeats[seatKey]
-		exp := s.cooldownExpiry(e.Provider.ID)
+		if st == nil && legacyKey != seatKey {
+			st = s.telemetry.memberStats[legacyKey]
+		}
+		paused := s.telemetry.pausedSeats[seatKey] || s.telemetry.pausedSeats[legacyKey]
+		exp := s.targetCooldownExpiry(e.Provider.ID, e.AccountID, e.Model)
 		coolSec := 0
 		if exp.After(now) {
 			coolSec = int(math.Ceil(exp.Sub(now).Seconds()))
 		}
+		q := s.quotaOf(e, now)
+		var qPct *float64
+		if q.known {
+			v := q.remainingPct
+			qPct = &v
+		}
+		ctxWin := 0
+		if _, spec, _ := resolveEntryModel(e, e.Model); spec != nil && spec.ContextWindow > 0 {
+			ctxWin = spec.ContextWindow
+		}
 		m := model.AIMemberHealth{
-			SeatKey:      seatKey,
-			ProviderID:   e.Provider.ID,
-			ProviderName: e.Provider.Name,
-			Model:        e.Model,
-			RouteName:    se.routeName,
-			CooldownSec:  coolSec,
-			Paused:       paused,
+			SeatKey:           seatKey,
+			ProviderID:        e.Provider.ID,
+			ProviderName:      e.Provider.Name,
+			AccountID:         e.AccountID,
+			AccountName:       e.AccountName,
+			Model:             e.Model,
+			RouteName:         routeName,
+			RoutePath:         e.RoutePath,
+			CooldownSec:       coolSec,
+			Paused:            paused,
+			QuotaRemainingPct: qPct,
+			QuotaSummary:      q.summary,
+			ContextWindow:     ctxWin,
 		}
 		if st != nil {
 			m.InFlight = st.inFlight
@@ -267,11 +300,77 @@ func (s *Server) TelemetrySnapshot() *model.AIRouteTelemetry {
 			m.State = "responding"
 		case coolSec > 0:
 			m.State = "cooldown"
+		case q.known && q.exhausted:
+			m.State = "exhausted"
 		default:
 			m.State = "ready"
 		}
-		members = append(members, m)
+		return m
 	}
+
+	members := make([]model.AIMemberHealth, 0, len(allSeats))
+	for _, se := range allSeats {
+		members = append(members, buildMember(se.entry, se.routeName))
+	}
+
+	var buildTree func(pl *Plan, depth int) model.AIRouteTopologyNode
+	buildTree = func(pl *Plan, depth int) model.AIRouteTopologyNode {
+		node := model.AIRouteTopologyNode{
+			ID:       pl.ID,
+			Kind:     "route",
+			Name:     pl.Name,
+			Strategy: pl.effectiveStrategy(),
+		}
+		if node.Name == "" {
+			if leaf, ok := pl.FirstLeaf(); ok {
+				node.Name = leaf.Provider.Name
+			}
+		}
+		if depth > 8 {
+			return node
+		}
+		for _, e := range pl.Entries {
+			if e.SubPlan != nil {
+				node.Children = append(node.Children, buildTree(e.SubPlan, depth+1))
+				continue
+			}
+			accts := e.ActiveAccounts(now)
+			if len(accts) == 0 {
+				node.Children = append(node.Children, model.AIRouteTopologyNode{
+					ID:         e.Provider.ID + "|" + e.Model,
+					Kind:       "target",
+					Name:       e.Provider.Name,
+					ProviderID: e.Provider.ID,
+					Model:      e.Model,
+					State:      "unavailable",
+				})
+				continue
+			}
+			for _, ae := range accts {
+				mh := buildMember(ae, pl.Name)
+				node.Children = append(node.Children, model.AIRouteTopologyNode{
+					ID:                mh.SeatKey,
+					Kind:              "target",
+					Name:              mh.ProviderName,
+					ProviderID:        mh.ProviderID,
+					AccountID:         mh.AccountID,
+					AccountName:       mh.AccountName,
+					Model:             mh.Model,
+					SeatKey:           mh.SeatKey,
+					State:             mh.State,
+					CooldownSec:       mh.CooldownSec,
+					Paused:            mh.Paused,
+					InFlight:          mh.InFlight,
+					Hits:              mh.Hits,
+					QuotaRemainingPct: mh.QuotaRemainingPct,
+					QuotaSummary:      mh.QuotaSummary,
+					ContextWindow:     mh.ContextWindow,
+				})
+			}
+		}
+		return node
+	}
+	tree := []model.AIRouteTopologyNode{buildTree(p, 0)}
 
 	decisions := make([]model.AIRouteDecision, len(s.telemetry.decisions))
 	copy(decisions, s.telemetry.decisions)
@@ -283,6 +382,7 @@ func (s *Server) TelemetrySnapshot() *model.AIRouteTelemetry {
 		InFlight:  inFlight,
 		Members:   members,
 		Decisions: decisions,
+		Tree:      tree,
 		Privacy:   s.privacyStatsSnapshot(),
 	}
 }

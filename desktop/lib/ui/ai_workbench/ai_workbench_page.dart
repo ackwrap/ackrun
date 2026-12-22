@@ -1,21 +1,29 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../ackwrap_api.dart';
+import '../../ai_workbench/ai_client_environment.dart';
 import '../../ai_workbench/ai_client_integrator.dart';
 import '../../l10n/desktop_language.dart';
 import '../advanced_tool_widgets.dart';
 import 'ai_model_catalog.dart';
 
 part 'ai_clients_panel.dart';
+part 'ai_client_projects.dart';
 part 'ai_gateway_metrics.dart';
 part 'ai_library.dart';
 part 'ai_editors.dart';
 part 'ai_history.dart';
+part 'ai_sessions.dart';
+part 'ai_resources.dart';
+part 'ai_resource_editor.dart';
 part 'ai_provider_presets.dart';
+part 'ai_provider_accounts.dart';
 part 'ai_model_picker.dart';
 part 'ai_gateway_settings.dart';
 part 'ai_route_topology.dart';
@@ -30,13 +38,36 @@ typedef _Row = Map<String, dynamic>;
 List<_Row> _rows(Object? items) =>
     (items as List? ?? const []).map((v) => _Row.from(v as Map)).toList();
 
+Widget _itemWithActions({
+  required List<Widget> summary,
+  required List<Widget> actions,
+}) => LayoutBuilder(
+  builder: (context, box) {
+    if (box.maxWidth >= 540) return Row(children: [...summary, ...actions]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        Row(children: summary),
+        Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: actions,
+        ),
+      ],
+    );
+  },
+);
+
 enum _Tab {
   overview,
   clients,
   providers,
   models,
   routes,
+  resources,
   usage,
+  sessions,
   history,
   settings,
 }
@@ -47,11 +78,15 @@ class AiWorkbenchPage extends StatefulWidget {
     required this.call,
     this.refreshRevision = 0,
     this.clientIntegrator,
+    this.clientPlatform = const AiClientPlatform(),
+    this.onOpenMcpSettings,
     this.realtimeEvents,
   });
   final AiCall? call;
   final int refreshRevision;
   final AiClientIntegrator? clientIntegrator;
+  final AiClientPlatform clientPlatform;
+  final VoidCallback? onOpenMcpSettings;
   final Stream<RealtimeEvent>? realtimeEvents;
   @override
   State<AiWorkbenchPage> createState() => _AiWorkbenchPageState();
@@ -60,6 +95,11 @@ class AiWorkbenchPage extends StatefulWidget {
 class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   _Tab _tab = _Tab.overview;
   _Row _status = {}, _history = {};
+  List<_Row>? _quotaSnapshot;
+  Timer? _quotaTicker;
+  int _quotaGeneration = 0;
+  bool _quotaBusy = false;
+  String? _quotaError;
   final Map<String, _Row> _providerTests = {};
   String? _testingProviderId;
   List<AiClientStatus> _cliStatuses = const [];
@@ -68,28 +108,191 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   int _revision = 0;
   final _port = TextEditingController(text: '3426');
   StreamSubscription<RealtimeEvent>? _realtimeSub;
-  Timer? _realtimeTimer;
+  Timer? _realtimeTimer, _recoveryTimer, _summaryTimer;
+  int _cliRevision = 0;
+  Map<AiCliClient, bool?> _cliChecks = {};
   bool _realtimePending = false;
-  final int _historyDays = 90;
+  bool _liveReading = false;
+  bool _historyDirty = false;
+  bool _prefsLoaded = false;
+  Future<void> _prefsQueue = Future<void>.value();
+
+  void _persistPicker() {
+    final call = widget.call;
+    if (call == null) return;
+    final next = {
+      'favorites': _favoriteModels.toList(),
+      'recent_models': _recentModels.toList(),
+    };
+    _prefsQueue = _prefsQueue.then((_) async {
+      try {
+        await call(
+          ManagementRoute.postAiWorkspace,
+          body: {'action': 'model_preferences', 'settings': next},
+        );
+      } catch (e) {
+        if (mounted) setState(() => _error = advancedToolError(e));
+      }
+    });
+  }
+
+  int _period = 7, _historyRevision = 0;
+  String _dimension = '', _dimensionValue = '';
+  bool _failedOnly = false, _compactionsOnly = false;
+  String _sessionClient = '', _sessionProject = '';
+  _Row _sessionData = {};
+  List<_Row> _resources = [];
+  int _resourceGeneration = 0, _resourceSearchGeneration = 0;
+  String _resourceScope = '', _resourceKind = '', _resourceQuery = '';
+  bool _resourceLoading = false;
+  String? _resourceError, _resourceNotice;
+  final _sessionCursors = <_Row>[];
+  bool _loadingPage = false;
+  _Row _pageData = {};
+  final _cursors = <_Row>[];
+  Timer? _searchTimer;
+  bool get _partialRetention {
+    final days = workspaceSettings['retention_days'] as int? ?? 0;
+    return days > 0 && days < _period;
+  }
+
+  Future<void> _reloadHistory({bool live = false}) async {
+    final call = widget.call;
+    if (_tab == _Tab.sessions) return _reloadSessions(live: live);
+    final page = _tab == _Tab.history;
+    if (call == null ||
+        !available ||
+        (page && live && (_cursors.isNotEmpty || _searchTimer != null))) {
+      return;
+    }
+    final stamp = ++_historyRevision;
+    if (page && !live && !_loadingPage) setState(() => _loadingPage = true);
+    try {
+      final data = _Row.from(
+        await (page
+                ? call(
+                    ManagementRoute.postAiHistory,
+                    query: {'days': '$_period'},
+                    body: {
+                      'dimension': _dimension,
+                      'value': _dimensionValue,
+                      'failed': _failedOnly,
+                      'query': _historyQuery,
+                      if (_compactionsOnly) 'compactions_only': true,
+                      if (_cursors.isNotEmpty) ..._cursors.last,
+                    },
+                  )
+                : call(
+                    ManagementRoute.getAiHistory,
+                    query: {
+                      'days': _period == 90 ? '180' : '90',
+                      'window': '$_period',
+                    },
+                  ))
+            as Map,
+      );
+      if (!mounted || stamp != _historyRevision) return;
+      setState(() {
+        _historyError = null;
+        if (page) {
+          _loadingPage = false;
+          _pageData = data;
+        } else {
+          _history = data;
+        }
+      });
+    } catch (e) {
+      if (mounted && stamp == _historyRevision) {
+        setState(() {
+          _loadingPage = false;
+          _historyError = advancedToolError(e);
+        });
+      }
+    }
+  }
+
+  void _changePeriod(int days) {
+    if (days == _period) return;
+    setState(() {
+      _period = days;
+      _sessionCursors.clear();
+      _sessionData = {};
+      _history = {};
+    });
+    _changePage();
+  }
+
+  void _changePage({int delta = 0, bool defer = false}) {
+    _searchTimer?.cancel();
+    _searchTimer = null;
+    setState(() {
+      if (delta > 0) {
+        _cursors.add({
+          'before_time': _pageData['next_time'],
+          'before_id': _pageData['next_id'],
+        });
+      } else if (delta < 0) {
+        _cursors.removeLast();
+      } else {
+        _cursors.clear();
+      }
+      _historyRevision++;
+      _historyError = null;
+      _loadingPage = _tab == _Tab.history;
+      _pageData = {};
+    });
+    if (defer) {
+      _searchTimer = Timer(const Duration(milliseconds: 300), () {
+        _searchTimer = null;
+        unawaited(_reloadHistory());
+      });
+    } else {
+      unawaited(_reloadHistory());
+    }
+  }
+
+  String _keyName(String id) {
+    for (final k in _gatewayKeys) {
+      if (k['id'] == id) return k['name'] as String? ?? id;
+    }
+    return id;
+  }
+
   final Set<String> _favoriteModels = {};
   final List<String> _recentModels = [];
   String _providerSearch = '';
   String _modelSearch = '';
   bool _modelOnlyFav = false;
-  final Set<AiCliClient> _cliRestartNeeded = {};
+  String _environment = 'native';
+  List<String> _distributions = const [];
+  AiClientIntegrator? _wslIntegrator;
+  String? _environmentError, _projectNotice, _launching;
+  bool _projectFailed = false;
+  final _restartByEnvironment = <String, Set<AiCliClient>>{};
+  Set<AiCliClient> get _cliRestartNeeded =>
+      _restartByEnvironment.putIfAbsent(_environment, () => <AiCliClient>{});
+  final _knownDependencies = <String, List<AiClientStatus>>{};
   String _historyQuery = '';
 
-  void _openHistoryFiltered(String filter) {
-    setState(() {
-      _historyQuery = filter;
-      _tab = _Tab.history;
-    });
+  void _openHistoryFiltered(
+    String dimension,
+    String value, {
+    bool compactionsOnly = false,
+  }) {
+    _compactionsOnly = compactionsOnly;
+    _dimension = dimension;
+    _dimensionValue = value;
+    _historyQuery = '';
+    _failedOnly = false;
+    _tab = _Tab.history;
+    _changePage();
   }
 
   void _toggleFavoriteModel(String key) {
     setState(() {
       if (!_favoriteModels.add(key)) _favoriteModels.remove(key);
     });
+    _persistPicker();
   }
 
   void _recordRecentModel(String key) {
@@ -98,6 +301,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       _recentModels.insert(0, key);
       if (_recentModels.length > 12) _recentModels.removeLast();
     });
+    _persistPicker();
   }
 
   Future<AiModelSelection?> _pickGlobalModel({
@@ -121,7 +325,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       initialValue: initialValue,
       title: title,
     );
-    if (picked != null && !picked.isCustom) {
+    if (mounted && picked != null && !picked.isCustom) {
       _recordRecentModel(picked.uniqueKey);
     }
     return picked;
@@ -131,7 +335,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     final picked = await _pickGlobalModel(
       allowRoutes: true,
       allowCustom: false,
-      initialValue: (_status['model'] as String?) ?? source,
+      initialValue: _status['model'] == null
+          ? 'route:$source'
+          : '$source:${_status['model']}',
       title: strings.aiQuickSwitch,
     );
     if (!mounted || picked == null) return;
@@ -147,7 +353,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   AiClientIntegrator get _integrator =>
-      widget.clientIntegrator ?? const AiClientIntegrator();
+      _wslIntegrator ?? widget.clientIntegrator ?? const AiClientIntegrator();
 
   void _updateState(VoidCallback fn) => setState(fn);
 
@@ -155,8 +361,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   bool get available => widget.call != null && _status['available'] == true;
   List<_Row> get providers => _rows(_status['workspace']?['providers']);
   List<_Row> get routes => _rows(_status['workspace']?['routes']);
-  _Row get workspaceSettings =>
-      _status['workspace']?['settings'] is Map
+  _Row get workspaceSettings => _status['workspace']?['settings'] is Map
       ? _Row.from(_status['workspace']!['settings'] as Map)
       : const {'retention_days': 30};
   String get source => _status['source'] ?? '';
@@ -172,13 +377,47 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         ...routes,
       ].where((p) => p['id'] == id).firstOrNull?['name'] ??
       '—';
-  bool _active(String id) =>
-      id == source ||
-      routes.any(
-        (r) =>
-            r['id'] == source &&
-            _rows(r['members']).any((m) => m['provider'] == id),
-      );
+  bool _active(String id) {
+    if (!running) return false;
+    final intent = workspaceSettings['intent'] is Map
+        ? _Row.from(workspaceSettings['intent'] as Map)
+        : const <String, dynamic>{};
+    final roots = <String>{
+      if (source.isNotEmpty) source,
+      for (final project in _allProjects)
+        if ((project['source'] ?? '') != '') project['source'] as String,
+      for (final binding in _clientBindings)
+        if (binding['enabled'] == true &&
+            (binding['source'] as String? ?? '').isNotEmpty)
+          binding['source'] as String,
+      for (final rule in _conditionRules)
+        if (rule['enabled'] == true &&
+            (rule['target_source'] as String? ?? '').isNotEmpty)
+          rule['target_source'] as String,
+      if (intent['enabled'] == true) ...[
+        if ((intent['classifier_source'] as String? ?? '').isNotEmpty)
+          intent['classifier_source'] as String,
+        if (intent['intent_targets'] is Map)
+          for (final v in (intent['intent_targets'] as Map).values)
+            if (v is String && v.isNotEmpty) v,
+      ],
+    };
+    final visited = <String>{};
+    bool uses(String targetId) {
+      if (targetId == id) return true;
+      if (!visited.add(targetId)) return false;
+      final r = routes.where((x) => x['id'] == targetId).firstOrNull;
+      if (r == null) return false;
+      for (final m in _rows(r['members'])) {
+        final childRoute = m['route'] as String? ?? '';
+        if (childRoute.isNotEmpty && uses(childRoute)) return true;
+        if (m['provider'] == id) return true;
+      }
+      return false;
+    }
+
+    return roots.any(uses);
+  }
 
   @override
   void initState() {
@@ -191,16 +430,89 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   void _subscribeRealtime() {
     _realtimeSub?.cancel();
     _realtimeSub = widget.realtimeEvents?.listen((event) {
-      if (!event.type.startsWith('ai.')) return;
-      _realtimePending = true;
-      if (_busy || _realtimeTimer != null) return;
-      _realtimeTimer = Timer(const Duration(milliseconds: 350), () {
-        _realtimeTimer = null;
-        if (!mounted || !_realtimePending) return;
-        if (_busy) return;
-        _realtimePending = false;
-        _refresh();
-      });
+      if (!event.type.startsWith('ai.') &&
+          event.type != 'local.realtime.connected') {
+        return;
+      }
+      if (event.type == 'ai.request' ||
+          event.type == 'local.realtime.connected') {
+        _historyDirty = true;
+      }
+      if (_tab == _Tab.resources &&
+          (event.type == 'ai.gateway' ||
+              event.type == 'local.realtime.connected')) {
+        unawaited(_loadResources());
+      }
+      _queueLiveRefresh();
+    });
+  }
+
+  void _scheduleRecovery() {
+    _recoveryTimer?.cancel();
+    if (!running || _tab != _Tab.routes) return;
+    final remaining = [
+      for (final seat in _rows(_telemetry?['members']))
+        if ((seat['cooldown_sec'] as int? ?? 0) > 0)
+          seat['cooldown_sec'] as int,
+    ];
+    if (remaining.isEmpty) return;
+    remaining.sort();
+    _recoveryTimer = Timer(
+      Duration(seconds: remaining.first),
+      _queueLiveRefresh,
+    );
+  }
+
+  void _scheduleHistory() {
+    if (!_historyDirty || _summaryTimer != null) return;
+    if (![
+      _Tab.overview,
+      _Tab.usage,
+      _Tab.history,
+      _Tab.sessions,
+    ].contains(_tab)) {
+      return;
+    }
+    _summaryTimer = Timer(const Duration(seconds: 1), () async {
+      if (!mounted) return;
+      _historyDirty = false;
+      await _reloadHistory(live: true);
+      _summaryTimer = null;
+      if (mounted) _scheduleHistory();
+    });
+  }
+
+  void _queueLiveRefresh() {
+    _realtimePending = true;
+    if (_busy || _liveReading || _realtimeTimer != null) return;
+    _realtimeTimer = Timer(const Duration(milliseconds: 350), () async {
+      _realtimeTimer = null;
+      final call = widget.call;
+      if (_busy || call == null || !mounted) return;
+      _realtimePending = false;
+      _liveReading = true;
+      final revision = _revision;
+      try {
+        final next = _Row.from(await call(ManagementRoute.getAiStatus) as Map);
+        if (!mounted || revision != _revision) {
+          _realtimePending = true;
+          return;
+        }
+        if (next['running'] != true ||
+            next['instance'] != _status['instance']) {
+          _key = null;
+        }
+        setState(() => _status = next);
+        _scheduleRecovery();
+        _scheduleHistory();
+      } catch (e) {
+        if (mounted && revision == _revision) {
+          setState(() => _error = advancedToolError(e));
+        }
+      } finally {
+        _liveReading = false;
+        if (mounted && _realtimePending) _queueLiveRefresh();
+      }
     });
   }
 
@@ -218,7 +530,37 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       _key = null;
       _status = {};
       _history = {};
+      _historyRevision++;
+      _recoveryTimer?.cancel();
+      _summaryTimer?.cancel();
+      _summaryTimer = null;
+      _searchTimer?.cancel();
+      _searchTimer = null;
+      _pageData = {};
+      _loadingPage = false;
+      _cursors.clear();
+      _sessionCursors.clear();
+      _sessionData = {};
+      _resourceGeneration++;
+      _resourceLoading = false;
+      _resources = [];
+      _resourceScope = '';
+      _resourceKind = '';
+      _resourceQuery = '';
+      _resourceError = null;
+      _resourceNotice = null;
+      _sessionProject = '';
+      _sessionClient = '';
+      _compactionsOnly = false;
+      _prefsLoaded = false;
+      _favoriteModels.clear();
+      _recentModels.clear();
       _providerTests.clear();
+      _quotaGeneration++;
+      _quotaTicker?.cancel();
+      _quotaSnapshot = null;
+      _quotaError = null;
+      _quotaBusy = false;
       _testingProviderId = null;
       _historyError = null;
       _error = null;
@@ -230,6 +572,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
   @override
   void dispose() {
+    _recoveryTimer?.cancel();
+    _summaryTimer?.cancel();
+    _searchTimer?.cancel();
+    _quotaTicker?.cancel();
     _realtimeTimer?.cancel();
     _realtimeSub?.cancel();
     _port.dispose();
@@ -242,7 +588,12 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     Object? body,
     bool propagate = false,
   }) async {
-    await _sendAndReturn(route, body: body, propagate: propagate);
+    final result = await _sendAndReturn(
+      route,
+      body: body,
+      propagate: propagate,
+    );
+    if (propagate && result == null) throw ApiException(strings.aiUnavailable);
   }
 
   Future<_Row?> _sendAndReturn(
@@ -272,6 +623,16 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         _key = result.remove('access_key') as String?;
       }
       _status = result;
+      _scheduleRecovery();
+      if (!_prefsLoaded && result['workspace'] != null) {
+        _prefsLoaded = true;
+        _favoriteModels.addAll(
+          List<String>.from(workspaceSettings['favorites'] ?? []),
+        );
+        _recentModels.addAll(
+          List<String>.from(workspaceSettings['recent_models'] ?? []),
+        );
+      }
       if (running) _port.text = '${result['port']}';
       if (result['workspace_error'] == true) _error = strings.aiStoreFailed;
       if (result['available'] == true &&
@@ -279,24 +640,19 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           _error == null) {
         _error = strings.aiBackendNeeded;
       }
+      if (propagate && _error != null) throw ApiException(_error!);
       if (route == ManagementRoute.getAiStatus && available) {
-        try {
-          final history = _Row.from(
-            await call(
-              ManagementRoute.getAiHistory,
-              query: {'days': '$_historyDays'},
-            ) as Map,
-          );
-          if (!mounted || revision != _revision) return null;
-          _history = history;
-          _historyError = null;
-        } catch (e) {
-          if (mounted && revision == _revision) {
-            _historyError = advancedToolError(e);
-          }
+        _historyDirty = false;
+        if (_tab == _Tab.resources) {
+          await _loadResources();
+        } else {
+          await _reloadHistory();
         }
       }
-      await _refreshCliStatuses();
+      if (route == ManagementRoute.postAiStart ||
+          route == ManagementRoute.postAiStop) {
+        unawaited(_refreshCliStatuses());
+      }
       return {
         ...result,
         if (createdKey != null && createdKey.isNotEmpty)
@@ -304,28 +660,36 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       };
     } catch (e) {
       if (!mounted || revision != _revision) return null;
-      if (propagate) rethrow;
-      _error = e is ApiException && e.statusCode == 404
-          ? strings.aiUnavailable
-          : advancedToolError(e);
+      final accountMessage = _accountError(e);
+      if (propagate) {
+        if (accountMessage != null) throw ApiException(accountMessage);
+        rethrow;
+      }
+      _error =
+          accountMessage ??
+          (e is ApiException && e.statusCode == 404
+              ? strings.aiUnavailable
+              : advancedToolError(e));
       return null;
     } finally {
       if (mounted && revision == _revision) {
         setState(() => _busy = false);
-        if (_realtimePending && _realtimeTimer == null) {
-          _realtimeTimer = Timer(const Duration(milliseconds: 350), () {
-            _realtimeTimer = null;
-            if (!mounted || !_realtimePending || _busy) return;
-            _realtimePending = false;
-            _refresh();
-          });
-        }
+        if (_realtimePending) _queueLiveRefresh();
       }
     }
   }
 
   Future<bool> _edit(_Row body) async {
-    await _send(ManagementRoute.postAiWorkspace, body: body, propagate: true);
+    final result = await _sendAndReturn(
+      ManagementRoute.postAiWorkspace,
+      body: body,
+      propagate: true,
+    );
+    if (result == null ||
+        result['workspace_error'] == true ||
+        result['workspace'] == null) {
+      throw ApiException(strings.aiStoreFailed);
+    }
     return true;
   }
 
@@ -347,7 +711,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             if (item.containsKey('members')) ...[
               Text(strings.aiRouteHint),
               for (final m in _rows(item['members']))
-                Text('${_name(m['provider'])}  /  ${m['model']}'),
+                Text(
+                  (m['route'] as String? ?? '').isNotEmpty
+                      ? '${strings.aiNestedGroupTag}  ·  ${_name(m['route'])}'
+                      : '${_name(m['provider'])}  /  ${m['model']}',
+                ),
             ],
             if (initialRunning)
               Text(strings.aiSwitchHint)
@@ -369,14 +737,13 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             initialRunning
                 ? ManagementRoute.postAiSwitch
                 : ManagementRoute.postAiStart,
-            body: {
-              'source': id,
-              'port': port,
-              'model': ?model,
-            },
+            body: {'source': id, 'port': port, 'model': ?model},
             propagate: true,
           );
-          if (mounted) setState(() => _tab = _Tab.clients);
+          if (!mounted || !running || source != id) {
+            throw ApiException(strings.aiModelsChanged);
+          }
+          setState(() => _tab = _Tab.clients);
           return true;
         },
       ),
@@ -384,7 +751,13 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   Future<void> _stop() async {
-    final dependent = await _integrator.dependentClients(_runningPort);
+    final dependent = <AiCliClient>{
+      ...await _integrator.dependentClients(_runningPort),
+      for (final env in _knownDependencies.entries)
+        if (env.key != _environment)
+          for (final status in env.value)
+            if (status.dependsOnGateway(_runningPort)) status.client,
+    };
     if (!mounted) return;
     final warning = dependent.isEmpty
         ? null
@@ -425,13 +798,27 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   void _go(_Tab tab) {
-    setState(() => _tab = tab);
+    _searchTimer?.cancel();
+    _searchTimer = null;
+    setState(() {
+      _historyRevision++;
+      _tab = tab;
+      if (tab == _Tab.sessions) _projectNotice = null;
+      _loadingPage = false;
+    });
+    _scheduleRecovery();
     if (tab == _Tab.clients) {
       _refreshCliStatuses();
-    } else if (tab == _Tab.history ||
+    } else if (tab == _Tab.resources) {
+      unawaited(_loadResources());
+    } else if (tab == _Tab.sessions ||
+        tab == _Tab.history ||
         tab == _Tab.usage ||
         tab == _Tab.overview) {
-      _refresh();
+      _historyDirty = false;
+      unawaited(_reloadHistory());
+    } else if (tab == _Tab.routes) {
+      _queueLiveRefresh();
     }
   }
 
@@ -442,7 +829,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       (strings.aiProviders, Icons.dns_outlined),
       (strings.aiModels, Icons.view_in_ar_outlined),
       (strings.aiRouting, Icons.alt_route_rounded),
+      (strings.aiResources, Icons.inventory_2_outlined),
       (strings.aiUsage, Icons.bar_chart_rounded),
+      (strings.aiSessions, Icons.forum_outlined),
       (strings.aiHistory, Icons.receipt_long_outlined),
       (strings.aiGatewaySettings, Icons.settings_outlined),
     ];
@@ -486,8 +875,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           AckwrapNotice(message: strings.aiUnavailable, isError: true),
         if (available) ...[
           if (_historyError != null &&
-              [_Tab.overview, _Tab.usage, _Tab.history].contains(_tab))
+              [
+                _Tab.overview,
+                _Tab.usage,
+                _Tab.history,
+                _Tab.sessions,
+              ].contains(_tab))
             AckwrapNotice(message: _historyError!, isError: true),
+          if (_tab != _Tab.usage) ..._quotaReminders(),
           if (_tab == _Tab.overview) ...[
             AdvancedToolSection(
               title: strings.aiGateway,
@@ -545,6 +940,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             if (_cliStatuses.isNotEmpty) _overviewClientsCard(),
             _overviewLiveRequestsCard(),
             _AiTrend(
+              window: _period,
+              onWindow: _changePeriod,
               days: _rows(_history['days']),
               recent: _rows(_history['recent']),
               settings: workspaceSettings,
@@ -560,26 +957,35 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           if (_tab == _Tab.routes) ...[
             ..._routeTopologySections(),
             _conditionRulesSection(),
+            _intentRoutingSection(),
             _library(true),
           ],
           if (_tab == _Tab.clients) ..._clients(),
           if (_tab == _Tab.usage) ...[
             _AiTrend(
+              window: _period,
+              onWindow: _changePeriod,
               days: _rows(_history['days']),
               recent: _rows(_history['recent']),
               settings: workspaceSettings,
             ),
             _AiBudgetAndCacheCard(
+              window: _period,
               days: _rows(_history['days']),
               settings: workspaceSettings,
             ),
             _AiDimensionBreakdown(
               history: _history,
+              keyName: _keyName,
+              accountName: _accountName,
               onDrillDown: _openHistoryFiltered,
             ),
             if (widget.call != null)
               _AiQuotasCard(
-                load: () => widget.call!(ManagementRoute.getAiQuotas),
+                rows: _visibleQuotas,
+                busy: _quotaBusy,
+                error: _quotaError,
+                check: _checkQuotas,
               ),
             _AiBudgetSettingsCard(
               settings: workspaceSettings,
@@ -592,12 +998,52 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               },
             ),
           ],
-          if (_tab == _Tab.history)
+          if (_tab == _Tab.resources) _resourceSection(),
+          if (_tab == _Tab.sessions) ...[
+            if (_partialRetention)
+              AckwrapNotice(message: strings.aiRetentionPartial),
+            _sessionsSection(),
+          ],
+          if (_tab == _Tab.history) ...[
+            if (_partialRetention)
+              AckwrapNotice(message: strings.aiRetentionPartial),
             _AiRequests(
-              rows: _rows(_history['recent']),
+              rows: _rows(_pageData['recent']),
+              loading: _loadingPage,
               initialQuery: _historyQuery,
-              onQueryChanged: (q) => _historyQuery = q,
+              window: _period,
+              onWindow: _changePeriod,
+              failed: _failedOnly,
+              filter: _dimension.isEmpty
+                  ? ''
+                  : _dimension == 'session'
+                  ? "${_compactionsOnly ? strings.aiSessionEvents : strings.aiSessions} · ${_shortSession(_dimensionValue)}"
+                  : '${_dimensionLabel(_dimension)} · ${_dimension == 'key'
+                        ? _keyName(_dimensionValue)
+                        : _dimension == 'account'
+                        ? _accountName(_dimensionValue)
+                        : _dimensionValue}',
+              onClearFilter: () {
+                _dimension = '';
+                _dimensionValue = '';
+                _compactionsOnly = false;
+                _changePage();
+              },
+              onToggleFailed: () {
+                _failedOnly = !_failedOnly;
+                _changePage();
+              },
+              page: _cursors.length + 1,
+              previous: _cursors.isEmpty ? null : () => _changePage(delta: -1),
+              next: _pageData['next_id'] == null
+                  ? null
+                  : () => _changePage(delta: 1),
+              onQueryChanged: (q) {
+                _historyQuery = q;
+                _changePage(defer: true);
+              },
             ),
+          ],
           if (_tab == _Tab.settings) ..._gatewaySettingsPage(),
         ],
       ],
@@ -651,34 +1097,36 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     return null;
   }
 
-  Future<void> _openModelSpec(_Row provider, String modelId) => showDialog<bool>(
-    context: context,
-    builder: (_) => _ModelSpecEditor(
-      providerId: provider['id'] as String,
-      modelId: modelId,
-      spec: _modelSpecOf(provider, modelId),
-      save: _edit,
-      active: () => mounted,
-    ),
-  );
+  Future<void> _openModelSpec(_Row provider, String modelId) =>
+      showDialog<bool>(
+        context: context,
+        builder: (_) => _ModelSpecEditor(
+          providerId: provider['id'] as String,
+          modelId: modelId,
+          spec: _modelSpecOf(provider, modelId),
+          save: _edit,
+          active: () => mounted,
+        ),
+      );
 
   List<Widget> _modelPage() {
     final q = _modelSearch.trim().toLowerCase();
-    final saved = [
-      for (final p in providers)
-        for (final id in List<String>.from(p['models'] ?? [])) (p, id),
-    ].where((entry) {
-      final (p, id) = entry;
-      final key = '${p['id']}:$id';
-      if (_modelOnlyFav && !_favoriteModels.contains(key)) return false;
-      if (q.isEmpty) return true;
-      final spec = _modelSpecOf(p, id);
-      final alias = (spec?['alias'] as String? ?? '').toLowerCase();
-      return id.toLowerCase().contains(q) ||
-          alias.contains(q) ||
-          (p['name'] ?? '').toString().toLowerCase().contains(q) ||
-          (p['protocol'] ?? '').toString().toLowerCase().contains(q);
-    }).toList();
+    final saved =
+        [
+          for (final p in providers)
+            for (final id in List<String>.from(p['models'] ?? [])) (p, id),
+        ].where((entry) {
+          final (p, id) = entry;
+          final key = '${p['id']}:$id';
+          if (_modelOnlyFav && !_favoriteModels.contains(key)) return false;
+          if (q.isEmpty) return true;
+          final spec = _modelSpecOf(p, id);
+          final alias = (spec?['alias'] as String? ?? '').toLowerCase();
+          return id.toLowerCase().contains(q) ||
+              alias.contains(q) ||
+              (p['name'] ?? '').toString().toLowerCase().contains(q) ||
+              (p['protocol'] ?? '').toString().toLowerCase().contains(q);
+        }).toList();
     return [
       AdvancedToolSection(
         title: strings.aiSavedModels,
@@ -725,12 +1173,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                       .toInt();
                   final favKey = '${p['id']}:$id';
                   final isFav = _favoriteModels.contains(favKey);
-                  final inP = (spec?['input_price'] as num? ?? 0) > 0
-                      ? (spec!['input_price'] as num).toDouble()
-                      : (p['input_price'] as num? ?? 0).toDouble();
-                  final outP = (spec?['output_price'] as num? ?? 0) > 0
-                      ? (spec!['output_price'] as num).toDouble()
-                      : (p['output_price'] as num? ?? 0).toDouble();
+                  final inP = _effectivePrice(spec, p, 'input');
+                  final outP = _effectivePrice(spec, p, 'output');
                   return Row(
                     children: [
                       IconButton(
@@ -774,10 +1218,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                                   _tag(context, strings.aiModelVision),
                                 if (spec?['supports_reasoning'] == true)
                                   _tag(context, strings.aiModelReasoning),
-                                if (inP > 0 || outP > 0)
+                                if (inP != null || outP != null)
                                   _tag(
                                     context,
-                                    '\$${inP.toStringAsFixed(inP < 1 ? 2 : 1)} / \$${outP.toStringAsFixed(outP < 1 ? 2 : 1)}',
+                                    '${_priceLabel(inP)} / ${_priceLabel(outP)}',
                                   ),
                                 if (isDisabled)
                                   _tag(context, strings.aiModelDisabled),
@@ -801,7 +1245,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                       else
                         AckwrapActionButton(
                           label: running ? strings.aiSwitch : strings.aiStart,
-                          onPressed: p['enabled'] == true && !isDisabled && !_busy
+                          onPressed:
+                              p['enabled'] == true && !isDisabled && !_busy
                               ? () => _activate(p, model: id)
                               : null,
                         ),
@@ -830,6 +1275,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ],
           child: Text(strings.aiClientHint),
         ),
+        _projectsSection(),
         _cliIntegrationsSection(),
         _profilesSection(),
       ];
@@ -900,6 +1346,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ],
         ),
       ),
+      _projectsSection(),
       _cliIntegrationsSection(),
       _profilesSection(),
       _catalog(),

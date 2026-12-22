@@ -18,6 +18,49 @@ void main() {
     '${home.path}${Platform.pathSeparator}${relative.replaceAll('/', Platform.pathSeparator)}',
   );
 
+  test('a rejected gateway update restores all confirmed CLI writes', () async {
+    final original = homeFile('.codex/config.toml');
+    await original.parent.create(recursive: true);
+    await original.writeAsString('# keep this setting\n');
+    final plans = <AiClientApplyPlan>[];
+    for (final client in [AiCliClient.codex, AiCliClient.claudeCode]) {
+      plans.add(
+        await integrator.preview(
+          AiClientApplyRequest(
+            client: client,
+            mode: AiClientMode.gateway,
+            model: 'fixture-model',
+            gatewayRunning: true,
+            gatewayPort: 3426,
+            gatewayProtocol: 'openai',
+            gatewayAccessKey: 'fixture-only',
+          ),
+        ),
+      );
+    }
+    var attempted = false;
+    await expectLater(
+      integrator.applyTogether(
+        plans,
+        commitWorkspace: () async {
+          attempted = true;
+          expect(integrator.matchesManagedFiles(AiCliClient.codex), isTrue);
+          expect(
+            integrator.matchesManagedFiles(AiCliClient.claudeCode),
+            isTrue,
+          );
+          throw StateError('stale profile');
+        },
+      ),
+      throwsStateError,
+    );
+    expect(attempted, isTrue);
+    expect(await original.readAsString(), '# keep this setting\n');
+    expect(integrator.matchesManagedFiles(AiCliClient.codex), isNull);
+    expect(integrator.matchesManagedFiles(AiCliClient.claudeCode), isNull);
+    expect(homeFile('.claude/settings.json').existsSync(), isFalse);
+  });
+
   group('Codex CLI integration', () {
     test('gateway mode preserves comments, MCP sections and OAuth tokens, masks preview and restores cleanly', () async {
       final configFile = homeFile('.codex/config.toml');

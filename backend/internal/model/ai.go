@@ -13,26 +13,26 @@ type AIModels struct {
 }
 
 type AIStatus struct {
-	Model          string       `json:"model,omitempty"`
-	Source         string       `json:"source,omitempty"`
-	Workspace      *AIWorkspace `json:"workspace,omitempty"`
-	WorkspaceError bool         `json:"workspace_error,omitempty"`
-	Available      bool         `json:"available"`
-	Running        bool         `json:"running"`
-	Port           int          `json:"port,omitempty"`
-	Protocol       string       `json:"protocol,omitempty"`
-	Requests       int64        `json:"requests"`
-	Failed         int64        `json:"failed"`
-	Input          int64        `json:"input_tokens"`
-	Output         int64        `json:"output_tokens"`
-	CacheRead      int64        `json:"cache_read_tokens,omitempty"`
-	CacheWrite     int64        `json:"cache_write_tokens,omitempty"`
-	Metered        int64        `json:"metered"`
+	Model          string            `json:"model,omitempty"`
+	Source         string            `json:"source,omitempty"`
+	Workspace      *AIWorkspace      `json:"workspace,omitempty"`
+	WorkspaceError bool              `json:"workspace_error,omitempty"`
+	Available      bool              `json:"available"`
+	Running        bool              `json:"running"`
+	Port           int               `json:"port,omitempty"`
+	Protocol       string            `json:"protocol,omitempty"`
+	Requests       int64             `json:"requests"`
+	Failed         int64             `json:"failed"`
+	Input          int64             `json:"input_tokens"`
+	Output         int64             `json:"output_tokens"`
+	CacheRead      int64             `json:"cache_read_tokens,omitempty"`
+	CacheWrite     int64             `json:"cache_write_tokens,omitempty"`
+	Metered        int64             `json:"metered"`
 	Instance       string            `json:"instance,omitempty"`
 	Telemetry      *AIRouteTelemetry `json:"telemetry,omitempty"`
 	// Returned only to the local caller that started this instance.
 	AccessKey string `json:"access_key,omitempty"`
-	// Returned once when a named gateway access key is created.
+	// Returned once when a named gateway access key is created or rotated.
 	CreatedKey string `json:"created_key,omitempty"`
 }
 
@@ -49,19 +49,25 @@ type AIInFlightRequest struct {
 }
 
 type AIMemberHealth struct {
-	SeatKey        string `json:"seat_key"`
-	ProviderID     string `json:"provider_id"`
-	ProviderName   string `json:"provider_name"`
-	Model          string `json:"model"`
-	RouteName      string `json:"route_name,omitempty"`
-	State          string `json:"state"`
-	CooldownSec    int    `json:"cooldown_sec,omitempty"`
-	Paused         bool   `json:"paused,omitempty"`
-	InFlight       int    `json:"in_flight,omitempty"`
-	Hits           int64  `json:"hits"`
-	Failed         int64  `json:"failed"`
-	AvgLatencyMs   int64  `json:"avg_latency_ms,omitempty"`
-	AvgFirstByteMs int64  `json:"avg_first_byte_ms,omitempty"`
+	SeatKey           string   `json:"seat_key"`
+	ProviderID        string   `json:"provider_id"`
+	ProviderName      string   `json:"provider_name"`
+	AccountID         string   `json:"account_id,omitempty"`
+	AccountName       string   `json:"account_name,omitempty"`
+	Model             string   `json:"model"`
+	RouteName         string   `json:"route_name,omitempty"`
+	RoutePath         []string `json:"route_path,omitempty"`
+	State             string   `json:"state"`
+	CooldownSec       int      `json:"cooldown_sec,omitempty"`
+	Paused            bool     `json:"paused,omitempty"`
+	InFlight          int      `json:"in_flight,omitempty"`
+	Hits              int64    `json:"hits"`
+	Failed            int64    `json:"failed"`
+	AvgLatencyMs      int64    `json:"avg_latency_ms,omitempty"`
+	AvgFirstByteMs    int64    `json:"avg_first_byte_ms,omitempty"`
+	QuotaRemainingPct *float64 `json:"quota_remaining_pct,omitempty"`
+	QuotaSummary      string   `json:"quota_summary,omitempty"`
+	ContextWindow     int      `json:"context_window,omitempty"`
 }
 
 type AIRouteDecision struct {
@@ -71,12 +77,37 @@ type AIRouteDecision struct {
 	Strategy         string   `json:"strategy"`
 	RequestedModel   string   `json:"requested_model,omitempty"`
 	SelectedProvider string   `json:"selected_provider"`
+	SelectedAccount  string   `json:"selected_account,omitempty"`
 	SelectedModel    string   `json:"selected_model"`
+	RoutePath        []string `json:"route_path,omitempty"`
+	DetectedIntent   string   `json:"detected_intent,omitempty"`
+	MatchedRule      string   `json:"matched_rule,omitempty"`
 	Attempts         int      `json:"attempts"`
 	Status           int      `json:"status"`
 	DurationMs       int64    `json:"duration_ms"`
 	FailoverReason   string   `json:"failover_reason,omitempty"`
 	Steps            []string `json:"steps,omitempty"`
+}
+
+type AIRouteTopologyNode struct {
+	ID                string                `json:"id"`
+	Kind              string                `json:"kind"` // "route" or "target"
+	Name              string                `json:"name"`
+	Strategy          string                `json:"strategy,omitempty"`
+	ProviderID        string                `json:"provider_id,omitempty"`
+	AccountID         string                `json:"account_id,omitempty"`
+	AccountName       string                `json:"account_name,omitempty"`
+	Model             string                `json:"model,omitempty"`
+	SeatKey           string                `json:"seat_key,omitempty"`
+	State             string                `json:"state,omitempty"`
+	CooldownSec       int                   `json:"cooldown_sec,omitempty"`
+	Paused            bool                  `json:"paused,omitempty"`
+	InFlight          int                   `json:"in_flight,omitempty"`
+	Hits              int64                 `json:"hits,omitempty"`
+	QuotaRemainingPct *float64              `json:"quota_remaining_pct,omitempty"`
+	QuotaSummary      string                `json:"quota_summary,omitempty"`
+	ContextWindow     int                   `json:"context_window,omitempty"`
+	Children          []AIRouteTopologyNode `json:"children,omitempty"`
 }
 
 type AIPrivacyStats struct {
@@ -87,12 +118,13 @@ type AIPrivacyStats struct {
 }
 
 type AIRouteTelemetry struct {
-	Strategy  string              `json:"strategy,omitempty"`
-	RouteName string              `json:"route_name,omitempty"`
-	InFlight  []AIInFlightRequest `json:"in_flight"`
-	Members   []AIMemberHealth    `json:"members"`
-	Decisions []AIRouteDecision   `json:"decisions"`
-	Privacy   *AIPrivacyStats     `json:"privacy,omitempty"`
+	Strategy  string                `json:"strategy,omitempty"`
+	RouteName string                `json:"route_name,omitempty"`
+	InFlight  []AIInFlightRequest   `json:"in_flight"`
+	Members   []AIMemberHealth      `json:"members"`
+	Decisions []AIRouteDecision     `json:"decisions"`
+	Tree      []AIRouteTopologyNode `json:"tree,omitempty"`
+	Privacy   *AIPrivacyStats       `json:"privacy,omitempty"`
 }
 
 type AIProviderTestRequest struct {
@@ -108,39 +140,83 @@ type AIProviderTestResult struct {
 	Code       string `json:"code,omitempty"`
 }
 
+// AIAccount holds display metadata only. The key is stored separately.
+type AIAccount struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Enabled   bool   `json:"enabled"`
+	Revision  int64  `json:"revision"`
+	ExpiresAt int64  `json:"expires_at,omitempty"`
+}
+
+type AIAuthorization struct {
+	AccountID  string `json:"account_id"`
+	Revision   int64  `json:"revision"`
+	Action     string `json:"action"`
+	ProviderID string `json:"provider_id"`
+	Name       string `json:"name"`
+	FlowID     string `json:"flow_id"`
+	Code       string `json:"code"`
+}
+
+// Each charge uses a snapshot of the effective USD per million token rates.
+// nil is an unreported rate. A non-nil zero is an explicit free tier.
+type AIRates struct {
+	Input      *float64 `json:"input,omitempty"`
+	Output     *float64 `json:"output,omitempty"`
+	CacheRead  *float64 `json:"cache_read,omitempty"`
+	CacheWrite *float64 `json:"cache_write,omitempty"`
+}
+type AIBilling struct {
+	Rates         AIRates  `json:"rates"`
+	ReportedInput int64    `json:"reported_input"`
+	IncludedCache int64    `json:"included_cache"`
+	EffectiveAt   int64    `json:"effective_at,omitempty"`
+	CacheSavings  *float64 `json:"cache_savings,omitempty"`
+}
+
 type AIModelSpec struct {
-	ID                string  `json:"id"`
-	Alias             string  `json:"alias,omitempty"`
-	ContextWindow     int     `json:"context_window,omitempty"`
-	SupportsTools     bool    `json:"supports_tools,omitempty"`
-	SupportsVision    bool    `json:"supports_vision,omitempty"`
-	SupportsReasoning bool    `json:"supports_reasoning,omitempty"`
-	InputPrice        float64 `json:"input_price,omitempty"`
-	OutputPrice       float64 `json:"output_price,omitempty"`
-	CacheReadPrice    float64 `json:"cache_read_price,omitempty"`
-	CacheWritePrice   float64 `json:"cache_write_price,omitempty"`
-	Disabled          bool    `json:"disabled,omitempty"`
+	PriceFields       []string `json:"price_fields,omitempty"`
+	PriceUpdatedAt    int64    `json:"price_updated_at,omitempty"`
+	ID                string   `json:"id"`
+	Alias             string   `json:"alias,omitempty"`
+	ContextWindow     int      `json:"context_window,omitempty"`
+	SupportsTools     bool     `json:"supports_tools,omitempty"`
+	SupportsVision    bool     `json:"supports_vision,omitempty"`
+	SupportsReasoning bool     `json:"supports_reasoning,omitempty"`
+	InputPrice        float64  `json:"input_price,omitempty"`
+	OutputPrice       float64  `json:"output_price,omitempty"`
+	CacheReadPrice    float64  `json:"cache_read_price,omitempty"`
+	CacheWritePrice   float64  `json:"cache_write_price,omitempty"`
+	Disabled          bool     `json:"disabled,omitempty"`
 }
 
 type AIProvider struct {
-	ID              string        `json:"id"`
-	Name            string        `json:"name"`
-	Protocol        string        `json:"protocol"`
-	BaseURL         string        `json:"base_url"`
-	HasKey          bool          `json:"has_key"`
-	Enabled         bool          `json:"enabled"`
-	Models          []string      `json:"models"`
-	ModelCatalog    []AIModelSpec `json:"model_catalog,omitempty"`
-	InputPrice      float64       `json:"input_price"`
-	OutputPrice     float64       `json:"output_price"`
-	CacheReadPrice  float64       `json:"cache_read_price,omitempty"`
-	CacheWritePrice float64       `json:"cache_write_price,omitempty"`
-	TimeoutSec      int           `json:"timeout_sec,omitempty"`
+	Accounts         []AIAccount   `json:"accounts,omitempty"`
+	PreferredAccount string        `json:"preferred_account,omitempty"`
+	RequiresAccount  bool          `json:"requires_account,omitempty"`
+	PriceFields      []string      `json:"price_fields,omitempty"`
+	PriceUpdatedAt   int64         `json:"price_updated_at,omitempty"`
+	ID               string        `json:"id"`
+	Name             string        `json:"name"`
+	Protocol         string        `json:"protocol"`
+	BaseURL          string        `json:"base_url"`
+	HasKey           bool          `json:"has_key"`
+	Enabled          bool          `json:"enabled"`
+	Models           []string      `json:"models"`
+	ModelCatalog     []AIModelSpec `json:"model_catalog,omitempty"`
+	InputPrice       float64       `json:"input_price"`
+	OutputPrice      float64       `json:"output_price"`
+	CacheReadPrice   float64       `json:"cache_read_price,omitempty"`
+	CacheWritePrice  float64       `json:"cache_write_price,omitempty"`
+	TimeoutSec       int           `json:"timeout_sec,omitempty"`
 }
 
 type AITarget struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
+	Provider string `json:"provider,omitempty"`
+	Route    string `json:"route,omitempty"`
+	Model    string `json:"model,omitempty"`
 	Weight   int    `json:"weight,omitempty"`
 }
 type AIRoute struct {
@@ -149,6 +225,31 @@ type AIRoute struct {
 	Strategy string     `json:"strategy"`
 	Members  []AITarget `json:"members"`
 }
+type AIAutoGroupSuggestion struct {
+	Key           string     `json:"key"`
+	SuggestedName string     `json:"suggested_name"`
+	Strategy      string     `json:"strategy"`
+	Members       []AITarget `json:"members"`
+	ProviderNames []string   `json:"provider_names"`
+	Exists        bool       `json:"exists"`
+}
+
+// AIProject stores launch preferences only. Paths never enter inference requests.
+type AIProject struct {
+	LaunchModel     string `json:"launch_model,omitempty"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Environment     string `json:"environment"`
+	Directory       string `json:"directory"`
+	Client          string `json:"client"`
+	Source          string `json:"source,omitempty"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	Favorite        bool   `json:"favorite"`
+	LastLaunch      int64  `json:"last_launch,omitempty"`
+	Revision        int64  `json:"revision"`
+}
+
 type AIClientBinding struct {
 	Client          string            `json:"client"`
 	Source          string            `json:"source,omitempty"`
@@ -157,16 +258,28 @@ type AIClientBinding struct {
 	SlotModels      map[string]string `json:"slot_models,omitempty"`
 	Enabled         bool              `json:"enabled"`
 }
+
+// Only non-secret options of clients already managed by this gateway.
+type AIClientSnapshot struct {
+	Client          string            `json:"client"`
+	Model           string            `json:"model"`
+	ReasoningEffort string            `json:"reasoning_effort,omitempty"`
+	SlotModels      map[string]string `json:"slot_models,omitempty"`
+}
+
 type AIConfigProfile struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Description   string            `json:"description,omitempty"`
-	DefaultSource string            `json:"default_source,omitempty"`
-	DefaultModel  string            `json:"default_model,omitempty"`
-	Bindings      []AIClientBinding `json:"bindings,omitempty"`
-	UpdatedAt     int64             `json:"updated_at,omitempty"`
+	Clients       []AIClientSnapshot `json:"clients,omitempty"`
+	ID            string             `json:"id"`
+	Name          string             `json:"name"`
+	Description   string             `json:"description,omitempty"`
+	DefaultSource string             `json:"default_source,omitempty"`
+	DefaultModel  string             `json:"default_model,omitempty"`
+	Bindings      []AIClientBinding  `json:"bindings,omitempty"`
+	UpdatedAt     int64              `json:"updated_at,omitempty"`
 }
 type AIGatewayKey struct {
+	TodayRequests  int      `json:"today_requests,omitempty"`
+	TodayCost      float64  `json:"today_cost,omitempty"`
 	ID             string   `json:"id"`
 	Name           string   `json:"name"`
 	Prefix         string   `json:"prefix"`
@@ -188,8 +301,65 @@ type AIConditionRule struct {
 	HasReasoning    bool   `json:"has_reasoning,omitempty"`
 	MinContextChars int    `json:"min_context_chars,omitempty"`
 	TimeWindow      string `json:"time_window,omitempty"`
+	Weekdays        []int  `json:"weekdays,omitempty"`
+	Project         string `json:"project,omitempty"`
+	Intent          string `json:"intent,omitempty"`
 	TargetSource    string `json:"target_source"`
 	TargetModel     string `json:"target_model,omitempty"`
+}
+type AIIntentConfig struct {
+	Enabled          bool              `json:"enabled"`
+	Mode             string            `json:"mode,omitempty"`
+	ClassifierSource string            `json:"classifier_source,omitempty"`
+	ClassifierModel  string            `json:"classifier_model,omitempty"`
+	TimeoutMs        int               `json:"timeout_ms,omitempty"`
+	IntentTargets    map[string]string `json:"intent_targets,omitempty"`
+}
+type AIRouteSimulationRequest struct {
+	SessionID      string `json:"session_id,omitempty"`
+	Source         string `json:"source,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Client         string `json:"client,omitempty"`
+	RequestedModel string `json:"requested_model,omitempty"`
+	Project        string `json:"project,omitempty"`
+	SampleText     string `json:"sample_text,omitempty"`
+	HasImage       bool   `json:"has_image,omitempty"`
+	HasReasoning   bool   `json:"has_reasoning,omitempty"`
+	ContextChars   int    `json:"context_chars,omitempty"`
+	TimeHM         string `json:"time_hm,omitempty"`
+	Weekday        int    `json:"weekday"` // -1 or omitted: use local weekday; 0..6: Sun..Sat
+	HasWeekday     bool   `json:"has_weekday,omitempty"`
+}
+type AIRouteSimCandidate struct {
+	Rank              int      `json:"rank"`
+	Selected          bool     `json:"selected"`
+	Eliminated        bool     `json:"eliminated"`
+	ProviderID        string   `json:"provider_id"`
+	ProviderName      string   `json:"provider_name"`
+	AccountID         string   `json:"account_id,omitempty"`
+	AccountName       string   `json:"account_name,omitempty"`
+	Model             string   `json:"model"`
+	RoutePath         []string `json:"route_path,omitempty"`
+	State             string   `json:"state"`
+	Reason            string   `json:"reason"`
+	QuotaRemainingPct *float64 `json:"quota_remaining_pct,omitempty"`
+	QuotaSummary      string   `json:"quota_summary,omitempty"`
+	ContextWindow     int      `json:"context_window,omitempty"`
+	EstCostPer1M      *float64 `json:"est_cost_per_1m,omitempty"`
+	AvgLatencyMs      int64    `json:"avg_latency_ms,omitempty"`
+	CooldownSec       int      `json:"cooldown_sec,omitempty"`
+}
+type AIRouteSimulationResult struct {
+	MatchedRule     string                `json:"matched_rule,omitempty"`
+	DetectedIntent  string                `json:"detected_intent,omitempty"`
+	IntentSource    string                `json:"intent_source,omitempty"`
+	EstimatedTokens int                   `json:"estimated_tokens"`
+	EffectiveRoute  string                `json:"effective_route"`
+	Strategy        string                `json:"strategy"`
+	Error           string                `json:"error,omitempty"`
+	Candidates      []AIRouteSimCandidate `json:"candidates"`
+	FallbackPath    []string              `json:"fallback_path"`
+	Steps           []string              `json:"steps"`
 }
 type AIPrivacyRule struct {
 	ID      string `json:"id"`
@@ -198,14 +368,17 @@ type AIPrivacyRule struct {
 	Enabled bool   `json:"enabled"`
 }
 type AIPrivacyConfig struct {
-	Enabled             bool            `json:"enabled"`
-	Action              string          `json:"action,omitempty"`
-	BuiltinAPIKeys      bool            `json:"builtin_api_keys,omitempty"`
-	BuiltinPrivateKeys  bool            `json:"builtin_private_keys,omitempty"`
-	BuiltinEmailPhone   bool            `json:"builtin_email_phone,omitempty"`
-	CustomRules         []AIPrivacyRule `json:"custom_rules,omitempty"`
+	Enabled            bool            `json:"enabled"`
+	Action             string          `json:"action,omitempty"`
+	BuiltinAPIKeys     bool            `json:"builtin_api_keys,omitempty"`
+	BuiltinPrivateKeys bool            `json:"builtin_private_keys,omitempty"`
+	BuiltinEmailPhone  bool            `json:"builtin_email_phone,omitempty"`
+	CustomRules        []AIPrivacyRule `json:"custom_rules,omitempty"`
 }
 type AISettings struct {
+	Projects         []AIProject       `json:"projects,omitempty"`
+	Favorites        []string          `json:"favorites,omitempty"`
+	RecentModels     []string          `json:"recent_models,omitempty"`
 	RetentionDays    int               `json:"retention_days"`
 	DailyBudgetUSD   float64           `json:"daily_budget_usd,omitempty"`
 	MonthlyBudgetUSD float64           `json:"monthly_budget_usd,omitempty"`
@@ -213,6 +386,7 @@ type AISettings struct {
 	Profiles         []AIConfigProfile `json:"profiles,omitempty"`
 	GatewayKeys      []AIGatewayKey    `json:"gateway_keys,omitempty"`
 	ConditionRules   []AIConditionRule `json:"condition_rules,omitempty"`
+	Intent           AIIntentConfig    `json:"intent,omitempty"`
 	Privacy          AIPrivacyConfig   `json:"privacy,omitempty"`
 }
 type AIWorkspace struct {
@@ -221,21 +395,33 @@ type AIWorkspace struct {
 	Settings  AISettings   `json:"settings"`
 }
 type AIEdit struct {
-	Model         string          `json:"model"`
-	ModelSpec     AIModelSpec     `json:"model_spec"`
-	Action        string          `json:"action"`
-	Provider      AIProvider      `json:"provider"`
-	Route         AIRoute         `json:"route"`
-	Settings      AISettings      `json:"settings"`
-	ClientBinding AIClientBinding `json:"client_binding"`
-	Profile       AIConfigProfile `json:"profile"`
-	GatewayKey    AIGatewayKey    `json:"gateway_key"`
-	ConditionRule AIConditionRule `json:"condition_rule"`
-	Privacy       AIPrivacyConfig `json:"privacy"`
-	ID            string          `json:"id"`
-	APIKey        string          `json:"api_key"`
-	ClearKey      bool            `json:"clear_key"`
-	Paused        bool            `json:"paused,omitempty"`
+	Resource        AIResource                `json:"resource,omitempty"`
+	ResourceEnv     string                    `json:"resource_env,omitempty"`
+	ResourceChanges []AIResourceBinding       `json:"resource_changes,omitempty"`
+	ResumeSession   string                    `json:"resume_session,omitempty"`
+	Project         AIProject                 `json:"project"`
+	Account         AIAccount                 `json:"account"`
+	Instance        string                    `json:"instance,omitempty"`
+	UpdatedAt       int64                     `json:"updated_at,omitempty"`
+	Position        int                       `json:"position,omitempty"`
+	Sample          string                    `json:"sample,omitempty"`
+	Model           string                    `json:"model"`
+	ModelSpec       AIModelSpec               `json:"model_spec"`
+	Action          string                    `json:"action"`
+	Provider        AIProvider                `json:"provider"`
+	Route           AIRoute                   `json:"route"`
+	Settings        AISettings                `json:"settings"`
+	ClientBinding   AIClientBinding           `json:"client_binding"`
+	Profile         AIConfigProfile           `json:"profile"`
+	GatewayKey      AIGatewayKey              `json:"gateway_key"`
+	ConditionRule   AIConditionRule           `json:"condition_rule"`
+	Intent          AIIntentConfig            `json:"intent"`
+	Privacy         AIPrivacyConfig           `json:"privacy"`
+	Simulation      *AIRouteSimulationRequest `json:"simulation,omitempty"`
+	ID              string                    `json:"id"`
+	APIKey          string                    `json:"api_key"`
+	ClearKey        bool                      `json:"clear_key"`
+	Paused          bool                      `json:"paused,omitempty"`
 }
 type AIQuotaWindow struct {
 	Name        string  `json:"name"`
@@ -247,58 +433,78 @@ type AIQuotaWindow struct {
 	Aside       bool    `json:"aside,omitempty"`
 }
 type AIProviderQuota struct {
-	ProviderID   string          `json:"provider_id"`
-	ProviderName string          `json:"provider_name"`
-	Supported    bool            `json:"supported"`
-	Plan         string          `json:"plan,omitempty"`
-	Windows      []AIQuotaWindow `json:"windows,omitempty"`
-	Error        string          `json:"error,omitempty"`
+	AccountRevision int64           `json:"account_revision,omitempty"`
+	AccountID       string          `json:"account_id,omitempty"`
+	AccountName     string          `json:"account_name,omitempty"`
+	CheckedAt       int64           `json:"checked_at,omitempty"`
+	ExpiresAt       int64           `json:"expires_at,omitempty"`
+	ProviderID      string          `json:"provider_id"`
+	ProviderName    string          `json:"provider_name"`
+	Supported       bool            `json:"supported"`
+	Plan            string          `json:"plan,omitempty"`
+	Windows         []AIQuotaWindow `json:"windows,omitempty"`
+	Error           string          `json:"error,omitempty"`
 }
 type AIQuotas struct {
 	Providers []AIProviderQuota `json:"providers"`
 }
 type AIRequest struct {
-	Time           int64   `json:"time"`
-	Client         string  `json:"client,omitempty"`
-	Protocol       string  `json:"protocol,omitempty"`
-	Provider       string  `json:"provider"`
-	Route          string  `json:"route"`
-	RequestedModel string  `json:"requested_model,omitempty"`
-	Model          string  `json:"model"`
-	Path           string  `json:"path"`
-	Status         int     `json:"status"`
-	Duration       int64   `json:"duration_ms"`
-	First          int64   `json:"first_byte_ms"`
-	TokensPerSec   float64 `json:"tokens_per_sec,omitempty"`
+	SessionKey string            `json:"session_key,omitempty"`
+	ProjectID  string            `json:"project_id,omitempty"`
+	Context    *AIRequestContext `json:"context,omitempty"`
+	// A validated CLI conversation ID is only returned by explicit launch preview.
+	ResumeID       string     `json:"-"`
+	AccountID      string     `json:"account_id,omitempty"`
+	AccountName    string     `json:"account_name,omitempty"`
+	Billing        *AIBilling `json:"billing,omitempty"`
+	RowID          int64      `json:"row_id,omitempty"`
+	KeyID          string     `json:"key_id,omitempty"`
+	Time           int64      `json:"time"`
+	Client         string     `json:"client,omitempty"`
+	Protocol       string     `json:"protocol,omitempty"`
+	Provider       string     `json:"provider"`
+	Route          string     `json:"route"`
+	RequestedModel string     `json:"requested_model,omitempty"`
+	Model          string     `json:"model"`
+	Path           string     `json:"path"`
+	Status         int        `json:"status"`
+	Duration       int64      `json:"duration_ms"`
+	First          int64      `json:"first_byte_ms"`
+	TokensPerSec   float64    `json:"tokens_per_sec,omitempty"`
+	Input          int64      `json:"input_tokens"`
+	Output         int64      `json:"output_tokens"`
+	CacheRead      int64      `json:"cache_read_tokens,omitempty"`
+	CacheWrite     int64      `json:"cache_write_tokens,omitempty"`
+	Metered        bool       `json:"metered"`
+	Cost           float64    `json:"cost"`
+	Priced         bool       `json:"priced"`
+	Attempts       int        `json:"attempts"`
+	FailoverReason string     `json:"failover_reason,omitempty"`
+	KeyName        string     `json:"key_name,omitempty"`
+	DecisionSteps  []string   `json:"decision_steps,omitempty"`
+}
+type AIDay struct {
+	CacheSavings   float64 `json:"cache_savings,omitempty"`
+	SavingsKnown   int     `json:"savings_known,omitempty"`
+	Day            string  `json:"day"`
+	Count          int     `json:"count"`
+	Failed         int     `json:"failed"`
 	Input          int64   `json:"input_tokens"`
 	Output         int64   `json:"output_tokens"`
 	CacheRead      int64   `json:"cache_read_tokens,omitempty"`
 	CacheWrite     int64   `json:"cache_write_tokens,omitempty"`
-	Metered        bool    `json:"metered"`
 	Cost           float64 `json:"cost"`
-	Priced         bool    `json:"priced"`
-	Attempts       int      `json:"attempts"`
-	FailoverReason string   `json:"failover_reason,omitempty"`
-	KeyName        string   `json:"key_name,omitempty"`
-	DecisionSteps  []string `json:"decision_steps,omitempty"`
-}
-type AIDay struct {
-	Day             string  `json:"day"`
-	Count           int     `json:"count"`
-	Failed          int     `json:"failed"`
-	Input           int64   `json:"input_tokens"`
-	Output          int64   `json:"output_tokens"`
-	CacheRead       int64   `json:"cache_read_tokens,omitempty"`
-	CacheWrite      int64   `json:"cache_write_tokens,omitempty"`
-	Cost            float64 `json:"cost"`
-	Priced          int     `json:"priced"`
-	Metered         int     `json:"metered"`
-	FirstByteSum    int64   `json:"first_byte_sum_ms,omitempty"`
-	FirstByteCount  int     `json:"first_byte_count,omitempty"`
-	SpeedSum        float64 `json:"speed_sum,omitempty"`
-	SpeedCount      int     `json:"speed_count,omitempty"`
+	Priced         int     `json:"priced"`
+	Metered        int     `json:"metered"`
+	FirstByteSum   int64   `json:"first_byte_sum_ms,omitempty"`
+	FirstByteCount int     `json:"first_byte_count,omitempty"`
+	SpeedSum       float64 `json:"speed_sum,omitempty"`
+	SpeedCount     int     `json:"speed_count,omitempty"`
 }
 type AIBreakdown struct {
+	Label          string  `json:"label,omitempty"`
+	Priced         int     `json:"priced"`
+	Metered        int     `json:"metered"`
 	Key            string  `json:"key"`
 	Count          int     `json:"count"`
 	Failed         int     `json:"failed"`
@@ -312,11 +518,32 @@ type AIBreakdown struct {
 	AvgFirstByteMs int64   `json:"avg_first_byte_ms,omitempty"`
 	AvgSpeed       float64 `json:"avg_speed,omitempty"`
 }
+type AIHistoryFilter struct {
+	View            string `json:"view,omitempty"`
+	Client          string `json:"client,omitempty"`
+	ProjectID       string `json:"project_id,omitempty"`
+	SnapshotID      int64  `json:"snapshot_id,omitempty"`
+	CompactionsOnly bool   `json:"compactions_only,omitempty"`
+	Dimension       string `json:"dimension"`
+	Value           string `json:"value"`
+	Query           string `json:"query"`
+	Failed          bool   `json:"failed"`
+	BeforeTime      int64  `json:"before_time"`
+	BeforeID        int64  `json:"before_id"`
+	Limit           int    `json:"-"`
+	PageOnly        bool   `json:"-"`
+	SummaryDays     int    `json:"-"`
+}
 type AIHistory struct {
-	Recent     []AIRequest   `json:"recent"`
-	Days       []AIDay       `json:"days"`
-	ByClient   []AIBreakdown `json:"by_client,omitempty"`
-	ByModel    []AIBreakdown `json:"by_model,omitempty"`
-	ByProvider []AIBreakdown `json:"by_provider,omitempty"`
-	ByRoute    []AIBreakdown `json:"by_route,omitempty"`
+	Sessions   *AISessionPage `json:"sessions,omitempty"`
+	ByAccount  []AIBreakdown  `json:"by_account,omitempty"`
+	NextTime   int64          `json:"next_time,omitempty"`
+	NextID     int64          `json:"next_id,omitempty"`
+	ByKey      []AIBreakdown  `json:"by_key,omitempty"`
+	Recent     []AIRequest    `json:"recent"`
+	Days       []AIDay        `json:"days"`
+	ByClient   []AIBreakdown  `json:"by_client,omitempty"`
+	ByModel    []AIBreakdown  `json:"by_model,omitempty"`
+	ByProvider []AIBreakdown  `json:"by_provider,omitempty"`
+	ByRoute    []AIBreakdown  `json:"by_route,omitempty"`
 }

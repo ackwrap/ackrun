@@ -31,6 +31,9 @@ func (a *AIGateway) Status() model.AIStatus {
 			var lastUsed map[string]int64
 			if a.active != nil {
 				lastUsed = a.active.KeyLastUsedSnapshot()
+				a.active.FillUsage(w.Settings.GatewayKeys)
+			} else if err == nil {
+				err = a.db.AIKeyUsageToday(w.Settings.GatewayKeys)
 			}
 			for i := range w.Settings.GatewayKeys {
 				w.Settings.GatewayKeys[i].KeyHash = ""
@@ -75,9 +78,43 @@ func (a *AIGateway) Start(cfg model.AIStart) (model.AIStatus, string) {
 	if a.active != nil {
 		return model.AIStatus{}, "AI_RUNNING"
 	}
+	a.pools = make(map[string]*gateway.AccountPool)
+	defer func() {
+		if a.active == nil {
+			a.pools = nil
+		}
+	}()
 	plan, code := a.resolve(cfg)
 	if code != "" {
 		return model.AIStatus{}, code
+	}
+	if !hasAvailableAccount(plan) {
+		return model.AIStatus{}, "AI_ACCOUNT_UNAVAILABLE"
+	}
+	w, err := a.workspace()
+	if err != nil || a.db.AIKeyUsageToday(w.Settings.GatewayKeys) != nil {
+		return model.AIStatus{}, "AI_STORE"
+	}
+	bindings, code := a.bindingPlans(w.Settings.ClientBindings)
+	if code != "" {
+		return model.AIStatus{}, code
+	}
+	for _, target := range bindings {
+		if !target.ValidForPort(cfg.Port) {
+			return model.AIStatus{}, "AI_INVALID"
+		}
+	}
+	for _, rule := range w.Settings.ConditionRules {
+		if !rule.Enabled {
+			continue
+		}
+		target, code := a.resolve(model.AIStart{Source: rule.TargetSource, Model: rule.TargetModel})
+		if code != "" {
+			return model.AIStatus{}, code
+		}
+		if !target.ValidForPort(cfg.Port) {
+			return model.AIStatus{}, "AI_INVALID"
+		}
 	}
 	server, key, code := gateway.ListenPlan(plan, cfg.Port, a.recorder())
 	if code != "" {
@@ -87,6 +124,7 @@ func (a *AIGateway) Start(cfg model.AIStart) (model.AIStatus, string) {
 	a.active = server
 	server.SetLiveEventHook(a.emit)
 	a.syncGatewayRuntimeLocked()
+	server.RestoreKeyUsage(w.Settings.GatewayKeys)
 	logging.Info("ai.gateway.start", "Started local AI gateway")
 	status := server.Status()
 	a.emit("ai.gateway", gatewayEventPayload(status))
@@ -118,6 +156,8 @@ func (a *AIGateway) stop(closing bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.closed = a.closed || closing
+	a.pools = nil
+	a.cancelAuthorization()
 	if a.active != nil {
 		a.active.Close()
 		a.active = nil

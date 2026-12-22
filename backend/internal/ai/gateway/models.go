@@ -156,7 +156,15 @@ func (s *Server) Models(parent context.Context) (model.AIModels, string) {
 	detach := context.AfterFunc(s.lifetime, cancel)
 	defer detach()
 	plan := s.plan.Load()
-	result, _, code := fetchModelsPage(ctx, &s.client, plan.Entries[0], s.instance)
+	leaf, ok := plan.FirstLeaf()
+	if !ok {
+		return empty, "AI_CHANGED"
+	}
+	entry, ok := leaf.SelectAccount(s.currentTime())
+	if !ok {
+		return empty, "AI_ACCOUNT_UNAVAILABLE"
+	}
+	result, _, code := fetchModelsPage(ctx, &s.client, entry, s.instance)
 	if code != "" {
 		return empty, code
 	}

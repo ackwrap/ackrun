@@ -12,7 +12,7 @@ import (
 )
 
 // SSE frame reading adapted from yetone/magpie internal/gateway/sse.go
-// at f1ba51c1bd1151756d1f9b7c79ba2ed0ed2c4335 (MIT, see Magpie-LICENSE.txt).
+// at f1ba51c1bd1151756d1f9b7c79ba2ed0ed2c4335 (MIT, see AI-Gateway-LICENSE.txt).
 const maxTranslateEventBytes = 4 << 20
 
 var errSSEEventTooLarge = errors.New("SSE event exceeds size limit")

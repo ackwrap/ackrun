@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
+import 'package:ackwrap_desktop/ai_workbench/ai_client_environment.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_client_integrator.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/ai_workbench/ai_workbench_page.dart';
@@ -8,7 +9,582 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+part 'ai_resource_library_cases.dart';
+
+class _ProjectPlatform extends AiClientPlatform {
+  _ProjectPlatform(this.integrator);
+  final AiClientIntegrator integrator;
+  int listed = 0;
+  String? folder;
+  bool reject = false;
+  final requests = <AiProjectLaunch>[];
+  @override
+  bool get supportsWsl => true;
+  @override
+  Future<List<String>> distributions() async {
+    listed++;
+    return ['Ubuntu', 'Unavailable'];
+  }
+
+  @override
+  Future<AiClientIntegrator> wslIntegrator(String name) async {
+    if (name != 'Ubuntu') throw const FormatException();
+    return integrator;
+  }
+
+  @override
+  Future<void> openConfigDirectory(String configPath) async {
+    folder = configPath;
+  }
+
+  @override
+  Future<void> launch(AiProjectLaunch request) async {
+    if (reject) throw const FileSystemException();
+    requests.add(request);
+  }
+}
+
 void main() {
+  _resourceLibraryTests();
+  for (final width in [380.0, 1100.0]) {
+    testWidgets('Projects keep WSL independent and retry safely at $width', (
+      tester,
+    ) async {
+      final initial = desktopLocale;
+      initializeDesktopLanguage([Locale(width < 500 ? 'zh' : 'en')]);
+      addTearDown(() => initializeDesktopLanguage([initial]));
+      await tester.binding.setSurfaceSize(Size(width, 840));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final root = Directory.systemTemp.createTempSync('ackwrap_ai_projects_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final native = AiClientIntegrator(
+        homeDirectoryOverride: Directory('${root.path}/native')..createSync(),
+      );
+      final wsl = AiClientIntegrator(
+        homeDirectoryOverride: Directory('${root.path}/wsl')..createSync(),
+        inspectBinary: (client) async => (
+          installed: true,
+          version: 'demo 1.0',
+          path: '/usr/bin/${client.id}',
+        ),
+      );
+      final platform = _ProjectPlatform(wsl);
+      await wsl.applyTogether([
+        await wsl.preview(
+          const AiClientApplyRequest(
+            client: AiCliClient.codex,
+            mode: AiClientMode.gateway,
+            model: 'demo',
+            gatewayRunning: true,
+            gatewayPort: 3426,
+            gatewayProtocol: 'openai',
+            gatewayAccessKey: 'fixture',
+          ),
+        ),
+      ], gatewayInstance: 'demo');
+      final config = File((await wsl.inspect(AiCliClient.codex)).configPath);
+      final original = config.readAsStringSync();
+      Map<String, dynamic>? project;
+      var saves = 0, launches = 0;
+      var instance = 'demo';
+      var running = true;
+      var allowResume = false;
+      const firstKey = 'abcdefabcdefabcdefabcdefabcdefab';
+      const uuid = '20262026-0000-4000-b000-000000000007';
+      final reports = <Map>[];
+      const stats = {
+        'requests': 2,
+        'input_tokens': 1000,
+        'input_samples': 1,
+        'cache_read_tokens': 250,
+        'cache_read_samples': 1,
+        'cache_hits': 250,
+        'cache_base': 1000,
+        'compactions': 1,
+      };
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        if (route == ManagementRoute.getAiHistory) {
+          return {'days': [], 'recent': []};
+        }
+        if (route == ManagementRoute.postAiHistory && body is Map) {
+          reports.add(body);
+          if (body['view'] != 'sessions') return {'recent': []};
+          final next = body['before_id'] == 42;
+          return {
+            'sessions': {
+              'total': 2,
+              'summary': stats,
+              'snapshot_id': 48,
+              'items': [
+                {
+                  ...stats,
+                  'first': 2000,
+                  'can_resume': !next,
+                  'latest': {
+                    'session_key': next ? 'other' : firstKey,
+                    'client': 'codex',
+                    'project_id': 'project',
+                    'model': 'demo',
+                    'provider': 'Fixture',
+                    'time': 5000,
+                    'status': 200,
+                    'input_tokens': 750,
+                    'cache_read_tokens': 250,
+                    'context': {
+                      'window': 4000,
+                      'input_known': true,
+                      'cache_read_known': true,
+                      'parts': {'system': 400, 'prompt': 600},
+                    },
+                  },
+                  'points': [
+                    {'time': 2000},
+                    {'time': 3000, 'input': 3000, 'compacted': true},
+                    {'time': 5000, 'input': 1000, 'inferred': true},
+                  ],
+                },
+              ],
+            },
+            if (!next) ...{'next_time': 5000, 'next_id': 42},
+          };
+        }
+        if (route == ManagementRoute.postAiPreview &&
+            body is Map &&
+            body['action'] == 'project_launch_preview') {
+          if (project?['source'] == '') return {'project': project};
+          if (body.containsKey('resume_session')) {
+            expect(body['resume_session'], firstKey);
+          }
+          return {
+            'project': project,
+            'instance': instance,
+            'port': 3426,
+            if (allowResume && body['resume_session'] == firstKey)
+              'resume_id': uuid,
+          };
+        }
+        if (route == ManagementRoute.postAiWorkspace && body is Map) {
+          switch (body['action']) {
+            case 'project_save':
+              if (++saves == 1) {
+                throw const ApiException(
+                  'Duplicate',
+                  code: 'AI_PROJECT_DUPLICATE',
+                );
+              }
+              project = {
+                ...Map<String, dynamic>.from(body['project'] as Map),
+                'id': 'project',
+                'revision': saves,
+                'launch_model': (body['project'] as Map)['source'] == ''
+                    ? ''
+                    : 'ackwrap-project-test',
+              };
+            case 'project_launched':
+              launches++;
+              project = {...project!, 'last_launch': 1000};
+            case 'project_remove':
+              project = null;
+          }
+        }
+        return {
+          'available': true,
+          'running': running,
+          if (running) 'port': 3426,
+          if (running) 'protocol': 'openai',
+          if (running) 'source': 'p1',
+          if (running) 'instance': instance,
+          'requests': 0,
+          'failed': 0,
+          'metered': 0,
+          'input_tokens': 0,
+          'output_tokens': 0,
+          'workspace': {
+            'providers': [
+              {
+                'id': 'p1',
+                'name': 'Fixture',
+                'protocol': 'openai',
+                'models': ['demo'],
+                'enabled': true,
+              },
+            ],
+            'routes': [],
+            'settings': {
+              'retention_days': 30,
+              'projects': [?project],
+            },
+          },
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(
+                call: call,
+                clientPlatform: platform,
+                clientIntegrator: native,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder key(String id) => find.byKey(ValueKey(id));
+      Future<void> tap(String id) async {
+        final target = key(id);
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('ai-tab-clients');
+      expect(platform.listed, 0);
+      expect(find.text('/usr/bin/codex'), findsNothing);
+      await tap('ai-env-refresh');
+      await tap('ai-env-wsl:Unavailable');
+      expect(find.text(strings.aiEnvironmentFailed), findsOneWidget);
+      expect(find.text('/usr/bin/codex'), findsNothing);
+      await tap('ai-env-wsl:Ubuntu');
+      expect(find.text('/usr/bin/codex'), findsOneWidget);
+      expect(find.text(strings.aiEnvironmentFailed), findsNothing);
+      await tap('ai-cli-folder-codex');
+      expect(platform.folder, config.path);
+      await tap('ai-cli-guide-codex');
+      expect(find.text(strings.aiCliGuideHint), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, strings.aiClose).last);
+      await tester.pumpAndSettle();
+      await tap('ai-project-add');
+      await tester.enterText(key('ai-project-name'), 'Sample');
+      await tester.enterText(key('ai-project-directory'), 'relative');
+      await tap('ai-project-save');
+      expect(find.text(strings.aiProjectInvalid), findsOneWidget);
+      expect(saves, 0);
+      await tester.enterText(key('ai-project-directory'), '/home/user/sample');
+      await tap('ai-project-target');
+      await tap('ai-picker-model-p1-demo');
+      await tap('ai-project-save');
+      expect(find.text(strings.aiProjectDuplicate), findsOneWidget);
+      await tap('ai-project-save');
+      expect(project?['source'], 'p1');
+      expect(project?['model'], 'demo');
+      expect(project?['environment'], 'wsl:Ubuntu');
+      await tap('ai-project-edit-project');
+      await tester.enterText(key('ai-project-name'), 'Cancelled change');
+      await tester.tap(find.widgetWithText(TextButton, strings.cancel).last);
+      await tester.pumpAndSettle();
+      expect(project?['name'], 'Sample');
+      expect(saves, 2);
+      await tap('ai-project-favorite-project');
+      expect(project?['favorite'], isTrue);
+      await tap('ai-env-native');
+      expect(key('ai-project-row-project'), findsNothing);
+      await tap('ai-env-wsl:Ubuntu');
+      config.writeAsStringSync('$original\n# edited\n');
+      await tap('ai-project-launch-project');
+      expect(find.text(strings.aiProjectConnect), findsOneWidget);
+      expect(platform.requests, isEmpty);
+      config.writeAsStringSync(original);
+      instance = 'restarted';
+      await tap('ai-project-favorite-project');
+      await tap('ai-project-launch-project');
+      expect(find.text(strings.aiProjectConnect), findsOneWidget);
+      expect(platform.requests, isEmpty);
+      instance = 'demo';
+      await tap('ai-project-favorite-project');
+      platform.reject = true;
+      await tap('ai-project-launch-project');
+      expect(find.text(strings.aiProjectLaunchFailed), findsOneWidget);
+      expect(launches, 0);
+      platform.reject = false;
+      await tap('ai-project-launch-project');
+      expect(find.text(strings.aiProjectSubmitted), findsOneWidget);
+      expect(launches, 1);
+      expect(platform.requests.single.directory, '/home/user/sample');
+      expect(platform.requests.single.model, 'ackwrap-project-test');
+      expect(platform.requests.single.executable, '/usr/bin/codex');
+      await tap('ai-project-sessions-project');
+      expect(reports.last['project_id'], 'project');
+      expect(find.textContaining('25.0%'), findsWidgets);
+      await tap('ai-session-next');
+      expect(reports.last['before_time'], 5000);
+      expect(reports.last['snapshot_id'], 48);
+      await tap('ai-session-expand-other');
+      expect(key('ai-session-resume-other'), findsNothing);
+      await tap('ai-session-prev');
+      expect(reports.last.containsKey('before_id'), isFalse);
+      await tap('ai-session-expand-$firstKey');
+      expect(find.text(strings.aiSessionParts), findsOneWidget);
+      expect(find.textContaining('(25.0%)'), findsOneWidget);
+      await tap('ai-session-resume-$firstKey');
+      await tester.tap(find.widgetWithText(TextButton, strings.cancel).last);
+      await tester.pumpAndSettle();
+      expect(launches, 1);
+      await tap('ai-session-resume-$firstKey');
+      await tap('ai-session-confirm');
+      expect(find.text(strings.aiSessionUnavailable), findsOneWidget);
+      expect(platform.requests, hasLength(1));
+      allowResume = true;
+      await tap('ai-session-resume-$firstKey');
+      await tap('ai-session-confirm');
+      expect(launches, 2);
+      expect(platform.requests.last.environment, 'wsl:Ubuntu');
+      expect(platform.requests.last.arguments, [
+        'resume',
+        uuid,
+        '--model',
+        'ackwrap-project-test',
+      ]);
+      await tap('ai-session-events-$firstKey');
+      expect(reports.last['dimension'], 'session');
+      expect(reports.last['value'], firstKey);
+      expect(reports.last['compactions_only'], isTrue);
+      await tap('ai-tab-clients');
+      expect(config.readAsStringSync(), original);
+      await tap('ai-project-edit-project');
+      await tap('ai-project-reset');
+      await tap('ai-project-client-claude');
+      running = false;
+      await tap('ai-project-save');
+      expect(project?['source'], '');
+      expect(project?['client'], 'claude');
+      await tap('ai-project-launch-project');
+      expect(launches, 3);
+      expect(platform.requests.last.client, AiCliClient.claudeCode);
+      expect(platform.requests.last.arguments, isEmpty);
+      expect(config.readAsStringSync(), original);
+      await tap('ai-project-remove-project');
+      await tester.tap(find.widgetWithText(TextButton, strings.cancel).last);
+      await tester.pumpAndSettle();
+      expect(key('ai-project-row-project'), findsOneWidget);
+      await tap('ai-project-remove-project');
+      await tap('ai-project-remove-confirm');
+      expect(key('ai-project-row-project'), findsNothing);
+      expect(config.existsSync(), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+    testWidgets(
+      'Provider accounts preserve disabled state, retry authorization and check quotas at $width',
+      (tester) async {
+        final initial = desktopLocale;
+        initializeDesktopLanguage([Locale(width < 500 ? 'zh' : 'en')]);
+        addTearDown(() => initializeDesktopLanguage([initial]));
+        await tester.binding.setSurfaceSize(Size(width, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final home = Directory.systemTemp.createTempSync('ackwrap_accounts_');
+        addTearDown(() => home.deleteSync(recursive: true));
+        var enabled = true, checks = 0, revision = 1, spareRevision = 1;
+        final phases = <String>[];
+        Future<Object?> call(
+          ManagementRoute route, {
+          Object? body,
+          Map<String, String>? query,
+        }) async {
+          if (route == ManagementRoute.getAiHistory) {
+            return {'recent': [], 'days': []};
+          }
+          if (route == ManagementRoute.postAiWorkspace) {
+            final edit = body as Map;
+            expect(edit['action'], 'account_save');
+            expect(edit.containsKey('api_key'), isFalse);
+            enabled = edit['account']['enabled'] as bool;
+            revision++;
+          }
+          if (route == ManagementRoute.postAiAuthorize) {
+            final input = body as Map;
+            phases.add(input['action'] as String);
+            if (input['action'] == 'begin') {
+              expect(input['account_id'], 'a');
+              expect(input['revision'], 2);
+              return {
+                'flow_id': 'test-flow',
+                'url': 'https://openrouter.ai/auth?code_challenge=fixture',
+              };
+            }
+            expect(input['flow_id'], 'test-flow');
+            if (input['action'] == 'complete') {
+              if (input['code'] == 'invalid') {
+                throw const ApiException(
+                  'fixture',
+                  code: 'AI_AUTH_FAILED',
+                  statusCode: 502,
+                );
+              }
+              expect(input['code'], 'approved');
+              revision++;
+              return {'saved': true};
+            }
+            return {'cancelled': true};
+          }
+          if (route == ManagementRoute.getAiQuotas) {
+            checks++;
+            if (checks == 3) spareRevision++;
+            return {
+              'providers': [
+                {
+                  'provider_id': 'p',
+                  'provider_name': 'Fixture',
+                  'account_id': 'a',
+                  'account_revision': revision,
+                  'account_name': 'Primary',
+                  'error': 'AI_ACCOUNT_DISABLED',
+                },
+                {
+                  'provider_id': 'p',
+                  'provider_name': 'Fixture',
+                  'account_id': 'b',
+                  'account_revision': spareRevision,
+                  'account_name': 'Spare',
+                  if (checks == 3) 'error': 'AI_ACCOUNT_CHANGED',
+                  'supported': checks != 3,
+                  'windows': checks == 1 || checks == 3
+                      ? []
+                      : [
+                          {
+                            'name': 'Daily',
+                            'used_percent': 100,
+                            'resets_at': DateTime.now()
+                                .add(const Duration(minutes: 8))
+                                .millisecondsSinceEpoch,
+                          },
+                          {
+                            'name': 'Previous',
+                            'used_percent': 100,
+                            'resets_at':
+                                DateTime.now()
+                                    .subtract(const Duration(hours: 1))
+                                    .millisecondsSinceEpoch ~/
+                                1000,
+                          },
+                        ],
+                },
+              ],
+            };
+          }
+          return {
+            'available': true,
+            'running': false,
+            'workspace': {
+              'providers': [
+                {
+                  'id': 'p',
+                  'name': 'Fixture',
+                  'enabled': true,
+                  'protocol': 'openai',
+                  'base_url': 'https://openrouter.ai/api/v1',
+                  'models': ['model'],
+                  'preferred_account': 'a',
+                  'has_key': true,
+                  'requires_account': true,
+                  'accounts': [
+                    {
+                      'id': 'a',
+                      'name': 'Primary',
+                      'kind': 'openrouter_oauth',
+                      'enabled': enabled,
+                      'revision': revision,
+                    },
+                    {
+                      'id': 'b',
+                      'name': 'Spare',
+                      'kind': 'api_key',
+                      'enabled': true,
+                      'revision': spareRevision,
+                    },
+                  ],
+                },
+              ],
+              'routes': [],
+            },
+          };
+        }
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ackwrapTheme(Brightness.dark),
+            home: Scaffold(
+              body: AiWorkbenchPage(
+                call: call,
+                clientIntegrator: AiClientIntegrator(
+                  homeDirectoryOverride: home,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Future<void> tap(Finder target) async {
+          await tester.ensureVisible(target);
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+
+        await tap(find.byKey(const ValueKey('ai-tab-providers')));
+        await tap(find.textContaining(strings.aiAccountSelected));
+        await tap(find.byKey(const ValueKey('ai-account-toggle-a')));
+        expect(enabled, isFalse);
+        expect(
+          find.text('${strings.aiAccountSelected} · Spare'),
+          findsOneWidget,
+        );
+        await tap(find.byKey(const ValueKey('ai-reauthorize-a')));
+        await tap(find.text(strings.aiAuthBegin));
+        expect(find.byKey(const ValueKey('ai-auth-code')), findsOneWidget);
+        await tap(find.text(strings.cancel).last);
+        expect(phases, ['begin', 'cancel']);
+        await tap(find.byKey(const ValueKey('ai-reauthorize-a')));
+        await tap(find.text(strings.aiAuthBegin));
+        final field = find.byKey(const ValueKey('ai-auth-code'));
+        await tester.enterText(field, 'invalid');
+        await tap(find.text(strings.aiSave).last);
+        expect(find.text(strings.aiAuthFailed), findsOneWidget);
+        await tester.enterText(field, 'approved');
+        await tap(find.text(strings.aiSave).last);
+        expect(phases, ['begin', 'cancel', 'begin', 'complete', 'complete']);
+        expect(revision, 3);
+        expect(
+          find.text('${strings.aiAccountSelected} · Spare'),
+          findsOneWidget,
+        );
+        await tap(find.byKey(const ValueKey('ai-tab-usage')));
+        expect(checks, 0);
+        await tap(find.byKey(const ValueKey('ai-quotas-check')));
+        expect(checks, 1);
+        expect(find.text(strings.aiQuotaUnknown), findsOneWidget);
+        expect(find.text(strings.aiDisabled), findsWidgets);
+        await tap(find.byKey(const ValueKey('ai-quotas-check')));
+        expect(find.text(strings.aiQuotaExhausted), findsOneWidget);
+        expect(find.text(strings.aiResetSoon), findsOneWidget);
+        expect(find.text(strings.aiResetPassed), findsOneWidget);
+        await tap(find.byKey(const ValueKey('ai-tab-providers')));
+        await tester.pump(const Duration(minutes: 1));
+        expect(find.textContaining(strings.aiResetSoon), findsOneWidget);
+        expect(checks, 2);
+        await tap(find.byKey(const ValueKey('ai-tab-usage')));
+        await tap(find.byKey(const ValueKey('ai-quotas-check')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        expect(find.text(strings.aiAccountChanged), findsOneWidget);
+        expect(find.text(strings.aiQuotaExhausted), findsNothing);
+        expect(checks, 3);
+        await tap(find.byKey(const ValueKey('ai-quotas-check')));
+        expect(find.text(strings.aiAccountChanged), findsNothing);
+        expect(find.text(strings.aiQuotaExhausted), findsOneWidget);
+        expect(checks, 4);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   for (final width in [380.0, 1120.0]) {
     testWidgets(
       'Local gateway validates, retries, starts and stops at $width',
@@ -99,10 +675,7 @@ void main() {
           MaterialApp(
             theme: ackwrapTheme(Brightness.dark),
             home: Scaffold(
-              body: AiWorkbenchPage(
-                call: call,
-                clientIntegrator: integrator,
-              ),
+              body: AiWorkbenchPage(call: call, clientIntegrator: integrator),
             ),
           ),
         );
@@ -275,7 +848,10 @@ void main() {
         await tapKey('ai-cli-apply-btn');
 
         expect(find.text(strings.aiCliStatusGateway), findsOneWidget);
-        expect(find.byKey(const ValueKey('ai-cli-restore-claude')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('ai-cli-restore-claude')),
+          findsOneWidget,
+        );
 
         // Stopping gateway warns about dependent Claude Code client.
         await tapText(strings.aiStop);
@@ -288,7 +864,10 @@ void main() {
 
         // Restore backup removes dependency and clears backup button.
         await tapKey('ai-cli-restore-claude');
-        expect(find.byKey(const ValueKey('ai-cli-restore-claude')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('ai-cli-restore-claude')),
+          findsNothing,
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -314,7 +893,8 @@ void main() {
         Object? body,
         Map<String, String>? query,
       }) async {
-        if (route == ManagementRoute.getAiHistory) {
+        if (route == ManagementRoute.getAiHistory ||
+            route == ManagementRoute.postAiHistory) {
           historyQueries.add(query);
           return {
             'days': [
@@ -411,10 +991,7 @@ void main() {
           theme: ackwrapTheme(Brightness.dark),
           home: Scaffold(
             body: AckwrapToastHost(
-              child: AiWorkbenchPage(
-                call: call,
-                clientIntegrator: integrator,
-              ),
+              child: AiWorkbenchPage(call: call, clientIntegrator: integrator),
             ),
           ),
         ),
@@ -467,7 +1044,11 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-history')));
       await tester.tap(find.byKey(const ValueKey('ai-tab-history')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, 'codex');
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-history-search')),
+        'codex',
+      );
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       expect(find.text('alias-fast → gpt-5'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -560,10 +1141,7 @@ void main() {
           theme: ackwrapTheme(Brightness.dark),
           home: Scaffold(
             body: AckwrapToastHost(
-              child: AiWorkbenchPage(
-                call: call,
-                clientIntegrator: integrator,
-              ),
+              child: AiWorkbenchPage(call: call, clientIntegrator: integrator),
             ),
           ),
         ),
@@ -601,7 +1179,9 @@ void main() {
       await tester.pumpAndSettle();
       // Model picker shows route group + reasoning filter + model metadata
       expect(find.byKey(const ValueKey('ai-picker-route-r1')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('ai-picker-filter-reasoning')));
+      await tester.tap(
+        find.byKey(const ValueKey('ai-picker-filter-reasoning')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ai-picker-model-p1-gpt-5')));
       await tester.pumpAndSettle();
@@ -609,6 +1189,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ai-cli-quick-apply-btn')));
       await tester.pumpAndSettle();
 
+      final binding = savedPayloads.lastWhere(
+        (p) => p['action'] == 'client_binding',
+      );
+      expect(binding['client_binding'], containsPair('source', 'p1'));
+      expect(binding['client_binding'], containsPair('model', 'gpt-5'));
+      expect(binding['instance'], 'p2-instance');
       expect(find.text(strings.aiCliRestartHint), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -637,7 +1223,9 @@ void main() {
         if (route == ManagementRoute.postAiWorkspace && body is Map) {
           switch (body['action']) {
             case 'client_binding':
-              final b = Map<String, dynamic>.from(body['client_binding'] as Map);
+              final b = Map<String, dynamic>.from(
+                body['client_binding'] as Map,
+              );
               bindings.removeWhere((e) => e['client'] == b['client']);
               bindings.add(b);
             case 'profile_save':
@@ -698,10 +1286,7 @@ void main() {
           theme: ackwrapTheme(Brightness.dark),
           home: Scaffold(
             body: AckwrapToastHost(
-              child: AiWorkbenchPage(
-                call: call,
-                clientIntegrator: integrator,
-              ),
+              child: AiWorkbenchPage(call: call, clientIntegrator: integrator),
             ),
           ),
         ),
@@ -732,12 +1317,13 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('ai-profile-save-submit')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('ai-profile-card-prof-1')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ai-profile-card-prof-1')),
+        findsOneWidget,
+      );
 
       // 2. Gateway settings tab: create named key and display one-time secret
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('ai-tab-settings')),
-      );
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-settings')));
       await tester.tap(find.byKey(const ValueKey('ai-tab-settings')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ai-gateway-key-create')));
@@ -751,7 +1337,10 @@ void main() {
       expect(find.text('ak_gw_test1234567890synthetic'), findsOneWidget);
       await tester.tap(find.text(strings.aiClose));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('ai-gateway-key-key-1')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ai-gateway-key-key-1')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -890,10 +1479,7 @@ void main() {
           theme: ackwrapTheme(Brightness.dark),
           home: Scaffold(
             body: AckwrapToastHost(
-              child: AiWorkbenchPage(
-                call: call,
-                clientIntegrator: integrator,
-              ),
+              child: AiWorkbenchPage(call: call, clientIntegrator: integrator),
             ),
           ),
         ),
@@ -906,10 +1492,16 @@ void main() {
       // Routes tab shows topology, cooldown 35s, responding state, decision steps & pause button
       await tester.tap(find.byKey(const ValueKey('ai-tab-routes')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('ai-route-topology-section')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ai-route-topology-section')),
+        findsOneWidget,
+      );
       expect(find.text(strings.aiRouteStateCooldown(35)), findsOneWidget);
       expect(find.text(strings.aiRouteStateResponding), findsOneWidget);
-      expect(find.textContaining('attempt 1: Kimi/kimi-for-coding -> 429'), findsOneWidget);
+      expect(
+        find.textContaining('attempt 1: Kimi/kimi-for-coding -> 429'),
+        findsOneWidget,
+      );
 
       await tester.ensureVisible(
         find.byKey(const ValueKey('ai-seat-toggle-pa|kimi-for-coding')),
@@ -937,13 +1529,16 @@ void main() {
       final now = DateTime.now();
       final today = now.toIso8601String().substring(0, 10);
       final reqTime = now.millisecondsSinceEpoch;
+      Map? historyFilter;
 
       Future<Object?> call(
         ManagementRoute route, {
         Object? body,
         Map<String, String>? query,
       }) async {
-        if (route == ManagementRoute.getAiHistory) {
+        if (route == ManagementRoute.postAiHistory) historyFilter = body as Map;
+        if (route == ManagementRoute.getAiHistory ||
+            route == ManagementRoute.postAiHistory) {
           return {
             'days': [
               {
@@ -957,6 +1552,17 @@ void main() {
                 'cost': 1.5,
                 'priced': 5,
                 'metered': 5,
+              },
+            ],
+            'by_account': [
+              {
+                'key': 'acct-fixture',
+                'label': 'Anthropic · Fixture team',
+                'count': 5,
+                'priced': 5,
+                'metered': 5,
+                'failed': 1,
+                'cost': 1.5,
               },
             ],
             'by_model': [
@@ -973,16 +1579,23 @@ void main() {
               },
             ],
             'by_client': [
-              {
-                'key': 'claude-code',
-                'count': 5,
-                'failed': 1,
-                'cost': 1.5,
-              },
+              {'key': 'claude-code', 'count': 5, 'failed': 1, 'cost': 1.5},
             ],
             'recent': [
               {
                 'time': reqTime,
+                'account_id': 'acct-fixture',
+                'account_name': 'Fixture team',
+                'billing': {
+                  'reported_input': 1000,
+                  'included_cache': 0,
+                  'rates': {
+                    'input': 1.0,
+                    'output': 2.0,
+                    'cache_read': 0.0,
+                    'cache_write': 1.5,
+                  },
+                },
                 'client': 'claude-code',
                 'key_name': 'DevKey',
                 'protocol': 'anthropic',
@@ -995,10 +1608,17 @@ void main() {
                 'duration_ms': 620,
                 'first_byte_ms': 180,
                 'tokens_per_sec': 42.5,
+                'session_key': '0123456789abcdef',
+                'context': {
+                  'input_known': true,
+                  'output_known': true,
+                  'cache_read_known': true,
+                  'window': 8000,
+                  'parts': {'system': 200, 'history': 1800},
+                },
                 'input_tokens': 1000,
                 'output_tokens': 400,
                 'cache_read_tokens': 1000,
-                'cache_write_tokens': 200,
                 'metered': true,
                 'cost': 1.5,
                 'priced': true,
@@ -1038,10 +1658,7 @@ void main() {
           theme: ackwrapTheme(Brightness.dark),
           home: Scaffold(
             body: AckwrapToastHost(
-              child: AiWorkbenchPage(
-                call: call,
-                clientIntegrator: integrator,
-              ),
+              child: AiWorkbenchPage(call: call, clientIntegrator: integrator),
             ),
           ),
         ),
@@ -1051,8 +1668,32 @@ void main() {
       // Switch to Usage tab
       await tester.tap(find.byKey(const ValueKey('ai-tab-usage')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('ai-budget-cache-card')), findsOneWidget);
-      expect(find.text('50.0%'), findsOneWidget); // 1000 / (1000 + 1000) cache hit rate
+      expect(
+        find.byKey(const ValueKey('ai-budget-cache-card')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('45.5%'),
+        findsOneWidget,
+      ); // Reads / (uncached + reads + writes)
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-usage-dim-account')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-usage-dim-account')));
+      await tester.pumpAndSettle();
+      expect(find.text('Anthropic · Fixture team'), findsOneWidget);
+      final accountRow = find.byKey(
+        const ValueKey('ai-breakdown-row-account-acct-fixture'),
+      );
+      await tester.ensureVisible(accountRow);
+      await tester.tap(accountRow);
+      await tester.pumpAndSettle();
+      expect(historyFilter?['dimension'], 'account');
+      expect(historyFilter?['value'], 'acct-fixture');
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-usage')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-usage')));
+      await tester.pumpAndSettle();
 
       // Switch dimension to Client, then back to Model and drill down
       await tester.ensureVisible(
@@ -1060,18 +1701,23 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('ai-usage-dim-client')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('ai-breakdown-row-client-claude-code')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ai-breakdown-row-client-claude-code')),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const ValueKey('ai-usage-dim-model')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('ai-breakdown-row-model-claude-sonnet-4-5')));
+      await tester.tap(
+        find.byKey(const ValueKey('ai-breakdown-row-model-claude-sonnet-4-5')),
+      );
       await tester.pumpAndSettle();
 
-      // Automatically switched to History tab with query prefilled
-      final searchField = tester.widget<TextField>(
-        find.byKey(const ValueKey('ai-history-search')),
-      );
-      expect(searchField.controller?.text, 'claude-sonnet-4-5');
+      // Exact drill-down is independent of the free-text field.
+      expect(find.byKey(const ValueKey('ai-history-filter')), findsOneWidget);
+      expect(historyFilter?['dimension'], 'model');
+      expect(historyFilter?['value'], 'claude-sonnet-4-5');
+      expect(historyFilter?['query'], isEmpty);
 
       // Tap request row to open detail dialog with full decision steps
       await tester.tap(
@@ -1079,8 +1725,20 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text(strings.aiRequestDetailTitle), findsOneWidget);
-      expect(find.textContaining('attempt 2: Anthropic/claude-sonnet-4-5 -> 200'), findsOneWidget);
+      expect(find.text(strings.aiSessionParts), findsOneWidget);
+      expect(find.text('0123456789'), findsOneWidget);
+      expect(
+        find.textContaining('W ${strings.aiSessionUnknown}'),
+        findsWidgets,
+      );
+      expect(find.textContaining('(25.0%)'), findsOneWidget);
+      expect(
+        find.textContaining('attempt 2: Anthropic/claude-sonnet-4-5 -> 200'),
+        findsOneWidget,
+      );
       expect(find.text('DevKey'), findsWidgets);
+      expect(find.text(strings.aiRateSnapshot), findsOneWidget);
+      expect(find.text('Fixture team'), findsWidgets);
       await tester.tap(find.text(strings.aiClose));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -1109,6 +1767,16 @@ void main() {
         Object? body,
         Map<String, String>? query,
       }) async {
+        if (route == ManagementRoute.postAiPreview && body is Map) {
+          expect(body['action'], 'privacy_preview');
+          expect(body['privacy']['enabled'], isTrue);
+          expect(body['sample'], startsWith('token '));
+          return {
+            'blocked': false,
+            'hits': ['api_key'],
+            'value': 'token [REDACTED:api_key]',
+          };
+        }
         if (route == ManagementRoute.postAiWorkspace && body is Map) {
           if (body['action'] == 'condition_rule_save') {
             final cr = Map<String, dynamic>.from(body['condition_rule'] as Map);
@@ -1165,10 +1833,7 @@ void main() {
           theme: ackwrapTheme(Brightness.dark),
           home: Scaffold(
             body: AckwrapToastHost(
-              child: AiWorkbenchPage(
-                call: call,
-                clientIntegrator: integrator,
-              ),
+              child: AiWorkbenchPage(call: call, clientIntegrator: integrator),
             ),
           ),
         ),
@@ -1178,7 +1843,9 @@ void main() {
       // 1. Add conditional routing rule in Routes tab
       await tester.tap(find.byKey(const ValueKey('ai-tab-routes')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const ValueKey('ai-cond-rule-add')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-cond-rule-add')),
+      );
       await tester.tap(find.byKey(const ValueKey('ai-cond-rule-add')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -1195,11 +1862,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('ai-cond-rule-cond-1')), findsOneWidget);
 
-      // 2. Configure privacy protection and test live local redaction preview
+      // 2. Explicit local preview must not save the configuration.
       await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-settings')));
       await tester.tap(find.byKey(const ValueKey('ai-tab-settings')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const ValueKey('ai-privacy-enable')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-privacy-enable')),
+      );
       await tester.tap(find.byKey(const ValueKey('ai-privacy-enable')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -1207,10 +1876,354 @@ void main() {
         'token sk-1234567890abcdef123456',
       );
       await tester.pumpAndSettle();
+      expect(find.text('token [REDACTED:api_key]'), findsNothing);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-privacy-preview')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-privacy-preview')));
+      await tester.pumpAndSettle();
       expect(find.text('token [REDACTED:api_key]'), findsOneWidget);
+      expect(privacy['enabled'], isFalse);
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-privacy-save')));
       await tester.tap(find.byKey(const ValueKey('ai-privacy-save')));
       await tester.pumpAndSettle();
       expect(privacy['enabled'], isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Phase 9: nested topology tree, auto-group, intent routing and route simulator (wide & narrow)',
+    (tester) async {
+      final homeDir = Directory.systemTemp.createTempSync('ackwrap-ai-p9-');
+      addTearDown(() => homeDir.deleteSync(recursive: true));
+      final integrator = AiClientIntegrator(homeDirectoryOverride: homeDir);
+
+      final routes = <Map<String, Object?>>[
+        {
+          'id': 'r-sonnet',
+          'name': 'Claude Sonnet Group',
+          'strategy': 'quota',
+          'members': [
+            {'provider': 'p1', 'model': 'claude-sonnet', 'weight': 1},
+          ],
+        },
+        {
+          'id': 'r-root',
+          'name': 'Default Smart Route',
+          'strategy': 'priority',
+          'members': [
+            {'route': 'r-sonnet', 'weight': 1},
+            {'provider': 'p2', 'model': 'gpt-5', 'weight': 1},
+          ],
+        },
+      ];
+      Map<String, Object?> intentCfg = {'enabled': false, 'mode': 'heuristic'};
+      bool autoCreated = false;
+      Map<String, Object?>? savedIntent;
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        if (route == ManagementRoute.getAiHistory) {
+          return {'recent': [], 'days': []};
+        }
+        if (route == ManagementRoute.postAiPreview) {
+          final map = body as Map;
+          if (map['action'] == 'auto_group_preview') {
+            return {
+              'groups': [
+                {
+                  'key': 'claude-sonnet',
+                  'suggested_name': 'claude-sonnet Group',
+                  'strategy': 'priority',
+                  'provider_names': ['Provider A', 'Provider B'],
+                  'members': [
+                    {'provider': 'p1', 'model': 'claude-sonnet', 'weight': 1},
+                    {'provider': 'p2', 'model': 'claude-sonnet', 'weight': 1},
+                  ],
+                  'exists': autoCreated,
+                },
+              ],
+            };
+          }
+          if (map['action'] == 'route_simulate') {
+            return {
+              'simulation': {
+                'matched_rule': 'Weekday Coding',
+                'detected_intent': 'coding',
+                'intent_source': 'heuristic',
+                'estimated_tokens': 12000,
+                'effective_route': 'Default Smart Route',
+                'strategy': 'priority',
+                'fallback_path': [
+                  'Provider A (Acct 1)/claude-sonnet',
+                  'Provider B/gpt-5',
+                ],
+                'candidates': [
+                  {
+                    'rank': 1,
+                    'selected': true,
+                    'eliminated': false,
+                    'provider_id': 'p1',
+                    'provider_name': 'Provider A',
+                    'account_id': 'a1',
+                    'account_name': 'Acct 1',
+                    'model': 'claude-sonnet',
+                    'route_path': [
+                      'Default Smart Route',
+                      'Claude Sonnet Group',
+                    ],
+                    'state': 'ready',
+                    'reason': 'quota remaining 85%',
+                    'quota_remaining_pct': 85,
+                    'context_window': 200000,
+                  },
+                  {
+                    'rank': 0,
+                    'selected': false,
+                    'eliminated': true,
+                    'provider_id': 'p1',
+                    'provider_name': 'Provider A',
+                    'account_id': 'a2',
+                    'account_name': 'Acct 2',
+                    'model': 'claude-sonnet',
+                    'route_path': [
+                      'Default Smart Route',
+                      'Claude Sonnet Group',
+                    ],
+                    'state': 'paused',
+                    'reason': 'manually paused',
+                  },
+                ],
+                'steps': [
+                  'intent(heuristic)=coding',
+                  'condition match: Weekday Coding -> Default Smart Route',
+                  'strategy=priority',
+                ],
+              },
+            };
+          }
+        }
+        if (route == ManagementRoute.postAiWorkspace) {
+          final map = body as Map;
+          if (map['action'] == 'route_auto_group') {
+            autoCreated = true;
+            routes.add({
+              'id': 'r-auto-1',
+              'name': 'claude-sonnet Group',
+              'strategy': (map['route'] as Map?)?['strategy'] ?? 'priority',
+              'members': [
+                {'provider': 'p1', 'model': 'claude-sonnet', 'weight': 1},
+                {'provider': 'p2', 'model': 'claude-sonnet', 'weight': 1},
+              ],
+            });
+          } else if (map['action'] == 'intent_settings') {
+            savedIntent = Map<String, Object?>.from(map['intent'] as Map);
+            intentCfg = savedIntent!;
+          }
+        }
+        return {
+          'available': true,
+          'running': true,
+          'port': 3426,
+          'protocol': 'openai',
+          'source': 'r-root',
+          'instance': 'p9-instance',
+          'requests': 1,
+          'failed': 0,
+          'metered': 1,
+          'input_tokens': 100,
+          'output_tokens': 50,
+          'workspace': {
+            'providers': [
+              {
+                'id': 'p1',
+                'name': 'Provider A',
+                'protocol': 'openai',
+                'models': ['claude-sonnet'],
+                'enabled': true,
+              },
+              {
+                'id': 'p2',
+                'name': 'Provider B',
+                'protocol': 'openai',
+                'models': ['claude-sonnet', 'gpt-5'],
+                'enabled': true,
+              },
+            ],
+            'routes': routes,
+            'settings': {
+              'retention_days': 30,
+              'condition_rules': [
+                {
+                  'id': 'c1',
+                  'name': 'Weekday Coding',
+                  'enabled': true,
+                  'weekdays': [1, 2, 3, 4, 5],
+                  'project': 'ackrun',
+                  'intent': 'coding',
+                  'target_source': 'r-root',
+                },
+              ],
+              'intent': intentCfg,
+            },
+          },
+          'telemetry': {
+            'strategy': 'priority',
+            'route_name': 'Default Smart Route',
+            'in_flight': [],
+            'members': [
+              {
+                'seat_key': 'p1|a1|claude-sonnet',
+                'provider_id': 'p1',
+                'provider_name': 'Provider A',
+                'account_id': 'a1',
+                'account_name': 'Acct 1',
+                'model': 'claude-sonnet',
+                'route_name': 'Default Smart Route',
+                'route_path': ['Default Smart Route', 'Claude Sonnet Group'],
+                'state': 'ready',
+                'hits': 3,
+                'failed': 0,
+                'quota_remaining_pct': 85,
+                'context_window': 200000,
+              },
+            ],
+            'tree': [
+              {
+                'id': 'r-root',
+                'kind': 'route',
+                'name': 'Default Smart Route',
+                'strategy': 'priority',
+                'children': [
+                  {
+                    'id': 'r-sonnet',
+                    'kind': 'route',
+                    'name': 'Claude Sonnet Group',
+                    'strategy': 'quota',
+                    'children': [
+                      {
+                        'id': 'p1|a1|claude-sonnet',
+                        'kind': 'target',
+                        'name': 'Provider A',
+                        'account_name': 'Acct 1',
+                        'model': 'claude-sonnet',
+                        'state': 'ready',
+                        'quota_remaining_pct': 85,
+                        'context_window': 200000,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+            'decisions': [
+              {
+                'time': 1700000000000,
+                'client': 'codex',
+                'route': 'Default Smart Route',
+                'strategy': 'priority',
+                'selected_provider': 'Provider A',
+                'selected_account': 'Acct 1',
+                'selected_model': 'claude-sonnet',
+                'route_path': ['Default Smart Route', 'Claude Sonnet Group'],
+                'detected_intent': 'coding',
+                'matched_rule': 'Weekday Coding',
+                'attempts': 1,
+                'status': 200,
+                'duration_ms': 120,
+                'steps': [
+                  'strategy=priority',
+                  'attempt 1: Provider A (Acct 1)/claude-sonnet -> 200',
+                ],
+              },
+            ],
+          },
+        };
+      }
+
+      tester.view.physicalSize = const Size(1100, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(call: call, clientIntegrator: integrator),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('ai-tab-routes')));
+      await tester.pumpAndSettle();
+
+      // 1. Verify nested topology tree, account name, quota badge, and advanced condition tags.
+      expect(find.textContaining('Acct 1'), findsWidgets);
+      expect(find.textContaining('85%'), findsWidgets);
+      expect(find.textContaining('proj:ackrun'), findsOneWidget);
+
+      // 2. Auto-group dialog detects shared model and creates a group.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-route-autogroup-btn')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-route-autogroup-btn')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ai-autogroup-item-claude-sonnet')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('ai-autogroup-create-claude-sonnet')),
+      );
+      await tester.pumpAndSettle();
+      expect(autoCreated, isTrue);
+      await tester.tap(find.text(strings.aiClose));
+      await tester.pumpAndSettle();
+
+      // 3. Intent classification routing toggle + save.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-intent-enable-switch')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-intent-enable-switch')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-intent-save')));
+      await tester.tap(find.byKey(const ValueKey('ai-intent-save')));
+      await tester.pumpAndSettle();
+      expect(savedIntent?['enabled'], isTrue);
+      expect(savedIntent?['mode'], 'heuristic');
+
+      // 4. Full Route Simulator renders failover path, selected #1 and eliminated paused member.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-route-simulator-btn')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-route-simulator-btn')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-sim-prompt')),
+        'refactor Go function',
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-sim-run-btn')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('quota remaining 85%'), findsOneWidget);
+      expect(find.textContaining('manually paused'), findsOneWidget);
+      expect(
+        find.textContaining('1. Provider A (Acct 1)/claude-sonnet'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(strings.aiClose));
+      await tester.pumpAndSettle();
+
+      // 5. Verify narrow 380px width renders cleanly without overflow exceptions.
+      tester.view.physicalSize = const Size(380, 840);
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
   );

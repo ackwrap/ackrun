@@ -4,11 +4,35 @@ String _count(num value) => value.toInt().toString().replaceAllMapped(
   RegExp(r'(\d)(?=(\d{3})+$)'),
   (m) => '${m[1]},',
 );
-String _cost(num value) => 'USD ${value.toStringAsFixed(value < 0.01 ? 5 : 2)}';
+String _cost(num value) {
+  if (value != 0 && value.abs() < 0.00001) {
+    return 'USD ${value.toStringAsPrecision(4)}';
+  }
+  return 'USD ${value.toStringAsFixed(value.abs() < 0.01 ? 5 : 2)}';
+}
+
+String _billStatus(_Row r) {
+  if (r['metered'] != true) return strings.aiUsageMissing;
+  if (r['priced'] != true) return strings.aiRateMissing;
+  final cost = r['cost'] as num? ?? 0;
+  return cost == 0 ? strings.aiFree : _cost(cost);
+}
+
 String _date(DateTime d) => d.toIso8601String().substring(0, 10);
 
 String _formatQuotaNumber(num v) =>
     v == v.roundToDouble() ? _count(v) : v.toStringAsFixed(2);
+
+String _localStamp(num ms) =>
+    DateTime.fromMillisecondsSinceEpoch(ms.toInt())
+        .toIso8601String()
+        .substring(0, 19)
+        .replaceFirst('T', ' ');
+
+int _quotaResetMs(_Row w) {
+  final n = (w['resets_at'] as num? ?? 0).toInt();
+  return n > 0 && n < 100000000000 ? n * 1000 : n;
+}
 
 String _formatResetCountdown(int resetsAtEpochSec) {
   if (resetsAtEpochSec <= 0) return '';
@@ -25,7 +49,10 @@ String _formatResetCountdown(int resetsAtEpochSec) {
 
 String _quotaWindowSummary(_Row w) {
   final parts = <String>[
-    '${(w['used_percent'] as num? ?? 0).toStringAsFixed(1)}%',
+    if (w['used_percent'] case final num percent)
+      '${percent.toStringAsFixed(1)}%'
+    else
+      strings.aiQuotaUnknown,
   ];
   final amount = w['amount'] as num? ?? 0;
   final limit = w['limit'] as num? ?? 0;
@@ -39,7 +66,7 @@ String _quotaWindowSummary(_Row w) {
     final unitSuffix = unit.isEmpty ? '' : ' $unit';
     parts.add('${_formatQuotaNumber(amount)}$unitSuffix');
   }
-  final resetsAt = (w['resets_at'] as num? ?? 0).toInt();
+  final resetsAt = _quotaResetMs(w) ~/ 1000;
   final countdown = _formatResetCountdown(resetsAt);
   if (countdown.isNotEmpty) {
     parts.add('↻ $countdown');
@@ -47,14 +74,32 @@ String _quotaWindowSummary(_Row w) {
   return parts.join('  ·  ');
 }
 
+List<Widget> _windowActions(int window, ValueChanged<int> onWindow) => [
+  for (final n in [1, 7, 30, 90])
+    AckwrapChoice(
+      label: switch (n) {
+        1 => strings.aiToday,
+        7 => strings.aiLast7,
+        30 => strings.aiLast30,
+        _ => strings.aiLast90,
+      },
+      selected: n == window,
+      onPressed: () => onWindow(n),
+    ),
+];
+
 class _AiTrend extends StatefulWidget {
   const _AiTrend({
     required this.days,
+    required this.window,
+    required this.onWindow,
     this.recent = const [],
     this.settings = const {},
     this.compact = false,
   });
   final List<_Row> days;
+  final int window;
+  final ValueChanged<int> onWindow;
   final List<_Row> recent;
   final _Row settings;
   final bool compact;
@@ -63,7 +108,7 @@ class _AiTrend extends StatefulWidget {
 }
 
 class _AiTrendState extends State<_AiTrend> {
-  int window = 7;
+  int get window => widget.window;
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
@@ -138,7 +183,13 @@ class _AiTrendState extends State<_AiTrend> {
         prevDays.fold<num>(0, (sum, day) => sum + value(day, field));
     final prevCost = prevTotal('cost');
     final curCost = total('cost');
-    final costDelta = prevCost > 0
+    final retention = widget.settings['retention_days'] as int? ?? 0;
+    final costDelta =
+        prevCost > 0 &&
+            total('priced') > 0 &&
+            total('metered') == total('priced') &&
+            prevTotal('metered') == prevTotal('priced') &&
+            (retention == 0 || retention >= window * 2)
         ? '${curCost >= prevCost ? '+' : ''}${((curCost - prevCost) * 100 / prevCost).toStringAsFixed(1)}%'
         : '';
     final totals = [
@@ -156,7 +207,7 @@ class _AiTrendState extends State<_AiTrend> {
         strings.aiSpent,
         total('priced') == 0
             ? '—'
-            : '${_cost(curCost)}${costDelta.isNotEmpty ? ' ($costDelta)' : ''}',
+            : '${_cost(curCost)}${total('priced') < total('metered') ? ' · ${strings.aiPartialCost}' : ''}${costDelta.isNotEmpty ? ' ($costDelta)' : ''}',
       ),
       if (!widget.compact) (strings.aiAvgFirstByte, avgFirst),
       if (!widget.compact) (strings.aiAvgSpeed, avgSpeed),
@@ -164,23 +215,15 @@ class _AiTrendState extends State<_AiTrend> {
     return AdvancedToolSection(
       title: strings.aiTrend,
       description: strings.aiPriceNote,
-      actions: [
-        for (final n in [1, 7, 30, 90])
-          AckwrapChoice(
-            label: switch (n) {
-              1 => strings.aiToday,
-              7 => strings.aiLast7,
-              30 => strings.aiLast30,
-              _ => strings.aiLast90,
-            },
-            selected: n == window,
-            onPressed: () => setState(() => window = n),
-          ),
-      ],
+      actions: [..._windowActions(window, widget.onWindow)],
       child: Column(
         spacing: 12,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (retention > 0 &&
+              (retention < window ||
+                  (retention < today.day && monthlyBudget > 0)))
+            AckwrapNotice(message: strings.aiRetentionPartial),
           if (budgetExceeded)
             AckwrapNotice(message: strings.aiBudgetExceeded, isError: true),
           Wrap(
@@ -304,11 +347,26 @@ class _AiRequests extends StatefulWidget {
     this.onAll,
     this.initialQuery = '',
     this.onQueryChanged,
+    this.failed = false,
+    this.loading = false,
+    this.page = 1,
+    this.previous,
+    this.next,
+    this.onToggleFailed,
+    this.filter = '',
+    this.onClearFilter,
+    this.window = 7,
+    this.onWindow,
   });
   final List<_Row> rows;
   final VoidCallback? onAll;
   final String initialQuery;
   final ValueChanged<String>? onQueryChanged;
+  final bool failed, loading;
+  final int page, window;
+  final String filter;
+  final VoidCallback? previous, next, onToggleFailed, onClearFilter;
+  final ValueChanged<int>? onWindow;
   @override
   State<_AiRequests> createState() => _AiRequestsState();
 }
@@ -317,10 +375,6 @@ class _AiRequestsState extends State<_AiRequests> {
   late final TextEditingController _searchCtrl = TextEditingController(
     text: widget.initialQuery,
   );
-  late String query = widget.initialQuery.trim().toLowerCase();
-  bool failed = false;
-  int page = 0;
-
   @override
   void dispose() {
     _searchCtrl.dispose();
@@ -330,13 +384,18 @@ class _AiRequestsState extends State<_AiRequests> {
   @override
   void didUpdateWidget(_AiRequests oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.rows.length != widget.rows.length) page = 0;
     if (oldWidget.initialQuery != widget.initialQuery &&
         _searchCtrl.text != widget.initialQuery) {
       _searchCtrl.text = widget.initialQuery;
-      query = widget.initialQuery.trim().toLowerCase();
-      page = 0;
     }
+  }
+
+  String _tokenValue(_Row r, String field) {
+    final ctx = r['context'];
+    if (ctx is Map && ctx['${field}_known'] != true) {
+      return strings.aiSessionUnknown;
+    }
+    return _count(r['${field}_tokens'] as num? ?? 0);
   }
 
   Future<void> _showRequestDetail(BuildContext context, _Row r) {
@@ -360,7 +419,12 @@ class _AiRequestsState extends State<_AiRequests> {
                 _detailRow(strings.aiTime, time),
                 _detailRow(strings.aiStatus, '${r['status']}'),
                 if ((r['client'] as String? ?? '').isNotEmpty)
-                  _detailRow(strings.aiClients, r['client'] as String),
+                  _detailRow(
+                    strings.aiClients,
+                    r['client'] == 'intent-classifier'
+                        ? strings.aiClassifierCharge
+                        : r['client'] as String,
+                  ),
                 if ((r['key_name'] as String? ?? '').isNotEmpty)
                   _detailRow(strings.aiCredentials, r['key_name'] as String),
                 if ((r['protocol'] as String? ?? '').isNotEmpty)
@@ -369,6 +433,10 @@ class _AiRequestsState extends State<_AiRequests> {
                 if ((r['route'] as String? ?? '').isNotEmpty)
                   _detailRow(strings.aiRouting, r['route'] as String),
                 _detailRow(strings.aiProviders, '${r['provider'] ?? ''}'),
+                _detailRow(
+                  strings.aiAccounts,
+                  r['account_name'] as String? ?? strings.aiAccountUnassigned,
+                ),
                 if ((r['requested_model'] as String? ?? '').isNotEmpty)
                   _detailRow(
                     strings.aiRequestedModel,
@@ -376,28 +444,35 @@ class _AiRequestsState extends State<_AiRequests> {
                   ),
                 _detailRow(strings.aiModel, '${r['model'] ?? ''}'),
                 _detailRow(strings.aiDuration, '${r['duration_ms'] ?? 0} ms'),
-                _detailRow(strings.aiFirstByte, '${r['first_byte_ms'] ?? 0} ms'),
+                _detailRow(
+                  strings.aiFirstByte,
+                  '${r['first_byte_ms'] ?? 0} ms',
+                ),
                 if ((r['tokens_per_sec'] as num? ?? 0) > 0)
                   _detailRow(
                     strings.aiAvgSpeed,
                     '${(r['tokens_per_sec'] as num).toStringAsFixed(1)} tok/s',
                   ),
-                _detailRow(
-                  strings.aiInput,
-                  _count(r['input_tokens'] as num? ?? 0),
-                ),
-                _detailRow(
-                  strings.aiOutput,
-                  _count(r['output_tokens'] as num? ?? 0),
-                ),
-                if ((r['cache_read_tokens'] as num? ?? 0) > 0 ||
-                    (r['cache_write_tokens'] as num? ?? 0) > 0)
-                  _detailRow(
-                    strings.aiCacheTokens,
-                    'R ${_count(r['cache_read_tokens'] ?? 0)} / W ${_count(r['cache_write_tokens'] ?? 0)}',
-                  ),
-                if (r['priced'] == true)
-                  _detailRow(strings.aiSpent, _cost(r['cost'] as num? ?? 0)),
+                if (r['metered'] == true) ...[
+                  if (r['billing'] case final Map billing)
+                    ..._billingRows(r, _Row.from(billing))
+                  else ...[
+                    _detailRow(strings.aiInput, _tokenValue(r, 'input')),
+                    _detailRow(strings.aiOutput, _tokenValue(r, 'output')),
+                    _detailRow(
+                      strings.aiCacheTokens,
+                      "R ${_tokenValue(r, 'cache_read')} / W ${_tokenValue(r, 'cache_write')}",
+                    ),
+                    Text(
+                      strings.aiLegacyBilling,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ],
+                _detailRow(strings.aiSpent, _billStatus(r)),
+                if (r['session_key'] case final String id)
+                  _detailRow(strings.aiSessions, _shortSession(id)),
+                if (r['context'] != null) _ContextBreakdown(request: r),
                 _detailRow(strings.aiAttempts, '${r['attempts'] ?? 1}'),
                 if ((r['failover_reason'] as String? ?? '').isNotEmpty)
                   _detailRow(
@@ -413,9 +488,8 @@ class _AiRequestsState extends State<_AiRequests> {
                   for (final step in steps)
                     Text(
                       '  • $step',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: t.secondary),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: t.secondary),
                     ),
                 ],
               ],
@@ -430,6 +504,58 @@ class _AiRequestsState extends State<_AiRequests> {
         ],
       ),
     );
+  }
+
+  List<Widget> _billingRows(_Row r, _Row b) {
+    final rates = _Row.from(b['rates'] as Map? ?? const {});
+    final fields = {
+      'input': strings.aiUncachedInput,
+      'output': strings.aiOutput,
+      'cache_read': strings.aiCacheRead,
+      'cache_write': strings.aiCacheWrite,
+    };
+    return [
+      const Divider(height: 12),
+      _detailRow(
+        strings.aiReportedInput,
+        r['context'] != null && r['context']['input_known'] != true
+            ? strings.aiSessionUnknown
+            : _count(b['reported_input'] as num? ?? 0),
+      ),
+      _detailRow(
+        strings.aiIncludedCache,
+        r['context'] != null &&
+                r['context']['cache_read_known'] != true &&
+                r['context']['cache_write_known'] != true
+            ? strings.aiSessionUnknown
+            : _count(b['included_cache'] as num? ?? 0),
+      ),
+      if (b['effective_at'] case final num time)
+        _detailRow(strings.aiPriceSince, _localStamp(time)),
+      Text(
+        strings.aiRateSnapshot,
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      for (final e in fields.entries)
+        Builder(
+          builder: (_) {
+            if (r['context'] case final Map ctx) {
+              if (ctx['${e.key}_known'] != true) {
+                return _detailRow(e.value, strings.aiSessionUnknown);
+              }
+            }
+            final tokens = r['${e.key}_tokens'] as num? ?? 0;
+            final rate = rates[e.key] as num?;
+            final amount = rate == null ? '—' : _cost(tokens * rate / 1000000);
+            return _detailRow(
+              e.value,
+              "${_count(tokens)} × ${rate ?? '—'}  ·  $amount",
+            );
+          },
+        ),
+      if (b['cache_savings'] case final num saved)
+        _detailRow(strings.aiCacheSavings, _cost(saved)),
+    ];
   }
 
   Widget _detailRow(String label, String value) => Row(
@@ -447,33 +573,7 @@ class _AiRequestsState extends State<_AiRequests> {
   Widget build(BuildContext context) {
     final compact = widget.onAll != null;
     final t = AckwrapTokens.of(context);
-    final matches = widget.rows
-        .where(
-          (r) =>
-              (!failed || (r['status'] as num? ?? 0) >= 400) &&
-              [
-                'provider',
-                'route',
-                'status',
-                'model',
-                'requested_model',
-                'client',
-                'protocol',
-                'path',
-                'failover_reason',
-                'key_name',
-              ].any(
-                (key) => (r[key] ?? '').toString().toLowerCase().contains(
-                  query,
-                ),
-              ),
-        )
-        .toList();
-    final pages = (matches.length / 12).ceil();
-    final current = page >= pages ? 0 : page;
-    final rows = compact
-        ? matches.take(4)
-        : matches.skip(current * 12).take(12);
+    final rows = compact ? widget.rows.take(4) : widget.rows;
     return AdvancedToolSection(
       title: compact ? strings.aiLastRequests : strings.aiHistory,
       description: strings.aiRequestHint,
@@ -484,74 +584,74 @@ class _AiRequestsState extends State<_AiRequests> {
             icon: Icons.arrow_forward,
             onPressed: widget.onAll,
           )
-        else
+        else ...[
+          ..._windowActions(widget.window, widget.onWindow!),
           AckwrapChoice(
             label: strings.aiFailures,
-            selected: failed,
-            onPressed: () => setState(() {
-              failed = !failed;
-              page = 0;
-            }),
+            selected: widget.failed,
+            onPressed: widget.onToggleFailed!,
           ),
+        ],
       ],
       child: Column(
         spacing: 10,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (!compact && widget.filter.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: InputChip(
+                key: const ValueKey('ai-history-filter'),
+                label: Text(widget.filter),
+                onDeleted: widget.onClearFilter,
+              ),
+            ),
           if (!compact)
             TextField(
               key: const ValueKey('ai-history-search'),
               controller: _searchCtrl,
-              onChanged: (v) {
-                setState(() {
-                  query = v.trim().toLowerCase();
-                  page = 0;
-                });
-                widget.onQueryChanged?.call(v);
-              },
+              onChanged: widget.onQueryChanged,
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
                 hintText: strings.aiFilterRequests,
-                suffixIcon: query.isEmpty
+                suffixIcon: widget.initialQuery.isEmpty
                     ? null
                     : IconButton(
                         onPressed: () {
                           _searchCtrl.clear();
-                          setState(() {
-                            query = '';
-                            page = 0;
-                          });
                           widget.onQueryChanged?.call('');
                         },
                         icon: const Icon(Icons.close_rounded, size: 18),
                       ),
               ),
             ),
-          if (rows.isEmpty)
+          if (widget.loading)
+            const LinearProgressIndicator()
+          else if (rows.isEmpty)
             Text(
-              widget.rows.isEmpty ? strings.aiNothing : strings.aiNoMatching,
+              widget.initialQuery.isEmpty &&
+                      !widget.failed &&
+                      widget.filter.isEmpty
+                  ? strings.aiNothing
+                  : strings.aiNoMatching,
             ),
           for (final (i, r) in rows.indexed) ...[
             if (i > 0) const Divider(height: 1),
             _request(context, r, t, compact),
           ],
-          if (!compact && pages > 1)
+          if (!compact && (widget.previous != null || widget.next != null))
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 IconButton(
                   tooltip: strings.aiPrev,
-                  onPressed: current > 0
-                      ? () => setState(() => page = current - 1)
-                      : null,
+                  onPressed: widget.previous,
                   icon: const Icon(Icons.chevron_left),
                 ),
-                Text('${current + 1} / $pages'),
+                Text('${widget.page}'),
                 IconButton(
                   tooltip: strings.aiNext,
-                  onPressed: current + 1 < pages
-                      ? () => setState(() => page = current + 1)
-                      : null,
+                  onPressed: widget.next,
                   icon: const Icon(Icons.chevron_right),
                 ),
               ],
@@ -575,7 +675,11 @@ class _AiRequestsState extends State<_AiRequests> {
       r['model'],
     ].whereType<String>().where((e) => e.isNotEmpty).join('  /  ');
     return InkWell(
-      key: ValueKey('ai-request-row-${r['time']}-${r['model']}'),
+      key: ValueKey(
+        r['row_id'] != null
+            ? 'ai-request-row-${r['row_id']}'
+            : 'ai-request-row-${r['time']}-${r['model']}',
+      ),
       borderRadius: BorderRadius.circular(t.radiusSmall),
       onTap: () => _showRequestDetail(context, r),
       child: Padding(
@@ -611,7 +715,12 @@ class _AiRequestsState extends State<_AiRequests> {
               children: [
                 Text(time, style: secondary),
                 if ((r['client'] as String? ?? '').isNotEmpty)
-                  Text(r['client'] as String, style: secondary),
+                  Text(
+                    r['client'] == 'intent-classifier'
+                        ? strings.aiClassifierCharge
+                        : r['client'] as String,
+                    style: secondary,
+                  ),
                 if ((r['key_name'] as String? ?? '').isNotEmpty)
                   Text(r['key_name'] as String, style: secondary),
                 if (!compact) Text(r['path'], style: secondary),
@@ -634,17 +743,18 @@ class _AiRequestsState extends State<_AiRequests> {
                   ),
                 if (r['metered'] == true)
                   Text(
-                    "↓ ${_count(r['input_tokens'])}   ↑ ${_count(r['output_tokens'])}",
+                    "↓ ${_tokenValue(r, 'input')}   ↑ ${_tokenValue(r, 'output')}",
                     style: secondary,
                   ),
                 if ((r['cache_read_tokens'] as num? ?? 0) > 0 ||
                     (r['cache_write_tokens'] as num? ?? 0) > 0)
                   Text(
-                    "${strings.aiCacheTokens} R ${_count(r['cache_read_tokens'] ?? 0)} / W ${_count(r['cache_write_tokens'] ?? 0)}",
+                    "${strings.aiCacheTokens} R ${_tokenValue(r, 'cache_read')} / W ${_tokenValue(r, 'cache_write')}",
                     style: secondary,
                   ),
-                if (r['priced'] == true)
-                  Text(_cost(r['cost']), style: secondary),
+                if (r['account_name'] case final String name)
+                  Text(name, style: secondary),
+                Text(_billStatus(r), style: secondary),
                 if (r['attempts'] > 1)
                   Text(
                     "${strings.aiAttempts} ${r['attempts']}"
@@ -660,34 +770,132 @@ class _AiRequestsState extends State<_AiRequests> {
   }
 }
 
-class _AiQuotasCard extends StatefulWidget {
-  const _AiQuotasCard({required this.load});
-  final Future<Object?> Function() load;
+String _quotaTitle(_Row p) => [
+  p['provider_name'],
+  p['account_name'],
+].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
 
-  @override
-  State<_AiQuotasCard> createState() => _AiQuotasCardState();
+String? _resetNotice(_Row w) {
+  final ms = _quotaResetMs(w);
+  if (ms <= 0) return null;
+  final left = ms - DateTime.now().millisecondsSinceEpoch;
+  if (left <= 0) return strings.aiResetPassed;
+  if (left <= const Duration(minutes: 15).inMilliseconds) {
+    return strings.aiResetSoon;
+  }
+  return null;
 }
 
-class _AiQuotasCardState extends State<_AiQuotasCard> {
-  List<_Row>? _providers;
-  String? _error;
-  bool _busy = false;
+String _quotaState(_Row p) {
+  if (p['error'] == 'AI_ACCOUNT_UNAVAILABLE') {
+    return strings.aiAccountUnavailable;
+  }
+  if (p['error'] == 'AI_ACCOUNT_DISABLED') return strings.aiDisabled;
+  if (_expiredAccount(p) || p['error'] == 'AI_ACCOUNT_EXPIRED') {
+    return strings.aiAccountExpired;
+  }
+  if (p['error'] == 'AI_QUOTA_AUTH') return strings.aiQuotaDenied;
+  if (p['error'] == 'AI_QUOTA_LIMIT') return strings.aiQuotaLimited;
+  if (p['error'] == 'AI_ACCOUNT_CHANGED') return strings.aiAccountChanged;
+  if ((p['error'] as String? ?? '').isNotEmpty) return strings.aiQuotaFailed;
+  if (p['supported'] != true) return strings.aiQuotasUnsupported;
+  if (_rows(p['windows']).isEmpty) return strings.aiQuotaUnknown;
+  return (p['plan'] as String? ?? '').isNotEmpty
+      ? p['plan'] as String
+      : strings.aiQuotaReported;
+}
 
-  Future<void> _check() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
+extension _AccountQuotas on _AiWorkbenchPageState {
+  List<_Row>? get _visibleQuotas {
+    final snapshot = _quotaSnapshot;
+    if (snapshot == null) return null;
+    final all = {
+      for (final p in providers)
+        if (p['enabled'] == true) p['id']: p,
+    };
+    return snapshot.where((q) {
+      final p = all[q['provider_id']];
+      if (p == null) return false;
+      final accounts = _rows(p['accounts']);
+      if (q['account_id'] == null) return accounts.isEmpty;
+      return accounts.any(
+        (a) =>
+            a['id'] == q['account_id'] &&
+            a['revision'] == q['account_revision'],
+      );
+    }).toList();
+  }
+
+  Future<void> _checkQuotas() async {
+    final call = widget.call;
+    if (call == null || _quotaBusy) return;
+    final generation = ++_quotaGeneration;
+    _updateState(() {
+      _quotaBusy = true;
+      _quotaError = null;
+      _quotaSnapshot = null;
     });
+    _quotaTicker?.cancel();
     try {
-      final res = _Row.from(await widget.load() as Map);
-      if (mounted) setState(() => _providers = _rows(res['providers']));
+      final res = _Row.from(await call(ManagementRoute.getAiQuotas) as Map);
+      if (!mounted || generation != _quotaGeneration) return;
+      final snapshot = _rows(res['providers']);
+      _quotaSnapshot = snapshot;
+      if (snapshot.any(
+        (p) => p['expires_at'] != null || p['error'] == 'AI_ACCOUNT_CHANGED',
+      )) {
+        _queueLiveRefresh();
+      }
+      if (snapshot.any(
+        (p) =>
+            p['expires_at'] != null ||
+            _rows(p['windows']).any((w) => _quotaResetMs(w) > 0),
+      )) {
+        _quotaTicker = Timer.periodic(const Duration(minutes: 1), (_) {
+          if (mounted) _updateState(() {});
+        });
+      }
     } catch (e) {
-      if (mounted) setState(() => _error = advancedToolError(e));
+      if (mounted && generation == _quotaGeneration) {
+        _quotaError = advancedToolError(e);
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && generation == _quotaGeneration) {
+        _updateState(() => _quotaBusy = false);
+      }
     }
   }
+
+  List<Widget> _quotaReminders() {
+    final due = <String>{};
+    for (final p in _visibleQuotas ?? const <_Row>[]) {
+      if (_expiredAccount(p)) continue;
+      for (final w in _rows(p['windows'])) {
+        final ms = _quotaResetMs(w);
+        if (ms > DateTime.now().millisecondsSinceEpoch &&
+            _resetNotice(w) != null) {
+          due.add(_quotaTitle(p));
+        }
+      }
+    }
+    return [
+      if (due.isNotEmpty)
+        AckwrapNotice(message: "${strings.aiResetSoon} · ${due.join(', ')}"),
+    ];
+  }
+}
+
+class _AiQuotasCard extends StatelessWidget {
+  const _AiQuotasCard({
+    required this.rows,
+    required this.check,
+    required this.error,
+    required this.busy,
+  });
+  final List<_Row>? rows;
+  final VoidCallback check;
+  final String? error;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -700,74 +908,85 @@ class _AiQuotasCardState extends State<_AiQuotasCard> {
           key: const ValueKey('ai-quotas-check'),
           label: strings.aiQuotasCheck,
           icon: Icons.data_usage_rounded,
-          onPressed: _busy ? null : _check,
+          onPressed: busy ? null : check,
         ),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          if (_busy) const LinearProgressIndicator(),
-          if (_error != null) AckwrapNotice(message: _error!, isError: true),
-          if (_providers != null)
-            for (final p in _providers!)
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  border: Border.all(color: t.line),
-                  borderRadius: BorderRadius.circular(t.radiusSmall),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 6,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            p['provider_name'] as String? ?? '',
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                        ),
-                        _tag(
-                          context,
-                          p['supported'] == true
-                              ? ((p['plan'] as String? ?? '').isNotEmpty
-                                    ? p['plan'] as String
-                                    : strings.aiActive)
-                              : strings.aiQuotasUnsupported,
-                          active:
-                              p['supported'] == true &&
-                              (p['error'] as String? ?? '').isEmpty,
-                        ),
-                      ],
-                    ),
-                    if ((p['error'] as String? ?? '').isNotEmpty)
+          if (busy) const LinearProgressIndicator(),
+          if (error != null) AckwrapNotice(message: error!, isError: true),
+          if (rows != null && rows!.isEmpty) Text(strings.aiQuotaEmpty),
+          for (final p in rows ?? const <_Row>[])
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                border: Border.all(color: t.line),
+                borderRadius: BorderRadius.circular(t.radiusSmall),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 6,
+                children: [
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: [
                       Text(
-                        p['error'] as String,
-                        style: Theme.of(
-                          context,
-                        ).textTheme.bodySmall?.copyWith(color: t.error),
+                        _quotaTitle(p),
+                        style: Theme.of(context).textTheme.titleSmall,
                       ),
-                    for (final w in _rows(p['windows'])) ...[
-                      Row(
-                        children: [
-                          Expanded(child: Text(w['name'] as String? ?? '')),
-                          Text(
-                            _quotaWindowSummary(w),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                      LinearProgressIndicator(
-                        value: ((w['used_percent'] as num? ?? 0) / 100)
-                            .clamp(0.0, 1.0)
-                            .toDouble(),
+                      Text(
+                        _quotaState(p),
+                        style: TextStyle(
+                          color: p['error'] != null || _expiredAccount(p)
+                              ? t.warning
+                              : t.secondary,
+                        ),
                       ),
                     ],
+                  ),
+                  if (p['checked_at'] != null || p['expires_at'] != null)
+                    Text(
+                      [
+                        if (p['checked_at'] case final num time)
+                          "${strings.aiQuotaChecked} ${_localStamp(time)}",
+                        if (p['expires_at'] case final num time)
+                          "${strings.aiAccountExpiry} ${_localStamp(time)}",
+                      ].join(' · '),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  for (final w in _rows(p['windows'])) ...[
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        Text(w['name'] as String? ?? ''),
+                        Text(
+                          _quotaWindowSummary(w),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        if ((w['used_percent'] as num? ?? -1) >= 100 &&
+                            (_quotaResetMs(w) == 0 ||
+                                _quotaResetMs(w) >
+                                    DateTime.now().millisecondsSinceEpoch))
+                          Text(
+                            strings.aiQuotaExhausted,
+                            style: TextStyle(color: t.error),
+                          ),
+                        if (_resetNotice(w) case final message?)
+                          Text(message, style: TextStyle(color: t.warning)),
+                      ],
+                    ),
+                    if (w['used_percent'] case final num used)
+                      LinearProgressIndicator(
+                        value: (used / 100).clamp(0.0, 1.0).toDouble(),
+                      ),
                   ],
-                ),
+                ],
               ),
+            ),
         ],
       ),
     );
