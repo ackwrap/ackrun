@@ -448,7 +448,6 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
                 ),
             ],
           ),
-          if (_resourceLoading) const LinearProgressIndicator(),
           if (_resourceError != null)
             AckwrapNotice(message: _resourceError!, isError: true),
           if (missing)
@@ -762,7 +761,6 @@ class _ResourceAssignmentState extends State<_ResourceAssignment> {
                   message: error!,
                   isError: error != strings.aiResourceNoChanges,
                 ),
-              if (busy) const LinearProgressIndicator(),
             ],
           ),
         ),

@@ -693,9 +693,7 @@ class _RoutingSubscriptionsSectionState
           ],
           if (_reading && _items == null) ...[
             const SizedBox(height: 16),
-            LinearProgressIndicator(
-              semanticsLabel: strings.readingRuleSubscriptions,
-            ),
+            Text(strings.readingRuleSubscriptions),
           ],
           if (_readError case final error?) ...[
             const SizedBox(height: 10),

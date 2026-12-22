@@ -174,7 +174,6 @@ class _AckTierPolicyEditorState extends State<_AckTierPolicyEditor> {
                 ),
               ),
             ],
-            if (_busy) const LinearProgressIndicator(),
             if (_error case final error?) _ackTierError(error),
             if ((!creating || _import) && _analysis != null)
               _AckTierAnalysisView(analysis: _analysis!),

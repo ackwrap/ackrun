@@ -273,7 +273,6 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel>
               const Divider(height: 1),
               _toolbar(context, draft),
               const Divider(height: 1),
-              if (_busy) const LinearProgressIndicator(),
               if (!editing)
                 _body(draft)
               else ...[

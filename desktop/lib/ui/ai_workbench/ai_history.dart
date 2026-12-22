@@ -653,9 +653,7 @@ class _AiRequestsState extends State<_AiRequests> {
                       ),
               ),
             ),
-          if (widget.loading)
-            const LinearProgressIndicator()
-          else if (rows.isEmpty)
+          if (!widget.loading && rows.isEmpty)
             Text(
               widget.initialQuery.isEmpty &&
                       !widget.failed &&
@@ -944,7 +942,6 @@ class _AiQuotasCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          if (busy) const LinearProgressIndicator(),
           if (error != null) AckwrapNotice(message: error!, isError: true),
           if (rows != null && rows!.isEmpty) Text(strings.aiQuotaEmpty),
           for (final p in rows ?? const <_Row>[])

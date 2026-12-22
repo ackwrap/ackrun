@@ -419,8 +419,6 @@ class _GeoSiteDialogState extends State<_GeoSiteDialog> {
           if (_error case final error?)
             AckwrapNotice(message: error, isError: true),
           if (_page.notice case final notice?) AckwrapNotice(message: notice),
-          if (_reading)
-            LinearProgressIndicator(semanticsLabel: strings.readingGeosite),
           if (_page.suggestions.isNotEmpty)
             Wrap(
               spacing: 8,

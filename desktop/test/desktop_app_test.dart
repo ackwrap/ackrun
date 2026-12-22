@@ -53,13 +53,28 @@ void main() {
       expect(api.groupReads, 1);
       await tester.tap(find.text('Pool'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey(('Pool', 'Beta'))));
-      await tester.pumpAndSettle();
+      Future<void> selectWithoutShift(String member) async {
+        final tile = find.byKey(ValueKey(('Pool', member)));
+        final before = tester.getRect(tile);
+        final pending = Completer<void>();
+        api.selection = pending;
+        await tester.tap(tile);
+        await tester.pump();
+        expect(api.proxyWrites.last.member, member);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(tester.getRect(tile), before);
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(tester.getRect(tile), before);
+      }
+
+      await selectWithoutShift('Beta');
       expect(api.proxyWrites, [(group: 'Pool', member: 'Beta')]);
       expect(api.coreWrites, isEmpty);
       tester.view.physicalSize = const Size(390, 844);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      await selectWithoutShift('Alpha');
       await tester.tap(find.text('测速').first);
       await tester.pumpAndSettle();
       expect(api.groupDelayTests, ['Pool']);
@@ -74,7 +89,7 @@ void main() {
       await tester.tap(find.text('策略面板'));
       await tester.pumpAndSettle();
       expect(api.groupReads, greaterThan(reads));
-      expect(find.text('Beta'), findsWidgets);
+      expect(find.text('Alpha'), findsWidgets);
     },
   );
 
@@ -3229,6 +3244,7 @@ class _FakeApi implements DesktopApi {
   Future<Map<String, int>> Function(String)? readGroupDelay;
 
   final coreWrites = <CoreAction>[];
+  Completer<void>? selection;
   final proxyWrites = <({String group, String member})>[];
   final proxyDelayTests = <String>[];
   final groupDelayTests = <String>[];
@@ -3277,6 +3293,7 @@ class _FakeApi implements DesktopApi {
   @override
   Future<void> selectProxy(String group, String member) async {
     proxyWrites.add((group: group, member: member));
+    if (selection case final pending?) await pending.future;
     groups = [
       for (final item in groups)
         if (item.name == group)

@@ -487,8 +487,6 @@ class _SshSftpPaneState extends State<SshSftpPane> {
           if (_error case final error?)
             AckwrapNotice(message: error(), isError: true),
           if (_notice case final notice?) AckwrapNotice(message: notice()),
-          if (_pending case final status?)
-            LinearProgressIndicator(minHeight: 2, semanticsLabel: status()),
           DecoratedBox(
             decoration: BoxDecoration(color: tokens.inset),
             child: Padding(

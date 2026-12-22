@@ -456,19 +456,17 @@ class _AiExitDialogState extends State<_AiExitDialog> {
             option('group', strings.aiExitGroup, groups.isNotEmpty),
           ],
         ),
-        if (_loading)
-          const LinearProgressIndicator()
-        else if (_error == null && _options['running'] != true)
+        if (!_loading && _error == null && _options['running'] != true)
           Text(
             strings.aiExitStopped,
             style: Theme.of(context).textTheme.bodySmall,
           )
-        else if (_error == null && !mixed)
+        else if (!_loading && _error == null && !mixed)
           Text(
             strings.aiExitMixedRequired,
             style: Theme.of(context).textTheme.bodySmall,
           )
-        else if (mode == 'mixed')
+        else if (!_loading && mode == 'mixed')
           Text(strings.aiExitMixedHint),
         if (mode == 'node' || group) ...[
           Text(group ? strings.aiExitGroupHint : strings.aiExitNodeHint),

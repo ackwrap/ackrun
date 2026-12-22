@@ -457,7 +457,7 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
   Widget? get _notice {
     if (widget.api == null) return Text(strings.connectToServerServiceManaged);
     if (_loading && _saved == null) {
-      return LinearProgressIndicator(semanticsLabel: strings.readingSettings);
+      return Text(strings.loadingSettings);
     }
     if (_error case final error?) {
       return AckwrapNotice(

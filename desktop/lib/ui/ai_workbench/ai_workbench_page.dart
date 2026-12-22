@@ -1181,7 +1181,6 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     return AdvancedToolScroll(
       children: [
         _navigation(),
-        if (_busy) const LinearProgressIndicator(),
         if (_error != null) AckwrapNotice(message: _error!, isError: true),
         if (available && _rows(_status['alerts']).isNotEmpty)
           _AiRecentNotice(

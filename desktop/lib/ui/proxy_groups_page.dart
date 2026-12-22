@@ -365,14 +365,6 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
       children: [
         toolbar,
         const SizedBox(height: 10),
-        if (session.pendingAction case final action?)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: LinearProgressIndicator(
-              minHeight: 2,
-              semanticsLabel: strings.inProgress(action.toString()),
-            ),
-          ),
         Expanded(child: body),
       ],
     );

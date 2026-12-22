@@ -455,7 +455,19 @@ class _AiBackupDialogState extends State<_AiBackupDialog> {
     return PopScope(
       canPop: !_busy,
       child: AlertDialog(
-        title: Text(title),
+        title: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Text(title),
+            if (_busy)
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: -8,
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
+          ],
+        ),
         content: SizedBox(
           width: 540,
           child: SingleChildScrollView(
@@ -515,7 +527,6 @@ class _AiBackupDialogState extends State<_AiBackupDialog> {
                   ),
                   for (final item in items) _item(item),
                 ],
-                if (_busy) const LinearProgressIndicator(),
                 if (_error != null)
                   AckwrapNotice(message: _error!, isError: true),
               ],

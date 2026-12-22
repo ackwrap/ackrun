@@ -74,7 +74,6 @@ class _RoutingPageState extends State<RoutingPage> {
   bool _filtersOpen = false;
   bool _reading = false;
   bool _writing = false;
-  bool _sorting = false;
   bool _sharing = false;
   bool _dialogOpen = false;
   bool _refreshQueued = false;
@@ -104,7 +103,6 @@ class _RoutingPageState extends State<RoutingPage> {
       _loadError = null;
       _reading = false;
       _writing = false;
-      _sorting = false;
       _sharing = false;
       _dismissDialog();
       _requestRefresh();
@@ -534,7 +532,6 @@ class _RoutingPageState extends State<RoutingPage> {
     final api = widget.api;
     setState(() {
       _writing = true;
-      _sorting = true;
       _rules = rowsInIdOrder(snapshot, ids, (row) => row.id);
     });
     try {
@@ -558,10 +555,7 @@ class _RoutingPageState extends State<RoutingPage> {
       );
     } finally {
       if (_isCurrent(revision)) {
-        setState(() {
-          _writing = false;
-          _sorting = false;
-        });
+        setState(() => _writing = false);
         _flushRefresh();
       }
     }
@@ -681,16 +675,6 @@ class _RoutingPageState extends State<RoutingPage> {
                             _statusFilter = _RuleStatus.all;
                           })
                         : null,
-                  ),
-                ],
-                if (_reading || _writing) ...[
-                  const SizedBox(height: 10),
-                  LinearProgressIndicator(
-                    semanticsLabel: _sorting
-                        ? strings.savingSorting
-                        : _writing
-                        ? strings.savingDraftRules
-                        : strings.readingRouteRules,
                   ),
                 ],
                 if (error != null) ...[

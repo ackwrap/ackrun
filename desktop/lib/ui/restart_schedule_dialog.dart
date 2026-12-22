@@ -129,10 +129,7 @@ class _RestartScheduleDialogState extends State<_RestartScheduleDialog> {
             children: [
               Text(strings.executeOnBackendTimeZoneAnd),
               const SizedBox(height: 12),
-              if (_reading)
-                LinearProgressIndicator(
-                  semanticsLabel: strings.readTimedRestartSettings,
-                ),
+              if (_reading && mode == null) Text(strings.readTimedRestartSettings),
               if (mode != null)
                 AckwrapFormColumns(
                   columns: 3,

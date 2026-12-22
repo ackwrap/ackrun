@@ -155,7 +155,6 @@ class _AckTierKeysPanelState extends State<_AckTierKeysPanel> {
                 ),
               ],
             ),
-          if (loading) const LinearProgressIndicator(),
           if (snapshot.hasError) _ackTierError(snapshot.error),
           if (!loading && items.isEmpty) Text(strings.ackTierNoKeys),
           if (items.isNotEmpty && compact)

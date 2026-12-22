@@ -392,7 +392,6 @@ extension _ConversationReports on _AiWorkbenchPageState {
               ),
             ],
           ),
-          if (_loadingPage) const LinearProgressIndicator(),
           if (_projectNotice != null)
             AckwrapNotice(message: _projectNotice!, isError: _projectFailed),
           if (data.isNotEmpty) ...[

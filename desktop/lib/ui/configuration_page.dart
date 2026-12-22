@@ -619,9 +619,17 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
                       onRefresh: _busy ? null : _requestRefresh,
                       onReload: !_busy && widget.canReload ? _reload : null,
                     ),
-                    if (!_awaitingInput && !_generating && _pending != null)
-                      LinearProgressIndicator(semanticsLabel: _pending),
-                    SizedBox(height: mobile ? 10 : 16),
+                    SizedBox(
+                      height: mobile ? 10 : 16,
+                      child: !_awaitingInput && !_generating && _pending != null
+                          ? Center(
+                              child: LinearProgressIndicator(
+                                minHeight: 2,
+                                semanticsLabel: _pending,
+                              ),
+                            )
+                          : null,
+                    ),
                     AckwrapFormColumns(
                       columns: 2,
                       minViewportWidth: 1024,

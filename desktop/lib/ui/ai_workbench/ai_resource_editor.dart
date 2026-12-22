@@ -215,7 +215,6 @@ class _ResourceEditorState extends State<_ResourceEditor> {
               field('body', strings.aiResourceBody, rows: 6),
             ],
             if (error != null) AckwrapNotice(message: error!, isError: true),
-            if (busy) const LinearProgressIndicator(),
           ],
         ),
       ),

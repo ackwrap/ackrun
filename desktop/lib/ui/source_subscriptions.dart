@@ -573,11 +573,6 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
                       actionLabel: strings.tryAgain,
                       onAction: _refresh,
                     ),
-                  if (_loading && items.isNotEmpty)
-                    LinearProgressIndicator(
-                      minHeight: 2,
-                      semanticsLabel: strings.updatingSubscriptions,
-                    ),
                   if (items.isNotEmpty || !_readFailed)
                     _buildList(items, narrow: narrow, mobile: mobile),
                 ],

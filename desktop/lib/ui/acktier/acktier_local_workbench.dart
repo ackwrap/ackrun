@@ -704,8 +704,6 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
                       ),
                   ],
                 ),
-              if (_busy || (_reading && status == null))
-                const LinearProgressIndicator(),
               if ((_actionError ?? _loadError) case final error?)
                 _ackTierError(error)
               else if (pending)

@@ -667,15 +667,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
                   _toolbar(data, selected, loaded: loaded),
                 ],
               ),
-              SizedBox(
-                height: 2,
-                child: _busy
-                    ? LinearProgressIndicator(
-                        semanticsLabel: strings.processingSshOperations,
-                      )
-                    : null,
-              ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 24),
               Expanded(
                 child: _tab == _SshTab.mcp
                     ? SingleChildScrollView(

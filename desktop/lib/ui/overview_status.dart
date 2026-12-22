@@ -68,18 +68,6 @@ class _CoreControlPanel extends StatelessWidget {
               status: status,
               chaseProgressLabel: chase ? progressLabel : null,
             ),
-            if (pending != null) ...[
-              const SizedBox(height: 8),
-              if (!chase && !MediaQuery.disableAnimationsOf(context))
-                LinearProgressIndicator(
-                  minHeight: 2,
-                  semanticsLabel: progressLabel,
-                ),
-              Text(
-                strings.iMWorkingOn(pending),
-                style: theme.textTheme.labelMedium,
-              ),
-            ],
             if (session.configError case final error?) ...[
               SizedBox(height: vpn != null ? 8 : 12),
               AckwrapNotice(message: error, isError: true),
@@ -103,9 +91,18 @@ class _CoreControlPanel extends StatelessWidget {
                 onAction: () => session.goTo(DesktopPage.settings),
               ),
             ],
-            SizedBox(height: vpn != null ? 7 : 12),
-            const Divider(height: 1),
-            SizedBox(height: vpn != null ? 7 : 10),
+            SizedBox(
+              height: vpn != null ? 15 : 23,
+              child: pending == null
+                  ? const Center(child: Divider(height: 1))
+                  : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        strings.iMWorkingOn(pending),
+                        style: theme.textTheme.labelMedium,
+                      ),
+                    ),
+            ),
             LayoutBuilder(
               builder: (context, constraints) {
                 final children = [

@@ -430,6 +430,13 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
         : strings.uncached;
     return _GeoBox(
       padding: 17,
+      progress: syncing
+          ? LinearProgressIndicator(
+              value: progress == null ? null : progress.clamp(0, 100) / 100,
+              minHeight: 3,
+              semanticsLabel: strings.updateProgress(asset.name.toString()),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
@@ -514,14 +521,6 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
                   : strings.failedToUpdateCheckNetworkOr2,
               style: theme.bodySmall?.copyWith(color: t.error),
             ),
-          if (syncing)
-            LinearProgressIndicator(
-              value: progress == null
-                  ? null
-                  : (progress < 2 ? 2 : progress) / 100,
-              minHeight: 6,
-              semanticsLabel: strings.updateProgress(asset.name.toString()),
-            ),
           if (asset.type == 'GeoIP' || asset.type == 'GeoSite') ...[
             const Divider(height: 1),
             widget.query,
@@ -540,7 +539,8 @@ String _geoError(Object error, String message) => switch (error) {
 };
 
 class _GeoBox extends StatelessWidget {
-  const _GeoBox({required this.child, this.padding = 13.0});
+  const _GeoBox({required this.child, this.padding = 13.0, this.progress});
+  final Widget? progress;
   final Widget child;
   final double padding;
 
@@ -553,7 +553,14 @@ class _GeoBox extends StatelessWidget {
         border: Border.all(color: t.border),
         borderRadius: BorderRadius.circular(t.radiusLarge),
       ),
-      child: Padding(padding: EdgeInsets.all(padding), child: child),
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Padding(padding: EdgeInsets.all(padding), child: child),
+          if (progress case final bar?)
+            Positioned(left: padding, right: padding, bottom: 6, child: bar),
+        ],
+      ),
     );
   }
 }

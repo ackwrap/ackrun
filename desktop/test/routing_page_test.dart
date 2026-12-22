@@ -405,6 +405,32 @@ void main() {
     expect(find.text('First connection'), findsNothing);
   });
 
+  for (final width in [420.0, 1280.0]) {
+    testWidgets('Geo progress preserves card layout at $width', (tester) async {
+      _setSize(tester, Size(width, 900));
+      final backend = _TestBackend([]);
+      await tester.pumpWidget(_host(backend.api));
+      await tester.pumpAndSettle();
+      await _tap(tester, _key('routing-geo-disclosure'));
+      final card = _key('geo-asset:1');
+      final before = tester.getRect(card);
+      final below = _key('routing-list-section');
+      final top = tester.getTopLeft(below);
+      backend.syncing = true;
+      await tester.pumpWidget(_host(backend.api, refreshRevision: 1));
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(tester.getRect(card), before);
+      expect(tester.getTopLeft(below), top);
+      backend.syncing = false;
+      await tester.pumpWidget(_host(backend.api, refreshRevision: 2));
+      await tester.pumpAndSettle();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(tester.getRect(card), before);
+      expect(tester.getTopLeft(below), top);
+    });
+  }
+
   testWidgets(
     'shows only local rule and geo metadata; refresh never fetches a source',
     (tester) async {
@@ -553,6 +579,7 @@ class _TestBackend {
   late final RoutingApi api = RoutingApi(_request);
   Object? readError, writeError, subscriptionError;
   Future<void>? writeBarrier;
+  bool syncing = false;
   int reads = 0, subscriptionReads = 0, geoReads = 0;
 
   Future<Object?> _request(
@@ -585,7 +612,7 @@ class _TestBackend {
             'name': name,
             'type': type,
             'available': available,
-            'sync_status': 'idle',
+            'sync_status': syncing && id == 1 ? 'syncing' : 'idle',
           },
       ];
     }

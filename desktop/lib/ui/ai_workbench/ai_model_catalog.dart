@@ -89,7 +89,6 @@ class _AiModelCatalogState extends State<AiModelCatalog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          if (_busy) const LinearProgressIndicator(),
           if (_error != null)
             Text(
               _error!,
