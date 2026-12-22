@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_client_environment.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_client_integrator.dart';
+import 'package:ackwrap_desktop/ai_workbench/ai_local_model_services.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_tray.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/window_title_bar.dart';
@@ -3048,6 +3049,238 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ai-nav-menu-settings')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('ai-privacy-card')), findsOneWidget);
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Local agents analytics, session preview, draft auto-fetch models and local service import',
+    (tester) async {
+      final home = Directory.systemTemp.createTempSync('ackwrap_auto_ux_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final codexFile = File(
+        '${home.path}/.codex/sessions/2026/05/02/rollout-auto-1.jsonl',
+      );
+      codexFile.parent.createSync(recursive: true);
+      codexFile.writeAsStringSync(
+        [
+          jsonEncode({
+            'type': 'session_meta',
+            'payload': {
+              'id': 'auto-sess-1',
+              'cwd': '/work/ackrun',
+              'git': {'branch': 'feat/zero-config'},
+            },
+          }),
+          jsonEncode({
+            'type': 'turn_context',
+            'payload': {'model': 'gpt-5'},
+          }),
+          jsonEncode({
+            'type': 'event_msg',
+            'payload': {
+              'type': 'user_message',
+              'message': 'Inspect local agents without proxy',
+            },
+          }),
+          jsonEncode({
+            'type': 'event_msg',
+            'payload': {
+              'type': 'agent_message',
+              'message': 'Parsed branch usage and preview messages locally.',
+            },
+          }),
+          jsonEncode({
+            'type': 'event_msg',
+            'payload': {
+              'type': 'token_count',
+              'info': {
+                'total_token_usage': {
+                  'input_tokens': 12000,
+                  'cached_input_tokens': 2000,
+                  'output_tokens': 3000,
+                },
+              },
+            },
+          }),
+        ].join('\n'),
+      );
+
+      final savedProviders = <Map<String, dynamic>>[];
+      final draftProbeCalls = <Map<String, dynamic>>[];
+      final status = <String, dynamic>{
+        'available': true,
+        'running': false,
+        'workspace': {
+          'providers': <Map<String, dynamic>>[],
+          'routes': <Map<String, dynamic>>[],
+          'settings': {
+            'retention_days': 30,
+            'gateway_keys': [],
+            'client_bindings': {},
+            'profiles': [],
+          },
+        },
+      };
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        if (route == ManagementRoute.getAiStatus) return status;
+        if (route == ManagementRoute.postAiHistory ||
+            route == ManagementRoute.getAiHistory) {
+          return {'days': [], 'recent': []};
+        }
+        if (route == ManagementRoute.postAiPreview) {
+          return {'options': []};
+        }
+        if (route == ManagementRoute.postAiTestProvider) {
+          final m = Map<String, dynamic>.from(body as Map);
+          draftProbeCalls.add(m);
+          return {
+            'ok': true,
+            'kind': 'directory',
+            'latency_ms': 42,
+            'model_count': 2,
+            'models': ['gpt-5', 'claude-sonnet-4-5'],
+          };
+        }
+        if (route == ManagementRoute.postAiWorkspace) {
+          final m = Map<String, dynamic>.from(body as Map);
+          if (m['action'] == 'provider') {
+            final p = Map<String, dynamic>.from(m['provider'] as Map);
+            p['id'] ??= 'p-${savedProviders.length + 1}';
+            savedProviders.add(p);
+            final list = List<Map<String, dynamic>>.from(
+              (status['workspace'] as Map)['providers'] as List,
+            )..add(p);
+            (status['workspace'] as Map)['providers'] = list;
+          }
+          return status;
+        }
+        return {};
+      }
+
+      tester.view.physicalSize = const Size(1280, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AiWorkbenchPage(
+              call: call,
+              clientIntegrator: AiClientIntegrator(
+                homeDirectoryOverride: home,
+                binaryProbe: _fixtureInstalled,
+              ),
+              localModelServicesProbe: () async => const [
+                AiLocalModelService(
+                  id: 'ollama',
+                  name: 'Ollama',
+                  protocol: 'openai',
+                  baseUrl: 'http://127.0.0.1:11434/v1',
+                  models: ['qwen3:14b', 'deepseek-r1:8b'],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Overview shows local agents card even when gateway is stopped & no providers exist.
+      expect(find.byKey(const ValueKey('ai-overview-local-agents')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-overview-local-scan')));
+      await tester.tap(find.byKey(const ValueKey('ai-overview-local-scan')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ai-overview-branch-feat/zero-config')),
+        findsOneWidget,
+      );
+
+      // 2. Usage tab shows local agents breakdown by Git branch & drills down to Sessions.
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-usage')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-usage')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-local-usage-card')), findsOneWidget);
+      final branchBucket = find.byKey(
+        const ValueKey('ai-local-bucket-branch-feat/zero-config'),
+      );
+      expect(branchBucket, findsOneWidget);
+      await tester.ensureVisible(branchBucket);
+      await tester.tap(branchBucket);
+      await tester.pumpAndSettle();
+
+      // 3. Drilled into Sessions tab with branch filter applied; open local session preview dialog.
+      expect(find.byKey(const ValueKey('ai-local-session-auto-sess-1')), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-local-session-preview-auto-sess-1')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('ai-local-session-preview-auto-sess-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ai-local-session-preview-dialog')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Parsed branch usage and preview messages locally.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(strings.close));
+      await tester.pumpAndSettle();
+
+      // 4. Providers tab: auto-fetch models in draft provider dialog without manual model typing.
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-providers')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-providers')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.aiProviderAdd));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-provider-advanced-toggle')), findsOneWidget);
+      // Fill name, URL, key and click auto-fetch models.
+      await tester.enterText(find.byType(TextField).first, 'My Relay');
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-url')),
+        'https://relay.example.invalid/v1',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-secret')),
+        'sk-test-auto-fetch',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-provider-fetch-models')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-provider-fetch-models')));
+      await tester.pumpAndSettle();
+      expect(draftProbeCalls, isNotEmpty);
+      expect(draftProbeCalls.last['base_url'], 'https://relay.example.invalid/v1');
+      await tester.tap(find.text(strings.aiSave));
+      await tester.pumpAndSettle();
+      expect(savedProviders.length, 1);
+      expect(savedProviders.first['models'], ['gpt-5', 'claude-sonnet-4-5']);
+      expect((savedProviders.first['model_catalog'] as List).length, 2);
+
+      // 5. Discover & one-click import local Ollama model server.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-scan-local-services-btn')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-scan-local-services-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-local-services-dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ai-local-service-add-ollama')));
+      await tester.pumpAndSettle();
+      expect(savedProviders.length, 2);
+      expect(savedProviders.last['name'], 'Ollama');
+      expect(savedProviders.last['models'], ['qwen3:14b', 'deepseek-r1:8b']);
 
       expect(tester.takeException(), isNull);
     },

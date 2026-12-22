@@ -538,3 +538,39 @@ func TestAutomaticModelSyncIsAdditive(t *testing.T) {
 		t.Fatal(got.Models)
 	}
 }
+
+func TestProbeDraftProviderReturnsModelsWithoutPersisting(t *testing.T) {
+	a, _ := newWorkbenchFixture(t)
+	beforeProviders := len(a.Status().Workspace.Providers)
+	var seenAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		seenAuth = r.Header.Get("Authorization")
+		fmt.Fprint(w, `{"data":[{"id":"gpt-5"},{"id":"gpt-5-mini"}]}`)
+	}))
+	defer srv.Close()
+
+	res, code := a.ProbeDraftProvider(t.Context(), model.AIProviderTestRequest{
+		Protocol: "openai",
+		BaseURL:  srv.URL + "/v1",
+		APIKey:   "sk-draft-test-token",
+	})
+	if code != "" || !res.OK || res.ModelCount != 2 || len(res.Models) != 2 || res.Models[0] != "gpt-5" {
+		t.Fatalf("expected draft probe to return models, got code=%q res=%+v", code, res)
+	}
+	if seenAuth != "Bearer sk-draft-test-token" {
+		t.Fatalf("expected bearer header, got %q", seenAuth)
+	}
+	if len(a.Status().Workspace.Providers) != beforeProviders {
+		t.Fatalf("draft probe must not persist providers, before=%d after=%d", beforeProviders, len(a.Status().Workspace.Providers))
+	}
+	if _, badCode := a.ProbeDraftProvider(t.Context(), model.AIProviderTestRequest{
+		Protocol: "invalid",
+		BaseURL:  srv.URL + "/v1",
+		APIKey:   "sk-draft-test-token",
+	}); badCode != "AI_INVALID" {
+		t.Fatalf("expected AI_INVALID for invalid protocol, got %q", badCode)
+	}
+}

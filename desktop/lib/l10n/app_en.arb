@@ -4865,9 +4865,9 @@
   "aiWarmupEmpty": "No warmup rules configured.",
   "aiSessionUntitled": "Untitled session",
   "aiLocalSessionsTitle": "Local native session index",
-  "aiLocalSessionsHint": "Disabled by default. When enabled, reads titles and timestamps from local Codex, Claude Code and OpenCode session files without uploading content.",
-  "aiLocalSessionsEnable": "Index local CLI session titles",
-  "aiLocalSessionsSearch": "Search local session titles or projects…",
+  "aiLocalSessionsHint": "Disabled by default. When enabled, reads titles, Git branches, models and token usage from local Codex, Claude Code, OpenCode and Gemini CLI session files without uploading content.",
+  "aiLocalSessionsEnable": "Scan local CLI sessions and usage",
+  "aiLocalSessionsSearch": "Search local sessions, projects, Git branches or models…",
   "aiLocalSessionsScan": "Scan now",
   "aiLocalSessionsEmpty": "No local native sessions found.",
   "aiUnsavedChanges": "Unsaved changes",
@@ -4897,5 +4897,70 @@
     }
   },
   "aiCopySessionId": "Copy session ID",
-  "aiSessionIdCopied": "Session ID copied"
+  "aiSessionIdCopied": "Session ID copied",
+  "aiLocalUsageTitle": "Local AI agents usage",
+  "aiLocalUsageHint": "Read-only analytics from local Codex, Claude Code, OpenCode and Gemini CLI session logs—works without starting or routing through the AI gateway.",
+  "aiLocalUsageEnable": "Analyze local agents",
+  "aiLocalUsageByClient": "By agent",
+  "aiLocalUsageByProject": "By project",
+  "aiLocalUsageByBranch": "By Git branch",
+  "aiLocalUsageByModel": "By model",
+  "aiLocalUsageActiveProjects": "Projects",
+  "aiLocalUsageActiveBranches": "Git branches",
+  "aiLocalUsageTotalTokens": "Total tokens",
+  "aiLocalUsageEstimatedCost": "Est. cost",
+  "aiLocalUsageEstimateNote": "Costs are estimated from local session token counts and built-in reference model pricing; raw logs never leave this machine.",
+  "aiLocalUsageEmpty": "No local agent activity found in this time window.",
+  "aiLocalSessionPreview": "Preview session",
+  "aiLocalSessionBranch": "Branch",
+  "aiLocalSessionTurns": "{count} turns",
+  "@aiLocalSessionTurns": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "aiLocalSessionTools": "{count} tool calls",
+  "@aiLocalSessionTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "aiLocalSessionPreviewEmpty": "No readable user/assistant snippet found in this local session file.",
+  "aiLocalSessionUser": "User",
+  "aiLocalSessionAssistant": "Assistant",
+  "aiLocalOverviewTitle": "Local AI agents insights",
+  "aiLocalOverviewHint": "Inspect recent sessions, projects, Git branches and token consumption of your local AI agents without configuring a proxy.",
+  "aiLocalOverviewScan": "Scan local agents",
+  "aiLocalOverviewAnalytics": "Usage analytics",
+  "aiLocalOverviewSessions": "Local sessions",
+  "aiProviderAutoFetchHint": "No need to type models manually: fetch available models now, or save and let Ackwrap sync them automatically.",
+  "aiProviderFetchModels": "Auto-fetch models",
+  "aiProviderFetchingModels": "Fetching…",
+  "aiProviderFetchedCount": "Fetched {count} models and enriched known specs",
+  "@aiProviderFetchedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "aiProviderAdvancedToggle": "Advanced: manual models, pricing & timeout",
+  "aiProviderManualModelsHint": "Optional overrides. Leave empty to rely on automatic /models discovery and reference metadata.",
+  "aiLocalServicesScan": "Detect local models",
+  "aiLocalServicesTitle": "Local model servers",
+  "aiLocalServicesHint": "Probes loopback Ollama (11434) and LM Studio (1234) only, listing downloaded models for one-click import.",
+  "aiLocalServicesEmpty": "No running Ollama or LM Studio server detected on localhost.",
+  "aiLocalServicesAdd": "Add provider",
+  "aiLocalServicesAdded": "Added local service {name}",
+  "@aiLocalServicesAdded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
 }

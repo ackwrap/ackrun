@@ -32,11 +32,13 @@ class _ProviderEditor extends StatefulWidget {
     required this.save,
     required this.active,
     required this.exitEditor,
+    this.probeModels,
   });
   final Widget Function(_Row?, ValueChanged<_Row>) exitEditor;
   final _Row? item;
   final Future<bool> Function(_Row) save;
   final bool Function() active;
+  final Future<_Row> Function(_Row body)? probeModels;
   @override
   State<_ProviderEditor> createState() => _ProviderEditorState();
 }
@@ -74,6 +76,85 @@ class _ProviderEditorState extends State<_ProviderEditor> {
   String? _selectedPresetId;
   AiProviderPreset? _selectedPreset;
   List<Map<String, Object?>>? _presetCatalog;
+  bool _fetchingModels = false;
+  bool _showAdvanced = false;
+  List<String> _fetchedModels = const [];
+  String? _fetchStatus;
+  bool _fetchFailed = false;
+
+  Future<void> _fetchAvailableModels() async {
+    final probe = widget.probeModels;
+    if (probe == null || _fetchingModels) return;
+    final cleanUrl = address.text.trim().replaceFirst(RegExp(r'/+$'), '');
+    final uri = Uri.tryParse(cleanUrl);
+    if (uri == null ||
+        uri.host.isEmpty ||
+        !['http', 'https'].contains(uri.scheme)) {
+      setState(() {
+        _fetchFailed = true;
+        _fetchStatus = strings.aiRequired;
+      });
+      return;
+    }
+    setState(() {
+      _fetchingModels = true;
+      _fetchStatus = null;
+      _fetchFailed = false;
+    });
+    try {
+      final useSaved =
+          old != null &&
+          cleanUrl == (old?['base_url'] ?? '') &&
+          protocol == (old?['protocol'] ?? '') &&
+          keyText.text.trim().isEmpty;
+      final body = useSaved
+          ? <String, dynamic>{'id': old!['id'], 'sync_models': true}
+          : <String, dynamic>{
+              'protocol': protocol,
+              'base_url': cleanUrl,
+              if (keyText.text.trim().isNotEmpty) 'api_key': keyText.text.trim(),
+            };
+      final result = await probe(body);
+      if (!mounted) return;
+      final ok = result['ok'] == true;
+      final list = List<String>.from(result['models'] ?? const []);
+      if (ok && list.isNotEmpty) {
+        final merged = <String>[
+          ...list,
+          ...models.text
+              .split('\n')
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty && !list.contains(e)),
+        ];
+        final capped = merged.take(128).toList();
+        setState(() {
+          _fetchedModels = capped;
+          models.text = capped.join('\n');
+          _presetCatalog = enrichModelCatalogSpecs(
+            capped,
+            existing: _presetCatalog ?? const [],
+          );
+          _fetchFailed = false;
+          _fetchStatus = strings.aiProviderFetchedCount(capped.length);
+        });
+      } else {
+        setState(() {
+          _fetchFailed = !ok;
+          _fetchStatus = ok
+              ? strings.aiDirectoryEmpty
+              : strings.aiDirectoryFailed;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _fetchFailed = true;
+        _fetchStatus = advancedToolError(e);
+      });
+    } finally {
+      if (mounted) setState(() => _fetchingModels = false);
+    }
+  }
 
   void _applyPreset(AiProviderPreset preset) {
     setState(() {
@@ -160,6 +241,23 @@ class _ProviderEditorState extends State<_ProviderEditor> {
             (_newExit?['mode'] == 'group' && _newExit?['group'] == null))) {
       throw ApiException(strings.aiExitUnavailable);
     }
+    final finalModels = models.text
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .take(128)
+        .toList();
+    final existingCatalog = <Map<String, Object?>>[
+      if (old?['model_catalog'] is List)
+        for (final item in (old!['model_catalog'] as List))
+          if (item is Map) Map<String, Object?>.from(item),
+      ...?_presetCatalog,
+    ];
+    final enrichedCatalog = enrichModelCatalogSpecs(
+      finalModels,
+      existing: existingCatalog,
+    );
     return widget.save({
       'action': 'provider',
       if (_newExit != null && !_localProviderAddress(address.text))
@@ -172,10 +270,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
         'api_key': keyText.text.trim(),
       'provider': {
         if (old != null) 'id': old!['id'],
-        if (old?['model_catalog'] != null)
-          'model_catalog': old!['model_catalog']
-        else if (_presetCatalog != null && _presetCatalog!.isNotEmpty)
-          'model_catalog': _presetCatalog,
+        if (enrichedCatalog.isNotEmpty) 'model_catalog': enrichedCatalog,
         'name': name.text.trim(),
         'protocol': protocol,
         'base_url': uri.toString(),
@@ -186,12 +281,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
         'cache_read_price': price(cacheRead),
         'cache_write_price': price(cacheWrite),
         'timeout_sec': timeoutValue(),
-        'models': models.text
-            .split('\n')
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toSet()
-            .toList(),
+        'models': finalModels,
       },
     });
   }
@@ -357,41 +447,114 @@ class _ProviderEditorState extends State<_ProviderEditor> {
               );
             },
           ),
-        advancedTextField(
-          strings.aiModelsSaved,
-          models,
-          lines: 3,
-          enabled: !saving,
-        ),
-        AckwrapFormColumns(
-          columns: 2,
-          children: [
-            advancedTextField(strings.aiPriceIn, input, enabled: !saving),
-            advancedTextField(strings.aiPriceOut, output, enabled: !saving),
-          ],
-        ),
-        AckwrapFormColumns(
-          columns: 2,
-          children: [
-            advancedTextField(
-              strings.aiPriceCacheRead,
-              cacheRead,
-              enabled: !saving,
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            border: Border.all(color: AckwrapTokens.of(context).line),
+            borderRadius: BorderRadius.circular(
+              AckwrapTokens.of(context).radiusSmall,
             ),
-            advancedTextField(
-              strings.aiPriceCacheWrite,
-              cacheWrite,
-              enabled: !saving,
-            ),
-          ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    strings.aiProviderAutoFetchHint,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  if (widget.probeModels != null)
+                    _aiAction(
+                      key: const ValueKey('ai-provider-fetch-models'),
+                      label: _fetchingModels
+                          ? strings.aiProviderFetchingModels
+                          : strings.aiProviderFetchModels,
+                      icon: Icons.cloud_download_outlined,
+                      onPressed: saving || _fetchingModels
+                          ? null
+                          : _fetchAvailableModels,
+                    ),
+                ],
+              ),
+              if (_fetchStatus != null)
+                AckwrapNotice(message: _fetchStatus!, isError: _fetchFailed),
+              if (_fetchedModels.isNotEmpty)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final m in _fetchedModels.take(8)) _tag(context, m),
+                    if (_fetchedModels.length > 8)
+                      _tag(context, '+${_fetchedModels.length - 8}'),
+                  ],
+                ),
+            ],
+          ),
         ),
-        advancedTextField(
-          strings.aiTimeoutSec,
-          timeoutSec,
-          enabled: !saving,
-          keyboardType: TextInputType.number,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _aiAction(
+            key: const ValueKey('ai-provider-advanced-toggle'),
+            label: strings.aiProviderAdvancedToggle,
+            icon: _showAdvanced
+                ? Icons.expand_less_rounded
+                : Icons.expand_more_rounded,
+            variant: AckwrapButtonVariant.ghost,
+            onPressed: saving
+                ? null
+                : () => setState(() => _showAdvanced = !_showAdvanced),
+          ),
         ),
-        Text(strings.aiPriceHint, style: Theme.of(context).textTheme.bodySmall),
+        if (_showAdvanced) ...[
+          Text(
+            strings.aiProviderManualModelsHint,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          advancedTextField(
+            strings.aiModelsSaved,
+            models,
+            lines: 3,
+            enabled: !saving,
+          ),
+          AckwrapFormColumns(
+            columns: 2,
+            children: [
+              advancedTextField(strings.aiPriceIn, input, enabled: !saving),
+              advancedTextField(strings.aiPriceOut, output, enabled: !saving),
+            ],
+          ),
+          AckwrapFormColumns(
+            columns: 2,
+            children: [
+              advancedTextField(
+                strings.aiPriceCacheRead,
+                cacheRead,
+                enabled: !saving,
+              ),
+              advancedTextField(
+                strings.aiPriceCacheWrite,
+                cacheWrite,
+                enabled: !saving,
+              ),
+            ],
+          ),
+          advancedTextField(
+            strings.aiTimeoutSec,
+            timeoutSec,
+            enabled: !saving,
+            keyboardType: TextInputType.number,
+          ),
+          Text(
+            strings.aiPriceHint,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
       ],
     ),
   );

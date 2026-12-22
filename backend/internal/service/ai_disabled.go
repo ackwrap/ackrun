@@ -62,3 +62,6 @@ func (*AIGateway) Quotas(context.Context) (model.AIQuotas, string) {
 func (*AIGateway) TestProvider(context.Context, string, ...bool) (model.AIProviderTestResult, string) {
 	return model.AIProviderTestResult{}, "AI_UNAVAILABLE"
 }
+func (*AIGateway) ProbeDraftProvider(context.Context, model.AIProviderTestRequest) (model.AIProviderTestResult, string) {
+	return model.AIProviderTestResult{}, "AI_UNAVAILABLE"
+}

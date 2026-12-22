@@ -9,6 +9,7 @@ String _sessionClientLabel(String id) => switch (id) {
   'claude-desktop' => 'Claude Desktop',
   'cursor' => 'Cursor CLI',
   'copilot' => 'GitHub Copilot CLI',
+  'gemini-cli' => 'Gemini CLI',
   'opencode' => 'OpenCode',
   'agy' => 'Antigravity CLI',
   'openai-client' => 'OpenAI',
@@ -77,29 +78,178 @@ extension _ConversationReports on _AiWorkbenchPageState {
     _go(_Tab.sessions);
   }
 
+  void _toggleLocalSessions(bool v) => _updateState(() {
+    _localSessionsEnabled = v;
+    _localSessionsItems = v
+        ? scanLocalNativeSessions(
+            homeDirectoryOverride: _integrator.resolveHomeDirectory(),
+            untitled: strings.aiSessionUntitled,
+          )
+        : const [];
+    if (!v) _localSessionsQuery = '';
+  });
+
+  void _refreshLocalSessions() => _updateState(() {
+    if (!_localSessionsEnabled) return;
+    _localSessionsItems = scanLocalNativeSessions(
+      homeDirectoryOverride: _integrator.resolveHomeDirectory(),
+      untitled: strings.aiSessionUntitled,
+    );
+  });
+
+  void _openLocalSessionFiltered(String query) {
+    if (!_localSessionsEnabled) {
+      _toggleLocalSessions(true);
+    }
+    _updateState(() => _localSessionsQuery = query);
+    _go(_Tab.sessions);
+  }
+
+  Future<void> _showLocalSessionPreview(AiLocalSessionEntry item) async {
+    final messages = loadLocalSessionPreview(item);
+    await _showAiDialog<void>(
+      context: context,
+      builder: (dialog) {
+        final t = AckwrapTokens.of(dialog);
+        return AlertDialog(
+          key: const ValueKey('ai-local-session-preview-dialog'),
+          title: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+          scrollable: true,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _tag(dialog, _sessionClientLabel(item.client), active: true),
+                    if (item.projectName.isNotEmpty)
+                      _tag(dialog, item.projectName),
+                    if (item.gitBranch.isNotEmpty)
+                      _tag(
+                        dialog,
+                        '${strings.aiLocalSessionBranch}: ${item.gitBranch}',
+                      ),
+                    if (item.model.isNotEmpty) _tag(dialog, item.model),
+                    if (item.turns > 0)
+                      _tag(dialog, strings.aiLocalSessionTurns(item.turns)),
+                    if (item.toolCalls > 0)
+                      _tag(dialog, strings.aiLocalSessionTools(item.toolCalls)),
+                  ],
+                ),
+                if (item.projectPath.isNotEmpty)
+                  Text(
+                    item.projectPath,
+                    style: Theme.of(
+                      dialog,
+                    ).textTheme.bodySmall?.copyWith(color: t.secondary),
+                  ),
+                if (item.totalTokens > 0 || item.costKnown)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: t.line),
+                      borderRadius: BorderRadius.circular(t.radiusSmall),
+                    ),
+                    child: Wrap(
+                      spacing: 16,
+                      runSpacing: 6,
+                      children: [
+                        Text(
+                          '${strings.aiLocalUsageTotalTokens}: ${_count(item.totalTokens)}',
+                          style: Theme.of(dialog).textTheme.bodySmall,
+                        ),
+                        Text(
+                          'In ${_count(item.inputTokens)} / Out ${_count(item.outputTokens)}',
+                          style: Theme.of(dialog).textTheme.bodySmall,
+                        ),
+                        if (item.cacheReadTokens > 0 ||
+                            item.cacheWriteTokens > 0)
+                          Text(
+                            'Cache R ${_count(item.cacheReadTokens)} / W ${_count(item.cacheWriteTokens)}',
+                            style: Theme.of(dialog).textTheme.bodySmall,
+                          ),
+                        if (item.reasoningTokens > 0)
+                          Text(
+                            'Reasoning ${_count(item.reasoningTokens)}',
+                            style: Theme.of(dialog).textTheme.bodySmall,
+                          ),
+                        if (item.costKnown)
+                          Text(
+                            '${strings.aiLocalUsageEstimatedCost}: ${_cost(item.estimatedCostUsd)}',
+                            style: Theme.of(dialog).textTheme.bodySmall
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (messages.isEmpty)
+                  Text(
+                    strings.aiLocalSessionPreviewEmpty,
+                    style: Theme.of(dialog).textTheme.bodySmall,
+                  )
+                else
+                  for (final msg in messages)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: msg.role == 'user' ? t.accentWash : null,
+                        border: Border.all(
+                          color: msg.role == 'user' ? t.accentBorder : t.line,
+                        ),
+                        borderRadius: BorderRadius.circular(t.radiusSmall),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 4,
+                        children: [
+                          Text(
+                            msg.role == 'user'
+                                ? strings.aiLocalSessionUser
+                                : strings.aiLocalSessionAssistant,
+                            style: Theme.of(dialog).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: msg.role == 'user'
+                                      ? t.accent
+                                      : t.secondary,
+                                ),
+                          ),
+                          Text(msg.text),
+                        ],
+                      ),
+                    ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                _copy(item.sessionId, strings.aiSessionIdCopied);
+              },
+              child: Text(strings.aiCopySessionId),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: Text(strings.close),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _localSessionsSection() => _AiLocalSessionsCard(
     enabled: _localSessionsEnabled,
     query: _localSessionsQuery,
     items: _localSessionsItems,
-    onToggle: (v) => _updateState(() {
-      _localSessionsEnabled = v;
-      _localSessionsItems = v
-          ? scanLocalNativeSessions(
-              homeDirectoryOverride: _integrator.resolveHomeDirectory(),
-              untitled: strings.aiSessionUntitled,
-            )
-          : const [];
-      if (!v) _localSessionsQuery = '';
-    }),
+    onToggle: _toggleLocalSessions,
     onQueryChanged: (q) => _updateState(() => _localSessionsQuery = q),
-    onRefresh: () => _updateState(() {
-      if (!_localSessionsEnabled) return;
-      _localSessionsItems = scanLocalNativeSessions(
-        homeDirectoryOverride: _integrator.resolveHomeDirectory(),
-        untitled: strings.aiSessionUntitled,
-      );
-    }),
+    onRefresh: _refreshLocalSessions,
     onCopyId: (id) => _copy(id, strings.aiSessionIdCopied),
+    onPreview: _showLocalSessionPreview,
   );
 
   void _sessionPage({int step = 0, String? client, String? project}) {
@@ -627,6 +777,7 @@ class _AiLocalSessionsCard extends StatefulWidget {
     required this.onQueryChanged,
     required this.onRefresh,
     required this.onCopyId,
+    required this.onPreview,
   });
 
   final bool enabled;
@@ -636,6 +787,7 @@ class _AiLocalSessionsCard extends StatefulWidget {
   final ValueChanged<String> onQueryChanged;
   final VoidCallback onRefresh;
   final ValueChanged<String> onCopyId;
+  final ValueChanged<AiLocalSessionEntry> onPreview;
 
   @override
   State<_AiLocalSessionsCard> createState() => _AiLocalSessionsCardState();
@@ -715,56 +867,106 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
               Text(strings.aiLocalSessionsEmpty)
             else
               for (final item in shown)
-                Container(
+                InkWell(
                   key: ValueKey('ai-local-session-${item.sessionId}'),
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: t.line),
-                    borderRadius: BorderRadius.circular(t.radiusSmall),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 4,
-                          children: [
-                            Text(
-                              item.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                _tag(context, _sessionClientLabel(item.client)),
-                                if (item.projectName.isNotEmpty)
-                                  _tag(context, item.projectName),
-                                Text(
-                                  MaterialLocalizations.of(context)
-                                      .formatShortDate(
-                                        DateTime.fromMillisecondsSinceEpoch(
-                                          item.updatedAtMs,
+                  borderRadius: BorderRadius.circular(t.radiusSmall),
+                  onTap: () => widget.onPreview(item),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: t.line),
+                      borderRadius: BorderRadius.circular(t.radiusSmall),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 6,
+                            children: [
+                              Text(
+                                item.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  _tag(
+                                    context,
+                                    _sessionClientLabel(item.client),
+                                  ),
+                                  if (item.projectName.isNotEmpty)
+                                    _tag(context, item.projectName),
+                                  if (item.gitBranch.isNotEmpty)
+                                    _tag(context, item.gitBranch, active: true),
+                                  if (item.model.isNotEmpty)
+                                    _tag(context, item.model),
+                                  if (item.totalTokens > 0)
+                                    Text(
+                                      '${_count(item.totalTokens)} Token',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
+                                    ),
+                                  if (item.costKnown)
+                                    Text(
+                                      _cost(item.estimatedCostUsd),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  if (item.turns > 0)
+                                    Text(
+                                      strings.aiLocalSessionTurns(item.turns),
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
+                                    ),
+                                  Text(
+                                    MaterialLocalizations.of(context)
+                                        .formatShortDate(
+                                          DateTime.fromMillisecondsSinceEpoch(
+                                            item.updatedAtMs,
+                                          ),
                                         ),
-                                      ),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ],
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      IconButton(
-                        key: ValueKey('ai-local-session-copy-${item.sessionId}'),
-                        tooltip: strings.aiCopySessionId,
-                        icon: const Icon(Icons.copy_rounded, size: 16),
-                        onPressed: () => widget.onCopyId(item.sessionId),
-                      ),
-                    ],
+                        IconButton(
+                          key: ValueKey(
+                            'ai-local-session-preview-${item.sessionId}',
+                          ),
+                          tooltip: strings.aiLocalSessionPreview,
+                          icon: const Icon(
+                            Icons.visibility_outlined,
+                            size: 16,
+                          ),
+                          onPressed: () => widget.onPreview(item),
+                        ),
+                        IconButton(
+                          key: ValueKey(
+                            'ai-local-session-copy-${item.sessionId}',
+                          ),
+                          tooltip: strings.aiCopySessionId,
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          onPressed: () => widget.onCopyId(item.sessionId),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
           ],

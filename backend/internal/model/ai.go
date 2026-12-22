@@ -137,6 +137,9 @@ type AIRouteTelemetry struct {
 type AIProviderTestRequest struct {
 	SyncModels bool   `json:"sync_models,omitempty"`
 	ID         string `json:"id"`
+	Protocol   string `json:"protocol,omitempty"`
+	BaseURL    string `json:"base_url,omitempty"`
+	APIKey     string `json:"api_key,omitempty"`
 }
 
 // AINetworkTrace contains display metadata only. Never persist a proxy URL,

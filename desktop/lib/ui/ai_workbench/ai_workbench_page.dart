@@ -14,7 +14,9 @@ import '../../ai_workbench/ai_tray.dart';
 import '../window_title_bar.dart';
 import '../../ai_workbench/ai_client_environment.dart';
 import '../../ai_workbench/ai_client_integrator.dart';
+import '../../ai_workbench/ai_local_model_services.dart';
 import '../../ai_workbench/ai_local_sessions.dart';
+import '../../ai_workbench/ai_model_metadata.dart';
 import '../../ai_workbench/ai_subscription_scanner.dart';
 import '../../l10n/desktop_language.dart';
 import '../advanced_tool_widgets.dart';
@@ -207,6 +209,7 @@ class AiWorkbenchPage extends StatefulWidget {
     this.tray,
     this.backupFiles = const AiBackupFiles(),
     this.realtimeEvents,
+    this.localModelServicesProbe,
   });
   final AiCall? call;
   final AiTrayController? tray;
@@ -216,6 +219,7 @@ class AiWorkbenchPage extends StatefulWidget {
   final AiClientPlatform clientPlatform;
   final VoidCallback? onOpenMcpSettings;
   final Stream<RealtimeEvent>? realtimeEvents;
+  final LocalModelServiceProbe? localModelServicesProbe;
   @override
   State<AiWorkbenchPage> createState() => _AiWorkbenchPageState();
 }
@@ -1251,6 +1255,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                   : Text(strings.aiStartHint),
             ),
             if (_cliStatuses.isNotEmpty) _overviewClientsCard(),
+            _overviewLocalAgentsCard(),
             _overviewLiveRequestsCard(),
             _AiTrend(
               budget: _status['budget'] is Map
@@ -1279,6 +1284,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ],
           if (_tab == _Tab.clients) ..._clients(),
           if (_tab == _Tab.usage) ...[
+            _AiLocalAgentsUsageCard(
+              enabled: _localSessionsEnabled,
+              items: _localSessionsItems,
+              window: _period,
+              onEnable: () => _toggleLocalSessions(true),
+              onRefresh: _refreshLocalSessions,
+              onDrillDown: _openLocalSessionFiltered,
+            ),
             _AiTrend(
               budget: _status['budget'] is Map
                   ? _Row.from(_status['budget'] as Map)
@@ -1372,6 +1385,123 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           if (_tab == _Tab.settings) ..._gatewaySettingsPage(),
         ],
       ],
+    );
+  }
+
+  Widget _overviewLocalAgentsCard() {
+    final t = AckwrapTokens.of(context);
+    if (!_localSessionsEnabled) {
+      return AdvancedToolSection(
+        key: const ValueKey('ai-overview-local-agents'),
+        title: strings.aiLocalOverviewTitle,
+        description: strings.aiLocalOverviewHint,
+        actions: [
+          _aiAction(
+            key: const ValueKey('ai-overview-local-scan'),
+            label: strings.aiLocalOverviewScan,
+            icon: Icons.radar_rounded,
+            variant: AckwrapButtonVariant.primary,
+            onPressed: () => _toggleLocalSessions(true),
+          ),
+        ],
+        child: Text(
+          strings.aiLocalUsageHint,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
+    }
+    final summary = summarizeLocalSessions(_localSessionsItems, days: _period);
+    final topBranches = summary.byBranch.take(3).toList();
+    final topProjects = summary.byProject.take(3).toList();
+    return AdvancedToolSection(
+      key: const ValueKey('ai-overview-local-agents'),
+      title: strings.aiLocalOverviewTitle,
+      description: strings.aiLocalOverviewHint,
+      actions: [
+        _aiAction(
+          label: strings.aiLocalSessionsScan,
+          icon: Icons.refresh_rounded,
+          onPressed: _refreshLocalSessions,
+        ),
+        _aiAction(
+          label: strings.aiLocalOverviewAnalytics,
+          icon: Icons.analytics_outlined,
+          onPressed: () => _go(_Tab.usage),
+        ),
+        _aiAction(
+          label: strings.aiLocalOverviewSessions,
+          icon: Icons.forum_outlined,
+          onPressed: () => _go(_Tab.sessions),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Wrap(
+            spacing: 20,
+            runSpacing: 8,
+            children: [
+              _tag(
+                context,
+                '${strings.aiSessions} · ${_count(summary.sessions)}',
+                active: summary.sessions > 0,
+              ),
+              _tag(
+                context,
+                '${strings.aiLocalUsageActiveProjects} · ${_count(summary.activeProjects)}',
+              ),
+              _tag(
+                context,
+                '${strings.aiLocalUsageActiveBranches} · ${_count(summary.activeBranches)}',
+              ),
+              if (summary.totalTokens > 0)
+                _tag(
+                  context,
+                  '${_count(summary.totalTokens)} Token',
+                  active: true,
+                ),
+              if (summary.pricedSessions > 0)
+                _tag(context, _cost(summary.estimatedCostUsd)),
+            ],
+          ),
+          if (topBranches.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final b in topBranches)
+                  AckwrapChoice(
+                    key: ValueKey('ai-overview-branch-${b.key}'),
+                    label:
+                        '${b.secondary.isNotEmpty ? '${b.secondary} · ' : ''}${b.label} (${_count(b.totalTokens > 0 ? b.totalTokens : b.sessions)})',
+                    selected: false,
+                    onPressed: () => _openLocalSessionFiltered(b.key),
+                  ),
+              ],
+            )
+          else if (topProjects.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final p in topProjects)
+                  AckwrapChoice(
+                    label: '${p.label} (${_count(p.sessions)})',
+                    selected: false,
+                    onPressed: () => _openLocalSessionFiltered(p.key),
+                  ),
+              ],
+            )
+          else
+            Text(
+              strings.aiLocalUsageEmpty,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: t.secondary),
+            ),
+        ],
+      ),
     );
   }
 

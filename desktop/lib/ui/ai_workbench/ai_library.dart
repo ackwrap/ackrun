@@ -176,6 +176,15 @@ extension _Library on _AiWorkbenchPageState {
         if (running) _stopButton(),
         if (!route)
           _aiAction(
+            key: const ValueKey('ai-scan-local-services-btn'),
+            label: strings.aiLocalServicesScan,
+            icon: Icons.computer_rounded,
+            onPressed: _busy || widget.call == null
+                ? null
+                : _openLocalServicesImport,
+          ),
+        if (!route)
+          _aiAction(
             key: const ValueKey('ai-import-subscriptions-btn'),
             label: strings.aiSubImport,
             icon: Icons.badge_outlined,
@@ -474,28 +483,210 @@ extension _Library on _AiWorkbenchPageState {
     );
   }
 
-  Future<void> _openProvider([_Row? item]) => _showAiDialog<bool>(
-    context: context,
-    builder: (_) => _ProviderEditor(
-      item: item,
-      save: _edit,
-      active: () => mounted,
-      exitEditor: (value, onSelection) => _AiExitDialog(
-        value: value,
-        provider: true,
-        defaultExit: _defaultExit,
-        events: widget.realtimeEvents,
-        active: () => mounted && widget.call != null,
-        load: () async => _Row.from(
-          await widget.call!(
-            ManagementRoute.postAiPreview,
-            body: {'action': 'network_options'},
-          ) as Map,
+  Future<void> _openLocalServicesImport() async {
+    final probe = widget.localModelServicesProbe ?? discoverLocalModelServices;
+    final discovered = await probe();
+    if (!mounted) return;
+    await _showAiDialog<void>(
+      context: context,
+      builder: (dialog) {
+        final t = AckwrapTokens.of(dialog);
+        var importingId = '';
+        String? err;
+        return StatefulBuilder(
+          builder: (dialogContext, setLocal) => AlertDialog(
+            key: const ValueKey('ai-local-services-dialog'),
+            title: Text(strings.aiLocalServicesTitle),
+            scrollable: true,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
+                children: [
+                  Text(
+                    strings.aiLocalServicesHint,
+                    style: Theme.of(dialogContext).textTheme.bodySmall,
+                  ),
+                  if (err != null) AckwrapNotice(message: err!, isError: true),
+                  if (discovered.isEmpty)
+                    Text(strings.aiLocalServicesEmpty)
+                  else
+                    for (final svc in discovered)
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: t.line),
+                          borderRadius: BorderRadius.circular(t.radiusSmall),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 8,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    spacing: 2,
+                                    children: [
+                                      Text(
+                                        svc.name,
+                                        style: Theme.of(
+                                          dialogContext,
+                                        ).textTheme.titleSmall,
+                                      ),
+                                      Text(
+                                        svc.baseUrl,
+                                        style: Theme.of(
+                                          dialogContext,
+                                        ).textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                _aiAction(
+                                  key: ValueKey('ai-local-service-add-${svc.id}'),
+                                  label: strings.aiLocalServicesAdd,
+                                  variant: AckwrapButtonVariant.primary,
+                                  onPressed: importingId.isNotEmpty
+                                      ? null
+                                      : () async {
+                                          setLocal(() {
+                                            importingId = svc.id;
+                                            err = null;
+                                          });
+                                          try {
+                                            final existing = providers
+                                                .where(
+                                                  (p) =>
+                                                      (p['base_url'] as String? ??
+                                                              '')
+                                                          .replaceFirst(
+                                                            RegExp(r'/+$'),
+                                                            '',
+                                                          ) ==
+                                                      svc.baseUrl.replaceFirst(
+                                                        RegExp(r'/+$'),
+                                                        '',
+                                                      ),
+                                                )
+                                                .firstOrNull;
+                                            final mergedModels = <String>{
+                                              if (existing != null)
+                                                ...List<String>.from(
+                                                  existing['models'] ?? const [],
+                                                ),
+                                              ...svc.models,
+                                            }.take(128).toList();
+                                            await _edit({
+                                              'action': 'provider',
+                                              'provider': {
+                                                if (existing != null)
+                                                  'id': existing['id'],
+                                                'name':
+                                                    existing?['name'] ??
+                                                    svc.name,
+                                                'protocol': svc.protocol,
+                                                'base_url': svc.baseUrl,
+                                                'enabled': true,
+                                                'models': mergedModels,
+                                                'model_catalog':
+                                                    enrichModelCatalogSpecs(
+                                                      mergedModels,
+                                                    ),
+                                              },
+                                            });
+                                            if (!mounted) return;
+                                            if (dialogContext.mounted) {
+                                              Navigator.pop(dialogContext);
+                                            }
+                                            AckwrapToastHost.show(
+                                              context,
+                                              strings.aiLocalServicesAdded(
+                                                svc.name,
+                                              ),
+                                            );
+                                          } catch (e) {
+                                            if (dialogContext.mounted) {
+                                              setLocal(() {
+                                                importingId = '';
+                                                err = advancedToolError(e);
+                                              });
+                                            }
+                                          }
+                                        },
+                                ),
+                              ],
+                            ),
+                            if (svc.models.isNotEmpty)
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  for (final m in svc.models.take(8))
+                                    _tag(dialogContext, m),
+                                  if (svc.models.length > 8)
+                                    _tag(
+                                      dialogContext,
+                                      '+${svc.models.length - 8}',
+                                    ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(strings.close),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openProvider([_Row? item]) async {
+    final saved = await _showAiDialog<bool>(
+      context: context,
+      builder: (_) => _ProviderEditor(
+        item: item,
+        save: _edit,
+        active: () => mounted,
+        probeModels: widget.call == null
+            ? null
+            : (body) async => _Row.from(
+                await widget.call!(
+                  ManagementRoute.postAiTestProvider,
+                  body: body,
+                ) as Map,
+              ),
+        exitEditor: (value, onSelection) => _AiExitDialog(
+          value: value,
+          provider: true,
+          defaultExit: _defaultExit,
+          events: widget.realtimeEvents,
+          active: () => mounted && widget.call != null,
+          load: () async => _Row.from(
+            await widget.call!(
+              ManagementRoute.postAiPreview,
+              body: {'action': 'network_options'},
+            ) as Map,
+          ),
+          onSelection: onSelection,
         ),
-        onSelection: onSelection,
       ),
-    ),
-  );
+    );
+    if (saved == true && mounted) {
+      scheduleMicrotask(_syncModelDirectories);
+    }
+  }
   Future<void> _openRoute([_Row? item]) => _showAiDialog<bool>(
     context: context,
     builder: (_) => _RouteEditor(

@@ -3291,9 +3291,9 @@
   "aiWarmupEmpty": "尚未配置预热规则。",
   "aiSessionUntitled": "未命名会话",
   "aiLocalSessionsTitle": "本机原生会话索引（可选）",
-  "aiLocalSessionsHint": "默认关闭。开启后仅在本机只读提取 Codex、Claude Code、OpenCode 会话标题和更新时间用于快速搜索，绝不上传原文。",
-  "aiLocalSessionsEnable": "启用本机 CLI 会话标题索引",
-  "aiLocalSessionsSearch": "搜索本机原生会话标题或项目…",
+  "aiLocalSessionsHint": "默认关闭。开启后仅在本机只读解析 Codex、Claude Code、OpenCode、Gemini CLI 会话标题、Git 分支、模型与 Token 消耗，绝不上传原文。",
+  "aiLocalSessionsEnable": "扫描本机 CLI 会话与用量",
+  "aiLocalSessionsSearch": "搜索本机会话标题、项目、Git 分支或模型…",
   "aiLocalSessionsScan": "立即扫描",
   "aiLocalSessionsEmpty": "未找到匹配的本机原生会话。",
   "aiUnsavedChanges": "有未保存的修改",
@@ -3323,5 +3323,70 @@
     }
   },
   "aiCopySessionId": "复制会话 ID",
-  "aiSessionIdCopied": "会话 ID 已复制"
+  "aiSessionIdCopied": "会话 ID 已复制",
+  "aiLocalUsageTitle": "本机 AI Agents 用量分析",
+  "aiLocalUsageHint": "无需启动或配置中转网关，直接在本机只读分析 Codex、Claude Code、OpenCode、Gemini CLI 的项目、Git 分支、模型与 Token 消耗。",
+  "aiLocalUsageEnable": "分析本机 Agents 用量",
+  "aiLocalUsageByClient": "按 Agent",
+  "aiLocalUsageByProject": "按项目",
+  "aiLocalUsageByBranch": "按 Git 分支",
+  "aiLocalUsageByModel": "按模型",
+  "aiLocalUsageActiveProjects": "活跃项目",
+  "aiLocalUsageActiveBranches": "Git 分支",
+  "aiLocalUsageTotalTokens": "总 Token",
+  "aiLocalUsageEstimatedCost": "估算费用",
+  "aiLocalUsageEstimateNote": "费用按本机会话 Token 与内置参考定价估算；原始日志仅在本机读取，绝不上传。",
+  "aiLocalUsageEmpty": "当前时间范围内未发现本机 AI Agents 活动记录。",
+  "aiLocalSessionPreview": "预览会话",
+  "aiLocalSessionBranch": "分支",
+  "aiLocalSessionTurns": "{count} 轮对话",
+  "@aiLocalSessionTurns": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "aiLocalSessionTools": "{count} 次工具调用",
+  "@aiLocalSessionTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "aiLocalSessionPreviewEmpty": "该本地会话文件中未解析出可展示的问答摘要。",
+  "aiLocalSessionUser": "用户",
+  "aiLocalSessionAssistant": "助手",
+  "aiLocalOverviewTitle": "本机 AI Agents 洞察",
+  "aiLocalOverviewHint": "不配置中转站也能预览本机 AI Agents 近期会话、活跃项目/Git 分支及 Token 消耗。",
+  "aiLocalOverviewScan": "扫描本机 Agents",
+  "aiLocalOverviewAnalytics": "用量分析",
+  "aiLocalOverviewSessions": "本地会话",
+  "aiProviderAutoFetchHint": "无需手动填写模型：可立即自动拉取可用模型，或直接保存后由后台自动同步。",
+  "aiProviderFetchModels": "自动拉取模型",
+  "aiProviderFetchingModels": "拉取中…",
+  "aiProviderFetchedCount": "已拉取 {count} 个模型并自动补全已知参数",
+  "@aiProviderFetchedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "aiProviderAdvancedToggle": "高级选项：手动覆盖模型、单价与超时",
+  "aiProviderManualModelsHint": "仅在接口不支持 /models 或需要自定义计费单价时填写，平时留空即可。",
+  "aiLocalServicesScan": "发现本机模型",
+  "aiLocalServicesTitle": "本机模型服务",
+  "aiLocalServicesHint": "仅探测本机回环地址的 Ollama（11434）与 LM Studio（1234），自动拉取已下载模型一键导入。",
+  "aiLocalServicesEmpty": "未在本机检测到正在运行的 Ollama 或 LM Studio 服务。",
+  "aiLocalServicesAdd": "一键添加",
+  "aiLocalServicesAdded": "已导入本机服务 {name}",
+  "@aiLocalServicesAdded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
 }

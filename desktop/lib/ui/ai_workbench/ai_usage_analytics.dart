@@ -461,3 +461,266 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
     );
   }
 }
+
+enum _LocalUsageDimension { client, project, branch, model }
+
+class _AiLocalAgentsUsageCard extends StatefulWidget {
+  const _AiLocalAgentsUsageCard({
+    required this.enabled,
+    required this.items,
+    required this.window,
+    required this.onEnable,
+    required this.onRefresh,
+    required this.onDrillDown,
+  });
+
+  final bool enabled;
+  final List<AiLocalSessionEntry> items;
+  final int window;
+  final VoidCallback onEnable;
+  final VoidCallback onRefresh;
+  final ValueChanged<String> onDrillDown;
+
+  @override
+  State<_AiLocalAgentsUsageCard> createState() =>
+      _AiLocalAgentsUsageCardState();
+}
+
+class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
+  _LocalUsageDimension _dim = _LocalUsageDimension.branch;
+
+  String _dimLabel(_LocalUsageDimension d) => switch (d) {
+    _LocalUsageDimension.client => strings.aiLocalUsageByClient,
+    _LocalUsageDimension.project => strings.aiLocalUsageByProject,
+    _LocalUsageDimension.branch => strings.aiLocalUsageByBranch,
+    _LocalUsageDimension.model => strings.aiLocalUsageByModel,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    if (!widget.enabled) {
+      return AdvancedToolSection(
+        key: const ValueKey('ai-local-usage-card'),
+        title: strings.aiLocalUsageTitle,
+        description: strings.aiLocalUsageHint,
+        actions: [
+          _aiAction(
+            key: const ValueKey('ai-local-usage-enable'),
+            label: strings.aiLocalUsageEnable,
+            icon: Icons.analytics_outlined,
+            variant: AckwrapButtonVariant.primary,
+            onPressed: widget.onEnable,
+          ),
+        ],
+        child: Text(
+          strings.aiLocalOverviewHint,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
+    }
+
+    final summary = summarizeLocalSessions(widget.items, days: widget.window);
+    final buckets = switch (_dim) {
+      _LocalUsageDimension.client => summary.byClient,
+      _LocalUsageDimension.project => summary.byProject,
+      _LocalUsageDimension.branch => summary.byBranch,
+      _LocalUsageDimension.model => summary.byModel,
+    };
+    final totalTokens = summary.totalTokens;
+    final cacheBase =
+        summary.inputTokens +
+        summary.cacheReadTokens +
+        summary.cacheWriteTokens;
+    final cacheRate = cacheBase > 0
+        ? (summary.cacheReadTokens * 100 / cacheBase).toStringAsFixed(1)
+        : null;
+
+    return AdvancedToolSection(
+      key: const ValueKey('ai-local-usage-card'),
+      title: strings.aiLocalUsageTitle,
+      description: strings.aiLocalUsageHint,
+      actions: [
+        for (final d in _LocalUsageDimension.values)
+          AckwrapChoice(
+            key: ValueKey('ai-local-dim-${d.name}'),
+            label: _dimLabel(d),
+            selected: _dim == d,
+            onPressed: () => setState(() => _dim = d),
+          ),
+        _aiAction(
+          key: const ValueKey('ai-local-usage-refresh'),
+          label: strings.aiLocalSessionsScan,
+          icon: Icons.refresh_rounded,
+          onPressed: widget.onRefresh,
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Wrap(
+            spacing: 24,
+            runSpacing: 10,
+            children: [
+              _localMetric(
+                context,
+                t,
+                strings.aiSessions,
+                _count(summary.sessions),
+              ),
+              _localMetric(
+                context,
+                t,
+                strings.aiLocalUsageActiveProjects,
+                _count(summary.activeProjects),
+              ),
+              _localMetric(
+                context,
+                t,
+                strings.aiLocalUsageActiveBranches,
+                _count(summary.activeBranches),
+              ),
+              _localMetric(
+                context,
+                t,
+                strings.aiLocalUsageTotalTokens,
+                _count(totalTokens),
+              ),
+              if (cacheRate != null)
+                _localMetric(context, t, strings.aiCacheHitRate, '$cacheRate%'),
+              _localMetric(
+                context,
+                t,
+                strings.aiLocalUsageEstimatedCost,
+                summary.pricedSessions > 0
+                    ? _cost(summary.estimatedCostUsd)
+                    : '—',
+              ),
+            ],
+          ),
+          if (summary.pricedSessions > 0)
+            Text(
+              strings.aiLocalUsageEstimateNote,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: t.secondary),
+            ),
+          if (buckets.isEmpty)
+            Text(strings.aiLocalUsageEmpty)
+          else
+            for (final b in buckets.take(12))
+              Builder(
+                builder: (context) {
+                  final share = totalTokens > 0
+                      ? b.totalTokens / totalTokens
+                      : (summary.sessions > 0
+                            ? b.sessions / summary.sessions
+                            : 0.0);
+                  final title = _dim == _LocalUsageDimension.client
+                      ? _sessionClientLabel(b.label)
+                      : b.label;
+                  final drillQuery = b.key;
+                  return InkWell(
+                    key: ValueKey('ai-local-bucket-${_dim.name}-${b.key}'),
+                    borderRadius: BorderRadius.circular(t.radiusSmall),
+                    onTap: () => widget.onDrillDown(drillQuery),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 6,
+                        horizontal: 4,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 6,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  b.secondary.isNotEmpty &&
+                                          _dim == _LocalUsageDimension.branch
+                                      ? '${b.secondary}  ·  $title'
+                                      : title,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text(
+                                '${(share * 100).toStringAsFixed(1)}%',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                b.costUsd > 0 ? _cost(b.costUsd) : '—',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: t.secondary,
+                              ),
+                            ],
+                          ),
+                          LinearProgressIndicator(
+                            value: share.clamp(0.0, 1.0),
+                          ),
+                          Wrap(
+                            spacing: 14,
+                            runSpacing: 4,
+                            children: [
+                              Text(
+                                '${strings.aiSessions} ${_count(b.sessions)}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              if (b.totalTokens > 0)
+                                Text(
+                                  '${_count(b.totalTokens)} Token',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              if (b.turns > 0)
+                                Text(
+                                  strings.aiLocalSessionTurns(b.turns),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              if (b.toolCalls > 0)
+                                Text(
+                                  strings.aiLocalSessionTools(b.toolCalls),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+        ],
+      ),
+    );
+  }
+
+  Widget _localMetric(
+    BuildContext context,
+    AckwrapTokens t,
+    String label,
+    String value,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 3,
+    children: [
+      Text(
+        label,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: t.secondary),
+      ),
+      Text(
+        value,
+        style: Theme.of(context).textTheme.titleSmall
+            ?.copyWith(fontWeight: FontWeight.w600),
+      ),
+    ],
+  );
+}

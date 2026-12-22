@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
@@ -312,7 +313,15 @@ func (h *AIHandler) TestProvider(c *gin.Context) {
 		aiError(c, "AI_INVALID")
 		return
 	}
-	result, code := h.Gateway.TestProvider(c.Request.Context(), req.ID, req.SyncModels)
+	var (
+		result model.AIProviderTestResult
+		code   string
+	)
+	if strings.TrimSpace(req.ID) == "" && strings.TrimSpace(req.BaseURL) != "" {
+		result, code = h.Gateway.ProbeDraftProvider(c.Request.Context(), req)
+	} else {
+		result, code = h.Gateway.TestProvider(c.Request.Context(), req.ID, req.SyncModels)
+	}
 	if code != "" {
 		aiError(c, code)
 		return

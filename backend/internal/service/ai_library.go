@@ -1338,6 +1338,45 @@ func (a *AIGateway) TestProvider(ctx context.Context, id string, syncModels ...b
 	return result, ""
 }
 
+// ProbeDraftProvider fetches available model IDs for an unsaved provider draft
+// without persisting credentials or mutating workspace state.
+func (a *AIGateway) ProbeDraftProvider(ctx context.Context, req model.AIProviderTestRequest) (model.AIProviderTestResult, string) {
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return model.AIProviderTestResult{}, "AI_UNAVAILABLE"
+	}
+	if _, err := a.workspace(); err != nil {
+		a.mu.Unlock()
+		return model.AIProviderTestResult{}, "AI_STORE"
+	}
+	transport := a.network.provider("")
+	a.mu.Unlock()
+
+	proto := strings.TrimSpace(req.Protocol)
+	if proto == "" {
+		proto = "openai"
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
+	key := strings.TrimSpace(req.APIKey)
+	if !slices.Contains([]string{"openai", "anthropic", "gemini"}, proto) || len(baseURL) > 2048 || !gateway.ValidProviderAccount(baseURL, proto, "api_key", key, 0) {
+		return model.AIProviderTestResult{}, "AI_INVALID"
+	}
+	entry := gateway.Entry{
+		Provider: model.AIProvider{
+			Protocol: proto,
+			BaseURL:  baseURL,
+			Enabled:  true,
+		},
+		AccountKind: "api_key",
+		Key:         key,
+		Transport:   transport,
+	}
+	result := gateway.ProbeProvider(ctx, entry)
+	logging.Info("ai.provider.probe_draft", "Draft provider directory check finished (ok=%t, status=%d, count=%d, latency=%dms)", result.OK, result.StatusCode, result.ModelCount, result.LatencyMs)
+	return result, ""
+}
+
 func validRouteStrategy(strategy string) bool {
 	return slices.Contains([]string{
 		"priority", "round_robin", "weighted", "cost", "latency", "sticky", "quota", "context",
