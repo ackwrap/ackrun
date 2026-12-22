@@ -1,9 +1,11 @@
 package model
 
 type AIStart struct {
-	Model  string `json:"model"`
-	Source string `json:"source"`
-	Port   int    `json:"port"`
+	Instance string `json:"instance,omitempty"`
+	Revision string `json:"switch_revision,omitempty"`
+	Model    string `json:"model"`
+	Source   string `json:"source"`
+	Port     int    `json:"port"`
 }
 
 type AIModels struct {
@@ -13,6 +15,10 @@ type AIModels struct {
 }
 
 type AIStatus struct {
+	SwitchRevision string            `json:"switch_revision,omitempty"`
+	Budget         *AIBudget         `json:"budget,omitempty"`
+	Alerts         []AIAlert         `json:"alerts,omitempty"`
+	CanUndo        bool              `json:"can_undo,omitempty"`
 	Model          string            `json:"model,omitempty"`
 	Source         string            `json:"source,omitempty"`
 	Workspace      *AIWorkspace      `json:"workspace,omitempty"`
@@ -236,6 +242,7 @@ type AIAutoGroupSuggestion struct {
 
 // AIProject stores launch preferences only. Paths never enter inference requests.
 type AIProject struct {
+	Pending         bool   `json:"pending,omitempty"`
 	LaunchModel     string `json:"launch_model,omitempty"`
 	ID              string `json:"id"`
 	Name            string `json:"name"`
@@ -376,6 +383,7 @@ type AIPrivacyConfig struct {
 	CustomRules        []AIPrivacyRule `json:"custom_rules,omitempty"`
 }
 type AISettings struct {
+	Alerts           AIAlertSettings   `json:"alerts"`
 	Projects         []AIProject       `json:"projects,omitempty"`
 	Favorites        []string          `json:"favorites,omitempty"`
 	RecentModels     []string          `json:"recent_models,omitempty"`
@@ -395,6 +403,7 @@ type AIWorkspace struct {
 	Settings  AISettings   `json:"settings"`
 }
 type AIEdit struct {
+	SwitchRevision  string                    `json:"switch_revision,omitempty"`
 	Resource        AIResource                `json:"resource,omitempty"`
 	ResourceEnv     string                    `json:"resource_env,omitempty"`
 	ResourceChanges []AIResourceBinding       `json:"resource_changes,omitempty"`

@@ -118,7 +118,11 @@ extension _AiClientProjects on _AiWorkbenchPageState {
   Widget _projectsSection() {
     final projects =
         _allProjects
-            .where((item) => item['environment'] == _environment)
+            .where(
+              (item) =>
+                  item['environment'] == _environment ||
+                  item['pending'] == true,
+            )
             .toList()
           ..sort((a, b) {
             if (a['favorite'] != b['favorite']) {
@@ -222,7 +226,7 @@ extension _AiClientProjects on _AiWorkbenchPageState {
               icon: Icon(
                 favorite ? Icons.star_rounded : Icons.star_border_rounded,
               ),
-              onPressed: disabled
+              onPressed: disabled || project['pending'] == true
                   ? null
                   : () =>
                         _saveProjectChange({...project, 'favorite': !favorite}),
@@ -249,6 +253,8 @@ extension _AiClientProjects on _AiWorkbenchPageState {
             ),
           ],
         ),
+        if (project['pending'] == true)
+          AckwrapNotice(message: strings.aiBackupReviewPath),
         SelectableText(
           project['directory'],
           style: Theme.of(context).textTheme.bodySmall,
@@ -292,7 +298,8 @@ extension _AiClientProjects on _AiWorkbenchPageState {
                   ? strings.aiProjectLaunching
                   : strings.aiProjectLaunch,
               icon: Icons.terminal_rounded,
-              onPressed: disabled || client == null
+              onPressed:
+                  disabled || client == null || project['pending'] == true
                   ? null
                   : () => _launchProject(project, client),
             ),

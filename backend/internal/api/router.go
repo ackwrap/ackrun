@@ -66,6 +66,7 @@ func RegisterRoutes(
 	{
 		aiH := &handler.AIHandler{Gateway: ai}
 		v1.GET("/ai/status", requireLocalAI, aiH.Status)
+		v1.POST("/ai/backup", requireLocalAI, aiH.Backup)
 		v1.POST("/ai/workspace", requireLocalAI, aiH.Edit)
 		v1.POST("/ai/gateway/switch", requireLocalAI, aiH.Switch)
 		v1.GET("/ai/history", requireLocalAI, aiH.History)

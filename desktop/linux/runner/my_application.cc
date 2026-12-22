@@ -61,10 +61,38 @@ static const char* tray_label(FlValue* labels, const char* key,
              : fallback;
 }
 
+static void ai_command(MyApplication* self, const char* command) {
+  if (!self->channel || !command || !*command) return;
+  if (*command != 's') show_panel(nullptr, self);
+  g_autoptr(FlValue) value = fl_value_new_string(command);
+  fl_method_channel_invoke_method(self->channel, "aiAction", value,
+                                  nullptr, nullptr, nullptr);
+}
+
+static void ai_menu_action(GtkMenuItem* item, MyApplication* self) {
+  ai_command(self, static_cast<const char*>(g_object_get_data(G_OBJECT(item), "ai-op")));
+}
+
+static void ai_notification_action(GSimpleAction*, GVariant* parameter, gpointer data) {
+  ai_command(MY_APPLICATION(data), g_variant_get_string(parameter, nullptr));
+}
+
 static void set_tray_language(FlMethodChannel*, FlMethodCall* call,
                                gpointer data) {
   MyApplication* self = MY_APPLICATION(data);
-  if (g_strcmp0(fl_method_call_get_name(call), "setDesktopLanguage") != 0) {
+  const gchar* method = fl_method_call_get_name(call);
+  if (g_str_equal(method, "showAiWindow")) {
+    show_panel(nullptr, self);
+    fl_method_call_respond_success(call, nullptr, nullptr);
+    return;
+  }
+  if (g_str_equal(method, "aiNotificationPermission")) {
+    g_autoptr(FlValue) ok = fl_value_new_bool(
+        g_application_get_dbus_connection(G_APPLICATION(self)) != nullptr);
+    fl_method_call_respond_success(call, ok, nullptr);
+    return;
+  }
+  if (!g_str_equal(method, "setDesktopLanguage") && !g_str_equal(method, "aiNotify")) {
     fl_method_call_respond_not_implemented(call, nullptr);
     return;
   }
@@ -72,6 +100,19 @@ static void set_tray_language(FlMethodChannel*, FlMethodCall* call,
   if (!labels || fl_value_get_type(labels) != FL_VALUE_TYPE_MAP) {
     fl_method_call_respond_error(call, "invalid_arguments", nullptr, nullptr,
                                  nullptr);
+    return;
+  }
+  if (g_str_equal(method, "aiNotify")) {
+    const bool available = g_application_get_dbus_connection(G_APPLICATION(self)) != nullptr;
+    if (available) {
+      g_autoptr(GNotification) notice = g_notification_new(tray_label(labels, "title", "Ackwrap"));
+      g_notification_set_body(notice, tray_label(labels, "body", ""));
+      const char* target = tray_label(labels, "target", "usage");
+      g_notification_set_default_action_and_target(notice, "app.ai-alert", "s", target);
+      g_application_send_notification(G_APPLICATION(self), target, notice);
+    }
+    g_autoptr(FlValue) ok = fl_value_new_bool(available);
+    fl_method_call_respond_success(call, ok, nullptr);
     return;
   }
   GtkWidget* menu = gtk_menu_new();
@@ -82,6 +123,25 @@ static void set_tray_language(FlMethodChannel*, FlMethodCall* call,
   g_signal_connect(stop, "activate", G_CALLBACK(stop_core), self);
   g_signal_connect(quit, "activate", G_CALLBACK(quit_panel), self);
   gtk_menu_shell_append(GTK_MENU_SHELL(menu), open);
+  const gchar* title = tray_label(labels, "aiTitle", "");
+  if (*title) {
+    GtkWidget* parent = gtk_menu_item_new_with_label(title);
+    GtkWidget* sub = gtk_menu_new();
+    for (int i = 0; i < 64; ++i) {
+      g_autofree gchar* key = g_strdup_printf("aiLabel%d", i);
+      const gchar* text = tray_label(labels, key, "");
+      if (!*text) break;
+      g_autofree gchar* action_key = g_strdup_printf("aiAction%d", i);
+      const gchar* op = tray_label(labels, action_key, "");
+      GtkWidget* item = gtk_menu_item_new_with_label(text);
+      gtk_widget_set_sensitive(item, *op != 0);
+      g_object_set_data_full(G_OBJECT(item), "ai-op", g_strdup(op), g_free);
+      g_signal_connect(item, "activate", G_CALLBACK(ai_menu_action), self);
+      gtk_menu_shell_append(GTK_MENU_SHELL(sub), item);
+    }
+    gtk_menu_item_set_submenu(GTK_MENU_ITEM(parent), sub);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), parent);
+  }
   gtk_menu_shell_append(GTK_MENU_SHELL(menu), stop);
   gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
   gtk_menu_shell_append(GTK_MENU_SHELL(menu), quit);
@@ -162,6 +222,9 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(self->channel, set_tray_language,
                                             self, nullptr);
 
+  g_autoptr(GSimpleAction) alert = g_simple_action_new("ai-alert", G_VARIANT_TYPE_STRING);
+  g_signal_connect(alert, "activate", G_CALLBACK(ai_notification_action), self);
+  g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(alert));
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 

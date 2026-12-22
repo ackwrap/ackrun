@@ -66,6 +66,8 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
           ],
         ),
       ),
+      _reminderSettings(),
+      _backupSettings(),
       _AiPrivacyProtectionCard(
         privacy: workspaceSettings['privacy'] is Map
             ? _Row.from(workspaceSettings['privacy'] as Map)

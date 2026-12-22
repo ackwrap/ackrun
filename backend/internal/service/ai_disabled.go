@@ -32,6 +32,10 @@ func (*AIGateway) Edit(model.AIEdit) string             { return "AI_UNAVAILABLE
 func (*AIGateway) EditWithResult(model.AIEdit) (string, string) {
 	return "", "AI_UNAVAILABLE"
 }
+func (*AIGateway) Backup(model.AIBackupRequest) (model.AIBackupResult, string) {
+	return model.AIBackupResult{}, "AI_UNAVAILABLE"
+}
+func (*AIGateway) SwitchChecked(model.AIStart) string            { return "AI_UNAVAILABLE" }
 func (*AIGateway) Switch(string, string) string                  { return "AI_UNAVAILABLE" }
 func (*AIGateway) Preview(model.AIEdit) (map[string]any, string) { return nil, "AI_UNAVAILABLE" }
 func (*AIGateway) History(int, ...model.AIHistoryFilter) (model.AIHistory, string) {

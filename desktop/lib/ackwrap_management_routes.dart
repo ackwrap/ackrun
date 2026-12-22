@@ -35,6 +35,7 @@ extension AckwrapManagementRoutes on AckwrapApi {
     }
     final segments = _managementPath(route, path, query);
     final sessionToken = _sessionToken(route, sshSessionToken);
+    final backup = route == ManagementRoute.postAiBackup;
     final isText = switch (route) {
       ManagementRoute.getAdvancedSshSessionsBySessionIdSftpText ||
       ManagementRoute.putAdvancedSshSessionsBySessionIdSftpText => true,
@@ -48,8 +49,16 @@ extension AckwrapManagementRoutes on AckwrapApi {
       timeout: AckwrapApi._workspaceTimeout(route.method, segments, body),
       expectNoContent: route.wire == ManagementWire.noContent,
       sshSessionToken: sessionToken,
-      maxRequestBytes: isText ? _sshTextLimit : AckwrapApi._maxRequestBytes,
-      maxResponseBytes: isText ? _sshTextLimit : AckwrapApi._maxResponseBytes,
+      maxRequestBytes: backup
+          ? 12 << 20
+          : isText
+          ? _sshTextLimit
+          : AckwrapApi._maxRequestBytes,
+      maxResponseBytes: backup
+          ? 12 << 20
+          : isText
+          ? _sshTextLimit
+          : AckwrapApi._maxResponseBytes,
     );
   }
 

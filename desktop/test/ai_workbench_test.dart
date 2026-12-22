@@ -1,14 +1,19 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_client_environment.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_client_integrator.dart';
+import 'package:ackwrap_desktop/ai_workbench/ai_tray.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
+import 'package:ackwrap_desktop/ui/window_title_bar.dart';
 import 'package:ackwrap_desktop/ui/ai_workbench/ai_workbench_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+part 'ai_desktop_cases.dart';
 part 'ai_resource_library_cases.dart';
 
 class _ProjectPlatform extends AiClientPlatform {
@@ -45,6 +50,7 @@ class _ProjectPlatform extends AiClientPlatform {
 }
 
 void main() {
+  _desktopOperationsTests();
   _resourceLibraryTests();
   for (final width in [380.0, 1100.0]) {
     testWidgets('Projects keep WSL independent and retry safely at $width', (

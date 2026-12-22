@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Store) InitAI() error {
-	for _, stmt := range []string{aiProvidersSchema, aiProviderAccountsSchema, aiRoutesSchema, aiRequestsSchema, aiSettingsSchema, aiResourcesSchema,
+	for _, stmt := range []string{aiProvidersSchema, aiProviderAccountsSchema, aiRoutesSchema, aiRequestsSchema, aiSettingsSchema, aiResourcesSchema, aiSpendSchema, aiNoticeSchema, aiUndoSchema,
 		"CREATE INDEX IF NOT EXISTS ai_requests_time ON ai_requests(ts)"} {
 		if _, err := s.db.Exec(stmt); err != nil {
 			return err
@@ -30,6 +30,9 @@ func (s *Store) InitAI() error {
 		return err
 	}
 	if _, err = tx.Exec("UPDATE ai_providers SET ciphertext=NULL,nonce=NULL WHERE length(ciphertext)>0"); err != nil {
+		return err
+	}
+	if err = initAISpend(tx, time.Now()); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -235,28 +238,12 @@ func (s *Store) DeleteAIItem(id string, route bool) error {
 }
 
 func (s *Store) RecordAI(r model.AIRequest, retentionDays int) error {
-	if retentionDays < 1 || retentionDays > 365 {
-		retentionDays = 30
-	}
-	data, err := json.Marshal(storedAIRequest{AIRequest: r, Conversation: r.ResumeID})
-	if err != nil {
-		return err
-	}
-	_, err = s.db.Exec("INSERT INTO ai_requests(ts,data) VALUES(?,?)", r.Time, string(data))
-	if err != nil {
-		return err
-	}
-	_, err = s.db.Exec("DELETE FROM ai_requests WHERE ts<?", time.Now().AddDate(0, 0, -retentionDays).UnixMilli())
-	return err
+	return s.RecordAIWithAlerts(r, retentionDays, nil)
 }
 
 func (s *Store) AIBudgetSpend() (dailyUSD, monthlyUSD float64) {
-	now := time.Now()
-	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).UnixMilli()
-	_ = s.db.QueryRow("SELECT coalesce(sum(json_extract(data,'$.cost')),0) FROM ai_requests WHERE ts>=?", dayStart).Scan(&dailyUSD)
-	_ = s.db.QueryRow("SELECT coalesce(sum(json_extract(data,'$.cost')),0) FROM ai_requests WHERE ts>=?", monthStart).Scan(&monthlyUSD)
-	return dailyUSD, monthlyUSD
+	b, _ := s.AISpend(time.Now())
+	return b.Day, b.Month
 }
 
 func (s *Store) AIHistory(windowDays int, filters ...model.AIHistoryFilter) (model.AIHistory, error) {

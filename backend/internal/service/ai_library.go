@@ -24,6 +24,7 @@ import (
 type aiLibrary struct {
 	pools         map[string]*gateway.AccountPool
 	quotaCache    []model.AIProviderQuota
+	quotaTimer    *time.Timer
 	authorization *openRouterFlow
 	db            *store.Store
 	paths         *paths.Paths
@@ -51,29 +52,24 @@ func (a *AIGateway) recorder() func(model.AIRequest) {
 		return nil
 	}
 	return func(r model.AIRequest) {
-		retention := 30
-		var dailyBudget, monthlyBudget float64
-		if w, err := a.db.AIWorkspace(); err == nil {
-			retention = w.Settings.RetentionDays
-			dailyBudget = w.Settings.DailyBudgetUSD
-			monthlyBudget = w.Settings.MonthlyBudgetUSD
-		}
-		if err := a.db.RecordAI(r, retention); err != nil {
+		var alerts []model.AIAlert
+		var budget map[string]any
+		err := a.db.RecordAIWithAlerts(r, 0, func(n *store.AINotices, b model.AIBudget, s model.AISettings) {
+			var crossed bool
+			alerts, crossed = requestAlerts(n, b, s, r, time.Now())
+			if crossed {
+				budget = map[string]any{"daily_spent_usd": b.Day, "monthly_spent_usd": b.Month, "daily_budget_usd": s.DailyBudgetUSD, "monthly_budget_usd": s.MonthlyBudgetUSD, "exceeded": true}
+			}
+		})
+		if err != nil {
 			logging.Error("ai.usage.write", "Cannot save request metadata")
+			return
 		}
 		a.emit("ai.request", r)
-		if r.Priced && (dailyBudget > 0 || monthlyBudget > 0) {
-			daySpent, monthSpent := a.db.AIBudgetSpend()
-			if (dailyBudget > 0 && daySpent >= dailyBudget) || (monthlyBudget > 0 && monthSpent >= monthlyBudget) {
-				a.emit("ai.budget", map[string]any{
-					"daily_spent_usd":    daySpent,
-					"daily_budget_usd":   dailyBudget,
-					"monthly_spent_usd":  monthSpent,
-					"monthly_budget_usd": monthlyBudget,
-					"exceeded":           true,
-				})
-			}
+		if budget != nil {
+			a.emit("ai.budget", budget)
 		}
+		a.emitAlerts(alerts)
 	}
 }
 
@@ -132,7 +128,7 @@ func (a *AIGateway) cipherForAI(w *model.AIWorkspace) (*secretCipher, error) {
 		if err != nil {
 			return nil, err
 		}
-		create = !hasResources
+		create = !hasResources && !a.db.HasAIUndo()
 	}
 	return loadOrCreateSecretCipher(a.paths.AISecretKeyPath(), create, errors.New("AI credential key unavailable"))
 }
@@ -476,6 +472,23 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 		if a.db.SaveAISettings(s) != nil {
 			return "", "AI_STORE"
 		}
+		a.emit("ai.gateway", map[string]any{"action": "model_preferences"})
+		return "", ""
+	case "alert_settings":
+		v := edit.Settings.Alerts
+		if v.Failures < 0 || v.Failures > 100 {
+			return "", "AI_INVALID"
+		}
+		if v != w.Settings.Alerts {
+			old := w.Settings.Alerts
+			w.Settings.Alerts = v
+			if a.db.SaveAIAlerts(w.Settings, old) != nil {
+				return "", "AI_STORE"
+			}
+			a.scheduleQuotaLocked(w)
+			a.emit("ai.gateway", map[string]any{"action": edit.Action})
+			logging.Info("ai.alert.settings", "Updated AI reminders")
+		}
 		return "", ""
 	case "settings":
 		s := w.Settings
@@ -596,6 +609,9 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 		a.emit("ai.gateway", map[string]any{"action": "profile_delete", "id": id})
 		return "", ""
 	case "profile_apply":
+		if edit.SwitchRevision != "" && (a.active == nil || switchRevision(a.active.Status(), w) != edit.SwitchRevision) {
+			return "", "AI_CHANGED"
+		}
 		s := w.Settings
 		var target *model.AIConfigProfile
 		for i := range s.Profiles {
@@ -1513,6 +1529,10 @@ func (a *AIGateway) resolveWithWorkspace(w *model.AIWorkspace, cfg model.AIStart
 }
 
 func (a *AIGateway) Switch(id, modelID string) string {
+	return a.SwitchChecked(model.AIStart{Source: id, Model: modelID})
+}
+func (a *AIGateway) SwitchChecked(cfg model.AIStart) string {
+	id := cfg.Source
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.active == nil {
@@ -1521,7 +1541,17 @@ func (a *AIGateway) Switch(id, modelID string) string {
 	if id == "" {
 		return "AI_INVALID"
 	}
-	plan, code := a.resolve(model.AIStart{Source: id, Model: modelID})
+	w, err := a.workspace()
+	if err != nil {
+		return "AI_STORE"
+	}
+	if cfg.Instance != "" || cfg.Revision != "" {
+		st := a.active.Status()
+		if st.Instance != cfg.Instance || cfg.Revision != switchRevision(st, w) {
+			return "AI_CHANGED"
+		}
+	}
+	plan, code := a.resolveWithWorkspace(w, cfg, map[string]bool{}, 0)
 	if code != "" {
 		return code
 	}

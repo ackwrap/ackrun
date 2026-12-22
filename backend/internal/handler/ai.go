@@ -56,6 +56,11 @@ func aiError(c *gin.Context, code string) {
 	status := http.StatusConflict
 	message := "AI gateway is already running"
 	switch code {
+	case "AI_ARCHIVE":
+		status = http.StatusBadRequest
+		message = "Check the AI backup, format version and passphrase"
+	case "AI_PLAN_CHANGED":
+		message = "Workspace or selection changed. Preview again"
 	case "AI_MODEL_LIMIT":
 		message = "Save up to 128 models per provider"
 	case "AI_STORE":
@@ -238,6 +243,22 @@ func (h *AIHandler) Edit(c *gin.Context) {
 	c.JSON(http.StatusOK, full)
 }
 
+func (h *AIHandler) Backup(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var req model.AIBackupRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 12<<20)
+	if c.ContentType() != "application/json" || c.ShouldBindJSON(&req) != nil {
+		aiError(c, "AI_ARCHIVE")
+		return
+	}
+	out, code := h.Gateway.Backup(req)
+	if code != "" {
+		aiError(c, code)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
 func (h *AIHandler) Switch(c *gin.Context) {
 	var cfg model.AIStart
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16384)
@@ -245,7 +266,7 @@ func (h *AIHandler) Switch(c *gin.Context) {
 		aiError(c, "AI_INVALID")
 		return
 	}
-	if code := h.Gateway.Switch(cfg.Source, cfg.Model); code != "" {
+	if code := h.Gateway.SwitchChecked(cfg); code != "" {
 		aiError(c, code)
 		return
 	}

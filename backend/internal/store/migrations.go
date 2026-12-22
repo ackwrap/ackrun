@@ -65,6 +65,15 @@ const aiResourcesSchema = `CREATE TABLE IF NOT EXISTS ai_resources (
  id TEXT PRIMARY KEY, revision INTEGER NOT NULL, info BLOB NOT NULL,
  ciphertext BLOB NOT NULL, nonce BLOB NOT NULL
 )`
+const aiSpendSchema = `CREATE TABLE IF NOT EXISTS ai_spend (
+ day TEXT PRIMARY KEY, cost REAL NOT NULL, unknown INTEGER NOT NULL, priced INTEGER NOT NULL
+)`
+const aiNoticeSchema = `CREATE TABLE IF NOT EXISTS ai_notice (
+ id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL, partial_month TEXT NOT NULL
+)`
+const aiUndoSchema = `CREATE TABLE IF NOT EXISTS ai_undo (
+ id INTEGER PRIMARY KEY CHECK(id=1), ciphertext BLOB NOT NULL, nonce BLOB NOT NULL
+)`
 const aiSettingsSchema = `CREATE TABLE IF NOT EXISTS ai_settings (
  id INTEGER PRIMARY KEY CHECK(id=1), config BLOB NOT NULL
 )`

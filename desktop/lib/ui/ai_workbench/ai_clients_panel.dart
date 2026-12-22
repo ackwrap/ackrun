@@ -91,6 +91,28 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     }
   }
 
+  bool _profileInUse(_Row profile) {
+    if (!aiProfileMatches(profile, _status, checkFiles: true)) return false;
+    for (final file in _rows(profile['clients'])) {
+      final status = _cliStatuses
+          .where((s) => s.client.id == file['client'])
+          .firstOrNull;
+      if (status == null ||
+          !status.managedByAckwrap ||
+          status.detectedMode != AiClientDetectedMode.gateway ||
+          _cliChecks[status.client] != true ||
+          status.activeModel != (file['model'] ?? '') ||
+          status.reasoningEffort != (file['reasoning_effort'] ?? '') ||
+          !mapEquals(
+            status.slotModels,
+            Map<String, String>.from(file['slot_models'] ?? {}),
+          )) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   Widget _profilesSection() {
     final t = AckwrapTokens.of(context);
     return AdvancedToolSection(
@@ -120,7 +142,13 @@ extension _CliIntegrations on _AiWorkbenchPageState {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.layers_outlined, size: 18, color: t.accent),
+                  Icon(
+                    _profileInUse(p)
+                        ? Icons.check_circle_outline
+                        : Icons.layers_outlined,
+                    size: 18,
+                    color: t.accent,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -193,6 +221,8 @@ extension _CliIntegrations on _AiWorkbenchPageState {
       return;
     }
     final instance = _status['instance'];
+    final revision = _status['switch_revision'] as String?;
+    final environment = _environment;
     final plans = <AiClientApplyPlan>[];
     try {
       for (final snapshot in _rows(profile['clients'])) {
@@ -233,6 +263,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         builder: (_) => _CliPreviewConfirmDialog(
           title: '${strings.aiProfileApply} · ${profile['name']}',
           summary: [
+            _environmentLabel,
             if ((profile['default_source'] ?? '') != '')
               '${strings.aiGateway} → ${_name(profile['default_source'])} ${profile['default_model'] ?? ''}',
             for (final c in AiCliClient.values)
@@ -241,9 +272,15 @@ extension _CliIntegrations on _AiWorkbenchPageState {
           integrator: _integrator,
           plans: plans,
           gatewayInstance: instance as String?,
-          verify: () => _verifyGateway(instance),
+          verify: () async {
+            if (environment != _environment) {
+              throw ApiException(strings.aiModelsChanged);
+            }
+            await _verifyGateway(instance, revision: revision);
+          },
           commitWorkspace: () => _commitWorkspace({
             'action': 'profile_apply',
+            'switch_revision': ?revision,
             'id': profile['id'],
             'updated_at': profile['updated_at'],
             'instance': instance,
@@ -278,7 +315,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     return '${strings.aiBindingKeep}\n$target\n${strings.aiGateway} → $_destination';
   }
 
-  Future<void> _verifyGateway(Object? instance) async {
+  Future<void> _verifyGateway(Object? instance, {String? revision}) async {
     if (!mounted ||
         widget.call == null ||
         !running ||
@@ -289,6 +326,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     if (!mounted ||
         current['running'] != true ||
         current['instance'] != instance ||
+        revision != null && current['switch_revision'] != revision ||
         current['workspace_error'] == true ||
         _status['instance'] != instance) {
       throw ApiException(strings.aiModelsChanged);

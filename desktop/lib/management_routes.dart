@@ -14,6 +14,7 @@ enum ManagementWire {
 /// `management_routes_test.dart` checks this against the Go registrations.
 enum ManagementRoute {
   getAiStatus('GET', 'ai/status'),
+  postAiBackup('POST', 'ai/backup'),
   postAiWorkspace('POST', 'ai/workspace'),
   postAiSwitch('POST', 'ai/gateway/switch'),
   getAiHistory('GET', 'ai/history'),

@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart';
 
 import '../../ackwrap_api.dart';
+import '../../ai_workbench/ai_tray.dart';
+import '../window_title_bar.dart';
 import '../../ai_workbench/ai_client_environment.dart';
 import '../../ai_workbench/ai_client_integrator.dart';
 import '../../l10n/desktop_language.dart';
@@ -14,6 +19,8 @@ import '../advanced_tool_widgets.dart';
 import 'ai_model_catalog.dart';
 
 part 'ai_clients_panel.dart';
+part 'ai_backup.dart';
+part 'ai_reminders.dart';
 part 'ai_client_projects.dart';
 part 'ai_gateway_metrics.dart';
 part 'ai_library.dart';
@@ -80,9 +87,13 @@ class AiWorkbenchPage extends StatefulWidget {
     this.clientIntegrator,
     this.clientPlatform = const AiClientPlatform(),
     this.onOpenMcpSettings,
+    this.tray,
+    this.backupFiles = const AiBackupFiles(),
     this.realtimeEvents,
   });
   final AiCall? call;
+  final AiTrayController? tray;
+  final AiBackupFiles backupFiles;
   final int refreshRevision;
   final AiClientIntegrator? clientIntegrator;
   final AiClientPlatform clientPlatform;
@@ -423,8 +434,56 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   void initState() {
     super.initState();
     _subscribeRealtime();
+    widget.tray?.intent.addListener(_trayRequested);
     _refresh();
     _refreshCliStatuses();
+  }
+
+  void _trayRequested() {
+    if (!mounted || _busy || widget.tray?.intent.value == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _busy) return;
+      final request = widget.tray?.intent.value;
+      if (request == null) return;
+      widget.tray?.intent.value = null;
+      if (request.kind == 'open') return;
+      if (request.kind == 'usage' || request.kind == 'history') {
+        _go(request.kind == 'usage' ? _Tab.usage : _Tab.history);
+        return;
+      }
+      if (ModalRoute.of(context)?.isCurrent == false) return;
+      final fresh = await _sendAndReturn(ManagementRoute.getAiStatus);
+      if (!mounted || fresh == null) return;
+      if (!running ||
+          fresh['instance'] != request.instance ||
+          fresh['switch_revision'] != request.revision) {
+        setState(() => _error = strings.aiModelsChanged);
+        return;
+      }
+      if (request.kind == 'picker') {
+        await _quickSwitchGateway();
+        return;
+      }
+      final p = _profiles
+          .where(
+            (v) =>
+                v['id'] == request.profile &&
+                v['updated_at'] == request.updated,
+          )
+          .firstOrNull;
+      if (p == null) {
+        setState(() => _error = strings.aiModelsChanged);
+        return;
+      }
+      setState(() => _tab = _Tab.clients);
+      await _refreshCliStatuses();
+      if (mounted &&
+          _status['instance'] == request.instance &&
+          _status['switch_revision'] == request.revision) {
+        await _applyProfile(p);
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void _subscribeRealtime() {
@@ -519,6 +578,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   @override
   void didUpdateWidget(AiWorkbenchPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.tray != oldWidget.tray) {
+      oldWidget.tray?.intent.removeListener(_trayRequested);
+      widget.tray?.intent.addListener(_trayRequested);
+      _trayRequested();
+    }
     if (widget.realtimeEvents != oldWidget.realtimeEvents) {
       _subscribeRealtime();
     }
@@ -578,6 +642,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     _quotaTicker?.cancel();
     _realtimeTimer?.cancel();
     _realtimeSub?.cancel();
+    widget.tray?.intent.removeListener(_trayRequested);
     _port.dispose();
     super.dispose();
   }
@@ -674,6 +739,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     } finally {
       if (mounted && revision == _revision) {
         setState(() => _busy = false);
+        _trayRequested();
         if (_realtimePending) _queueLiveRefresh();
       }
     }
@@ -695,6 +761,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
   Future<void> _activate(_Row item, {String? model}) async {
     final initialRunning = running;
+    final observed = _status;
     final id = item['id'];
     await showDialog<bool>(
       context: context,
@@ -737,10 +804,16 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             initialRunning
                 ? ManagementRoute.postAiSwitch
                 : ManagementRoute.postAiStart,
-            body: {'source': id, 'port': port, 'model': ?model},
+            body: initialRunning
+                ? aiSwitchBody(observed, id, model)
+                : {'source': id, 'port': port, 'model': ?model},
             propagate: true,
           );
-          if (!mounted || !running || source != id) {
+          if (!mounted ||
+              !running ||
+              source != id ||
+              initialRunning && _status['instance'] != observed['instance'] ||
+              model != null && model != _status['model']) {
             throw ApiException(strings.aiModelsChanged);
           }
           setState(() => _tab = _Tab.clients);
@@ -871,6 +944,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         _navigation(),
         if (_busy) const LinearProgressIndicator(),
         if (_error != null) AckwrapNotice(message: _error!, isError: true),
+        if (available && _rows(_status['alerts']).isNotEmpty)
+          _AiRecentNotice(
+            items: _rows(_status['alerts']),
+            onOpen: (failure) => _go(failure ? _Tab.history : _Tab.usage),
+          ),
         if (!available && !_busy && _error == null)
           AckwrapNotice(message: strings.aiUnavailable, isError: true),
         if (available) ...[
@@ -940,6 +1018,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             if (_cliStatuses.isNotEmpty) _overviewClientsCard(),
             _overviewLiveRequestsCard(),
             _AiTrend(
+              budget: _status['budget'] is Map
+                  ? _Row.from(_status['budget'] as Map)
+                  : null,
               window: _period,
               onWindow: _changePeriod,
               days: _rows(_history['days']),
@@ -963,6 +1044,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           if (_tab == _Tab.clients) ..._clients(),
           if (_tab == _Tab.usage) ...[
             _AiTrend(
+              budget: _status['budget'] is Map
+                  ? _Row.from(_status['budget'] as Map)
+                  : null,
               window: _period,
               onWindow: _changePeriod,
               days: _rows(_history['days']),
@@ -970,6 +1054,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               settings: workspaceSettings,
             ),
             _AiBudgetAndCacheCard(
+              budget: _status['budget'] is Map
+                  ? _Row.from(_status['budget'] as Map)
+                  : null,
               window: _period,
               days: _rows(_history['days']),
               settings: workspaceSettings,

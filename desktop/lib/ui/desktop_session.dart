@@ -1316,10 +1316,12 @@ class DesktopSession extends ChangeNotifier {
       case 'ai.gateway':
       case 'ai.provider':
       case 'ai.route':
+      case 'ai.alert':
+      case 'ai.budget':
+        _workspaceUpdates.add(event);
       case 'ai.request':
       case 'ai.inflight':
       case 'ai.quota':
-      case 'ai.budget':
         if (page == DesktopPage.aiWorkbench) _workspaceUpdates.add(event);
       case 'node_group.updated':
         connection.nodeGroupRevision++;

@@ -17,11 +17,13 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
     required this.days,
     required this.window,
     required this.settings,
+    this.budget,
   });
 
   final List<_Row> days;
   final int window;
   final _Row settings;
+  final _Row? budget;
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +62,14 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
       savingsKnown += d['savings_known'] as num? ?? 0;
     }
 
+    if (budget case final totals?) {
+      todaySpent = totals['day'] as num;
+      monthSpent = totals['month'] as num;
+      todayPriced = totals['day_priced'] as num? ?? todayPriced;
+      monthPriced = totals['month_priced'] as num? ?? monthPriced;
+      todayCount = todayPriced + (totals['day_unknown'] as num? ?? 0);
+      monthCount = monthPriced + (totals['month_unknown'] as num? ?? 0);
+    }
     final dailyBudget = (settings['daily_budget_usd'] as num? ?? 0).toDouble();
     final monthlyBudget = (settings['monthly_budget_usd'] as num? ?? 0)
         .toDouble();
@@ -90,6 +100,8 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
+          if (budget?['incomplete'] == true)
+            AckwrapNotice(message: strings.aiBudgetPartial),
           Wrap(
             spacing: 24,
             runSpacing: 10,
@@ -100,7 +112,9 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
                 context,
                 t,
                 strings.aiProjectedMonth,
-                monthPriced == monthCount ? _cost(projectedMonth) : '—',
+                monthPriced == monthCount && budget?['incomplete'] != true
+                    ? _cost(projectedMonth)
+                    : '—',
               ),
               _metricCol(
                 context,

@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/ai/gateway"
 	"github.com/ackwrap/ackrun/internal/logging"
@@ -41,6 +42,14 @@ func (a *AIGateway) Status() model.AIStatus {
 					w.Settings.GatewayKeys[i].LastUsedAt = ts
 				}
 			}
+		}
+		if err == nil && w != nil {
+			status.SwitchRevision = switchRevision(status, w)
+			if b, e := a.db.AISpend(time.Now()); e == nil {
+				status.Budget = &b
+			}
+			status.Alerts, _ = a.db.AIAlerts()
+			status.CanUndo = a.db.HasAIUndo()
 		}
 		status.Workspace = w
 		status.WorkspaceError = err != nil
@@ -156,6 +165,10 @@ func (a *AIGateway) stop(closing bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.closed = a.closed || closing
+	if closing && a.quotaTimer != nil {
+		a.quotaTimer.Stop()
+		a.quotaTimer = nil
+	}
 	a.pools = nil
 	a.cancelAuthorization()
 	if a.active != nil {

@@ -433,6 +433,7 @@ func (a *AIGateway) currentQuotaResults(rows []model.AIProviderQuota) ([]model.A
 		}
 	}
 	a.quotaCache = slices.Clone(current)
+	a.scheduleQuotaLocked(w)
 	if a.active != nil {
 		a.active.SetQuotaSnapshots(a.quotaCache)
 	}

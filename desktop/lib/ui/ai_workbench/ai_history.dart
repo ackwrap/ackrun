@@ -96,6 +96,7 @@ class _AiTrend extends StatefulWidget {
     this.recent = const [],
     this.settings = const {},
     this.compact = false,
+    this.budget,
   });
   final List<_Row> days;
   final int window;
@@ -103,6 +104,7 @@ class _AiTrend extends StatefulWidget {
   final List<_Row> recent;
   final _Row settings;
   final bool compact;
+  final _Row? budget;
   @override
   State<_AiTrend> createState() => _AiTrendState();
 }
@@ -163,11 +165,14 @@ class _AiTrendState extends State<_AiTrend> {
         : speeds.isEmpty
         ? '—'
         : '${(speeds.reduce((a, b) => a + b) / speeds.length).toStringAsFixed(1)} tok/s';
-    final todaySpent = value(_date(today), 'cost');
+    final todaySpent =
+        widget.budget?['day'] as num? ?? value(_date(today), 'cost');
     final monthPrefix = _date(today).substring(0, 7);
-    final monthSpent = widget.days
-        .where((d) => (d['day'] as String? ?? '').startsWith(monthPrefix))
-        .fold<num>(0, (sum, d) => sum + (d['cost'] as num? ?? 0));
+    final monthSpent =
+        widget.budget?['month'] as num? ??
+        widget.days
+            .where((d) => (d['day'] as String? ?? '').startsWith(monthPrefix))
+            .fold<num>(0, (sum, d) => sum + (d['cost'] as num? ?? 0));
     final dailyBudget = (widget.settings['daily_budget_usd'] as num? ?? 0)
         .toDouble();
     final monthlyBudget = (widget.settings['monthly_budget_usd'] as num? ?? 0)

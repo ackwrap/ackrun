@@ -197,6 +197,7 @@ class RealtimeEvent {
     this.runtimeStatus,
     this.geoSync,
     this.geoSyncFailures,
+    this.aiAlertId,
   });
 
   final String type;
@@ -207,6 +208,7 @@ class RealtimeEvent {
   final String? runtimeStatus;
   final ({int id, String status, double progress})? geoSync;
   final int? geoSyncFailures;
+  final String? aiAlertId;
 }
 
 abstract interface class DesktopApi {
@@ -1533,6 +1535,23 @@ class AckwrapApi
           );
         }
       }
+      if (path case ['ai', ...]) {
+        String? code;
+        try {
+          final data = _decodeJson(await _readResponseBytes(response, 8192));
+          if (data case {'error': {'code': final String value}}
+              when RegExp(r'^AI_[A-Z_]{1,64}$').hasMatch(value)) {
+            code = value;
+          }
+        } catch (_) {
+          throw _httpError(response.statusCode);
+        }
+        throw ApiException(
+          _httpError(response.statusCode).message,
+          statusCode: response.statusCode,
+          code: code,
+        );
+      }
       if (path case ['acktier', ...] when response.statusCode >= 400) {
         throw await _ackTierHttpError(response);
       }
@@ -1871,6 +1890,18 @@ class AckwrapApi
   RealtimeEvent? _parseEvent(Object? data) {
     if (data case {'type': final String type}) {
       return switch (type) {
+        'ai.alert' => switch (data['data']) {
+          {'id': final String id} when id.isNotEmpty && id.length <= 128 =>
+            RealtimeEvent(type: type, aiAlertId: id),
+          _ => null,
+        },
+        'ai.gateway' ||
+        'ai.provider' ||
+        'ai.route' ||
+        'ai.inflight' ||
+        'ai.request' ||
+        'ai.budget' ||
+        'ai.quota' => RealtimeEvent(type: type),
         'config.reconcile' => switch (data['data']) {
           final Map<String, dynamic> state => RealtimeEvent(
             type: type,

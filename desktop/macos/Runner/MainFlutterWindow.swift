@@ -1,7 +1,8 @@
 import Cocoa
 import FlutterMacOS
+import UserNotifications
 
-class MainFlutterWindow: NSWindow {
+class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   private var channel: FlutterMethodChannel?
 
@@ -29,6 +30,37 @@ class MainFlutterWindow: NSWindow {
     channel.setMethodCallHandler { [weak self] call, result in
       if call.method == "managedServiceConnection" {
         result(self?.managedServiceConnection())
+        return
+      }
+      if call.method == "showAiWindow" {
+        self?.showPanel()
+        result(nil)
+        return
+      }
+      if call.method == "aiNotificationPermission" {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert]) { allowed, error in
+          DispatchQueue.main.async { result(allowed && error == nil) }
+        }
+        return
+      }
+      if call.method == "aiNotify", let fields = call.arguments as? [String: String] {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let content = UNMutableNotificationContent()
+        content.title = fields["title"] ?? "Ackwrap"
+        content.body = fields["body"] ?? ""
+        content.userInfo = ["target": fields["target"] ?? "usage"]
+        center.getNotificationSettings { settings in
+          guard settings.authorizationStatus == .authorized else {
+            DispatchQueue.main.async { result(false) }
+            return
+          }
+          center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
+            DispatchQueue.main.async { result(error == nil) }
+          }
+        }
         return
       }
       guard call.method == "setDesktopLanguage" else {
@@ -84,12 +116,57 @@ class MainFlutterWindow: NSWindow {
       ("stop", "Stop core", #selector(stopCore)),
       ("quit", "Quit panel", #selector(quitPanel)),
     ] {
+      if key == "stop", let title = labels["aiTitle"] {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let sub = NSMenu(title: title)
+        sub.autoenablesItems = false
+        for index in 0..<64 {
+          guard let text = labels["aiLabel\(index)"] else { break }
+          let op = labels["aiAction\(index)"] ?? ""
+          let item = NSMenuItem(title: text, action: #selector(aiAction(_:)), keyEquivalent: "")
+          item.target = self
+          item.representedObject = op
+          item.isEnabled = !op.isEmpty
+          sub.addItem(item)
+        }
+        parent.submenu = sub
+        menu.addItem(parent)
+      }
       if key == "quit" { menu.addItem(.separator()) }
       let item = NSMenuItem(title: labels[key] ?? fallback, action: action, keyEquivalent: "")
       item.target = self
       menu.addItem(item)
     }
     statusItem.menu = menu
+  }
+
+  @objc private func aiAction(_ item: NSMenuItem) {
+    guard let op = item.representedObject as? String, !op.isEmpty else { return }
+    if op.hasPrefix("o") { showPanel() }
+    channel?.invokeMethod("aiAction", arguments: op)
+  }
+
+  func userNotificationCenter(_ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+    if #available(macOS 11.0, *) {
+      completionHandler([.banner])
+    } else {
+      completionHandler([.alert])
+    }
+  }
+
+  func userNotificationCenter(_ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void) {
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+      let target = response.notification.request.content.userInfo["target"] as? String
+    else { completionHandler(); return }
+    DispatchQueue.main.async { [weak self] in
+      self?.showPanel()
+      self?.channel?.invokeMethod("aiAction", arguments: target)
+      completionHandler()
+    }
   }
 
   @objc private func showPanel() {

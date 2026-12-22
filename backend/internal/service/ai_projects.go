@@ -44,6 +44,9 @@ func (a *AIGateway) syncProjectPlans(w *model.AIWorkspace) {
 	}
 	plans := make(map[string]*gateway.Plan)
 	for _, project := range w.Settings.Projects {
+		if project.Pending {
+			continue
+		}
 		if plan, code := a.projectTarget(w, project); code == "" && plan != nil {
 			if strings.HasPrefix(project.LaunchModel, gateway.ProjectModelPrefix) {
 				plan.ProjectID, plan.ProjectClient = project.ID, project.Client
@@ -68,6 +71,9 @@ func (a *AIGateway) previewProject(ref model.AIProject, resume string) (map[stri
 		return nil, "AI_PROJECT_CHANGED"
 	}
 	p := w.Settings.Projects[i]
+	if p.Pending {
+		return nil, "AI_PROJECT_CHANGED"
+	}
 	response := map[string]any{"project": p}
 	if resume != "" {
 		if len(resume) != 32 || p.LaunchModel == "" {
@@ -114,8 +120,12 @@ func (a *AIGateway) editProject(w *model.AIWorkspace, edit model.AIEdit) string 
 		}
 		settings.Projects = slices.Delete(settings.Projects, i, i+1)
 	case "project_launched":
+		if settings.Projects[i].Pending {
+			return "AI_PROJECT_CHANGED"
+		}
 		settings.Projects[i].LastLaunch = time.Now().UnixMilli()
 	case "project_save":
+		p.Pending = false
 		p.Name = strings.TrimSpace(p.Name)
 		p.Directory = strings.TrimSpace(p.Directory)
 		if strings.ContainsAny(p.Directory, `;"`) || !aiName(p.Name, 128) || !aiName(p.Directory, 4096) || !slices.Contains([]string{"codex", "claude", "gemini", "opencode"}, p.Client) {
