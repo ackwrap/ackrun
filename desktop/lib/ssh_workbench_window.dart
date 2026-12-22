@@ -197,7 +197,7 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
       builder: (context, child) => AckwrapToastHost(
         labelForKind: desktopToastLabel,
         child: _customCaption
-            ? WindowsFramedContent(title: title, child: child!)
+            ? DesktopFramedContent(title: title, child: child!)
             : child!,
       ),
       home: Scaffold(

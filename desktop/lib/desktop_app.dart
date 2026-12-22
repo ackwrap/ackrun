@@ -54,6 +54,7 @@ class AckwrapDesktopApp extends StatefulWidget {
     this.apiFactory,
     this.probe,
     this.requestCustomCaption = false,
+    this.useLinuxWindowFrame = false,
     this.useNativeTray = false,
     this.languagePreference,
     this.motionPreference,
@@ -68,6 +69,7 @@ class AckwrapDesktopApp extends StatefulWidget {
   final DesktopApiFactory? apiFactory;
   final DashboardProbe? probe;
   final bool requestCustomCaption;
+  final bool useLinuxWindowFrame;
   final bool useNativeTray;
   final DesktopLanguagePreference? languagePreference;
   final DesktopMotionPreference? motionPreference;
@@ -87,7 +89,8 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
   Object? _toastOwner;
   late AckwrapAppearance _appearance =
       widget.themePreference?.value ?? AckwrapAppearance.system;
-  bool _customCaption = false;
+  bool _windowsCaption = false;
+  bool get _customCaption => _windowsCaption || widget.useLinuxWindowFrame;
   bool _foreground = true;
   late bool _simplifiedMotion = widget.motionPreference?.simplified ?? false;
   bool _savingMotion = false;
@@ -156,7 +159,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
         if (!mounted || !widget.requestCustomCaption) return;
         final enabled = await enableCustomWindowsCaption();
         if (mounted && enabled) {
-          setState(() => _customCaption = true);
+          setState(() => _windowsCaption = true);
         }
       });
     }
@@ -246,9 +249,12 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
           child: AckwrapToastHost(
             key: _toastHost,
             labelForKind: desktopToastLabel,
-            topOffset: 80 + (_customCaption ? windowsCaptionHeight : 0),
+            topOffset: 80 + (_customCaption ? desktopCaptionHeight : 0),
             child: _customCaption
-                ? WindowsFramedContent(child: child!)
+                ? DesktopFramedContent(
+                    linux: widget.useLinuxWindowFrame,
+                    child: child!,
+                  )
                 : child!,
           ),
         ),

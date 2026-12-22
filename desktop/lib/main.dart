@@ -44,6 +44,7 @@ Future<void> main(List<String> arguments) async {
       managedSocketPath: managed ? managedServiceSocketPath : null,
       discoverManagedService: automatic,
       requestCustomCaption: Platform.isWindows,
+      useLinuxWindowFrame: Platform.isLinux,
       useNativeTray: Platform.isWindows || Platform.isLinux || Platform.isMacOS,
       languagePreference: language,
       motionPreference: motion,

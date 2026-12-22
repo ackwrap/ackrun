@@ -1,8 +1,8 @@
-# Ackwrap Desktop for Windows
+# Ackwrap Desktop
 
 The native Flutter panel and tray connect to an already running local Ackwrap backend. The Go service owns the configuration, database, and embedded sing-box. Installed desktop panels read the protected connection for the installing account. For a manual connection, the default address is `http://127.0.0.1:18080`. Set the address or management token under **Settings > Connection Settings**. The same entry is available after a connection failure.
 
-The title bar follows Windows minimize, maximize or restore, and close order. Drag the empty area to move the window or double-click it to maximize. The application opens maximized with the taskbar available. Restoring from the tray preserves the window state. Closing hides the window when the tray is available. Exiting leaves the backend and core running.
+Windows and Linux share a slim title bar above the workspace that follows the app theme. The upper-right buttons minimize (yellow), maximize or restore (green), and close (red). Drag the empty area to move the window or double-click it to maximize or restore. Windows opens maximized with the taskbar available. Restoring from the tray preserves the window state. Closing hides the window when the tray is available. Exiting leaves the backend and core running.
 
 ## Features
 

@@ -17,6 +17,7 @@ import 'package:ackwrap_desktop/ui/workspace_page_insets.dart';
 import 'package:ackwrap_desktop/ui/workspace_runtime_bar.dart';
 import 'package:ackwrap_desktop/ui/traffic_panel.dart';
 import 'package:ackwrap_desktop/ui/window_title_bar.dart';
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -326,6 +327,91 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Linux keeps the themed caption above the workspace', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final commands = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(ackwrapWindowChannel, (call) async {
+      commands.add(call.method);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(ackwrapWindowChannel, null),
+    );
+    await tester.pumpWidget(
+      AckwrapDesktopApp(
+        initialEndpoint: 'http://127.0.0.1:8080',
+        apiFactory: (_, _) => _DashboardFakeApi(),
+        probe: _offlineProbe,
+        useLinuxWindowFrame: true,
+      ),
+    );
+    final header = find.byType(WorkspaceRuntimeBar);
+    for (final width in [1280.0, 430.0]) {
+      tester.view.physicalSize = Size(width, 820);
+      await tester.pumpAndSettle();
+      for (final theme in ['dark', 'glass', 'light']) {
+        await _pickTheme(tester, theme);
+        final tokens = AckwrapTokens.of(tester.element(header));
+        final caption = tester.widget<Material>(
+          find
+              .ancestor(
+                of: find.bySemanticsLabel(strings.closeWindow),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(caption.color, tokens.glass ? null : tokens.base);
+        expect(tester.getTopLeft(header).dy, 34);
+        for (final (label, inset) in [
+          (strings.minimize, 66.0),
+          (strings.maximizeRestore, 42.0),
+          (strings.closeWindow, 18.0),
+        ]) {
+          expect(
+            tester.getCenter(find.bySemanticsLabel(label)),
+            Offset(width - inset, 17),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
+    expect(commands, isEmpty);
+    const point = Offset(100, 17);
+    await tester.dragFrom(point, const Offset(70, 10));
+    await tester.pumpAndSettle();
+    await tester.tapAt(point);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(point);
+    await tester.pumpAndSettle();
+    await tester.tapAt(point, buttons: kSecondaryMouseButton);
+    expect(commands, ['startDrag', 'toggleMaximize', 'showWindowMenu']);
+    commands.clear();
+    unawaited(
+      showDialog<void>(
+        context: tester.element(header),
+        builder: (_) => const AlertDialog(content: Text('Fixture')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final label in [
+      strings.minimize,
+      strings.maximizeRestore,
+      strings.closeWindow,
+    ]) {
+      await tester.tap(find.bySemanticsLabel(label));
+      await tester.pump();
+    }
+    expect(commands, ['minimize', 'toggleMaximize', 'close']);
+    expect(find.text('Fixture'), findsOneWidget);
+  });
+
   testWidgets('glass spans the Windows caption and workspace once', (
     tester,
   ) async {
@@ -377,12 +463,12 @@ void main() {
       expect(tide, findsOneWidget);
       expect(
         tester.getRect(tide),
-        tester.getRect(find.byType(WindowsFramedContent)),
+        tester.getRect(find.byType(DesktopFramedContent)),
       );
       expect(caption().type, MaterialType.transparency);
       expect(
         tester.getTopLeft(find.byType(AckwrapWorkspace)).dy,
-        windowsCaptionHeight,
+        desktopCaptionHeight,
       );
     }
     platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
