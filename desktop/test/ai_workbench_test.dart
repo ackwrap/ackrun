@@ -7,6 +7,8 @@ import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_client_environment.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_client_integrator.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_local_model_services.dart';
+import 'package:ackwrap_desktop/ai_workbench/ai_local_report.dart';
+import 'package:ackwrap_desktop/ai_workbench/ai_local_sessions.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_tray.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/window_title_bar.dart';
@@ -18,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 part 'ai_desktop_cases.dart';
 part 'ai_network_exit_cases.dart';
 part 'ai_panel_controls_cases.dart';
+part 'ai_local_insights_cases.dart';
 part 'ai_resource_library_cases.dart';
 
 class _ProjectPlatform extends AiClientPlatform {
@@ -61,6 +64,7 @@ void main() {
   _desktopOperationsTests();
   _networkExitTests();
   _panelControlsTests();
+  _localInsightsTests();
   _resourceLibraryTests();
   for (final width in [380.0, 1100.0]) {
     testWidgets('Projects keep WSL independent and retry safely at $width', (
@@ -3498,9 +3502,9 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(
-        find.byKey(const ValueKey('ai-overview-local-scan')),
+        find.byKey(const ValueKey('ai-local-service-source')),
       );
-      await tester.tap(find.byKey(const ValueKey('ai-overview-local-scan')));
+      await tester.tap(find.byKey(const ValueKey('ai-local-service-source')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('ai-overview-branch-main')), findsOneWidget);

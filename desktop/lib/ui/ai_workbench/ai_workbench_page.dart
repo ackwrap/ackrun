@@ -16,6 +16,9 @@ import '../../ai_workbench/ai_client_environment.dart';
 import '../../ai_workbench/ai_client_integrator.dart';
 import '../../ai_workbench/ai_local_model_services.dart';
 import '../../ai_workbench/ai_local_sessions.dart';
+import '../../ai_workbench/ai_local_report.dart';
+import '../../ai_workbench/ai_local_insights.dart';
+import '../../desktop_preferences.dart';
 import '../../ai_workbench/ai_model_metadata.dart';
 import '../../ai_workbench/ai_subscription_scanner.dart';
 import '../../l10n/desktop_language.dart';
@@ -40,6 +43,7 @@ part 'ai_model_picker.dart';
 part 'ai_gateway_settings.dart';
 part 'ai_route_topology.dart';
 part 'ai_usage_analytics.dart';
+part 'ai_local_insights.dart';
 
 typedef AiCall = Future<Object?> Function(
   ManagementRoute route, {
@@ -187,13 +191,14 @@ Widget _itemWithActions({
 
 enum _Tab {
   overview,
+  usage,
+  sessions,
+  insights,
   clients,
+  resources,
   providers,
   models,
   routes,
-  resources,
-  usage,
-  sessions,
   history,
   settings,
 }
@@ -210,6 +215,7 @@ class AiWorkbenchPage extends StatefulWidget {
     this.backupFiles = const AiBackupFiles(),
     this.realtimeEvents,
     this.localModelServicesProbe,
+    this.localReport,
   });
   final AiCall? call;
   final AiTrayController? tray;
@@ -220,6 +226,7 @@ class AiWorkbenchPage extends StatefulWidget {
   final VoidCallback? onOpenMcpSettings;
   final Stream<RealtimeEvent>? realtimeEvents;
   final LocalModelServiceProbe? localModelServicesProbe;
+  final AiLocalReport? localReport;
   @override
   State<AiWorkbenchPage> createState() => _AiWorkbenchPageState();
 }
@@ -399,6 +406,20 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   String _providerSearch = '';
   String _modelSearch = '';
   bool _modelOnlyFav = false;
+  final _installedReader = AiLocalReport.installed();
+  AiLocalReport get _localReport => widget.localReport ?? _installedReader;
+  AiLocalUsageBucket? _localSessionsBucket;
+  int _localGeneration = 0;
+  bool _localScanning = false, _localServer = false, _localSaving = false;
+  String? _localError;
+  LocalPreferences _localPrefs = const LocalPreferences();
+  LocalInsights _insights = LocalInsights.analyze(
+    const [],
+    const LocalPreferences(),
+  );
+  final _localSummaries = <int, AiLocalUsageSummary>{};
+  String _localSummaryDay = '';
+  int _localDays = 7;
   bool _localSessionsEnabled = false;
   String _localSessionsQuery = '';
   List<AiLocalSessionEntry> _localSessionsItems = const [];
@@ -729,6 +750,12 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       widget.tray?.intent.addListener(_trayRequested);
       _trayRequested();
     }
+    if (widget.localReport != oldWidget.localReport ||
+        widget.clientIntegrator?.homeDirectoryOverride?.path !=
+            oldWidget.clientIntegrator?.homeDirectoryOverride?.path) {
+      (oldWidget.localReport ?? _installedReader).cancel();
+      _resetLocalSessions();
+    }
     if (widget.realtimeEvents != oldWidget.realtimeEvents) {
       _subscribeRealtime();
     }
@@ -761,9 +788,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       _resourceNotice = null;
       _sessionProject = '';
       _sessionClient = '';
-      _localSessionsEnabled = false;
-      _localSessionsQuery = '';
-      _localSessionsItems = const [];
+      _resetLocalSessions();
       _compactionsOnly = false;
       _prefsLoaded = false;
       _favoriteModels.clear();
@@ -788,6 +813,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
   @override
   void dispose() {
+    _localReport.cancel();
     _recoveryTimer?.cancel();
     _summaryTimer?.cancel();
     _searchTimer?.cancel();
@@ -1065,13 +1091,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     final t = AckwrapTokens.of(context);
     final items = [
       (strings.aiOverview, Icons.space_dashboard_outlined),
+      (strings.aiUsage, Icons.bar_chart_rounded),
+      (strings.aiSessions, Icons.forum_outlined),
+      (strings.aiLocalInsights, Icons.tips_and_updates_outlined),
       (strings.aiClients, Icons.terminal_rounded),
+      (strings.aiResources, Icons.inventory_2_outlined),
       (strings.aiProviders, Icons.dns_outlined),
       (strings.aiModels, Icons.view_in_ar_outlined),
       (strings.aiRouting, Icons.alt_route_rounded),
-      (strings.aiResources, Icons.inventory_2_outlined),
-      (strings.aiUsage, Icons.bar_chart_rounded),
-      (strings.aiSessions, Icons.forum_outlined),
       (strings.aiHistory, Icons.receipt_long_outlined),
       (strings.aiGatewaySettings, Icons.settings_outlined),
     ];
@@ -1179,16 +1206,44 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
   @override
   Widget build(BuildContext context) {
+    final localTab = const {
+      _Tab.overview,
+      _Tab.sessions,
+      _Tab.usage,
+      _Tab.insights,
+    }.contains(_tab);
     return AdvancedToolScroll(
       children: [
         _navigation(),
+        if (localTab) ...[
+          if (_localSessionsEnabled) ..._localNotices(),
+          if (_tab == _Tab.overview) ...[
+            _overviewLocalAgentsCard(),
+            if (_cliStatuses.isNotEmpty) _overviewClientsCard(),
+          ],
+          if (_tab == _Tab.sessions) _localSessionsSection(),
+          if (_tab == _Tab.insights) _localInsightsCard(),
+          if (_tab == _Tab.usage)
+            _AiLocalAgentsUsageCard(
+              enabled: _localSessionsEnabled,
+              summary: _localSummary(_localDays),
+              window: _localDays,
+              onPeriod: (days) => setState(() => _localDays = days),
+              onEnable: () => _toggleLocalSessions(true),
+              onRefresh: _refreshLocalSessions,
+              onDrillDown: _openLocalSessionFiltered,
+            ),
+        ],
         if (_error != null) AckwrapNotice(message: _error!, isError: true),
         if (available && _rows(_status['alerts']).isNotEmpty)
           _AiRecentNotice(
             items: _rows(_status['alerts']),
             onOpen: (failure) => _go(failure ? _Tab.history : _Tab.usage),
           ),
-        if (!available && !_busy && _error == null)
+        if (!available &&
+            !_busy &&
+            _error == null &&
+            (widget.call != null || !localTab))
           AckwrapNotice(message: strings.aiUnavailable, isError: true),
         if (available) ...[
           if (_historyError != null &&
@@ -1199,7 +1254,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                 _Tab.sessions,
               ].contains(_tab))
             AckwrapNotice(message: _historyError!, isError: true),
-          if (_tab != _Tab.usage) ..._quotaReminders(),
+          if (_tab != _Tab.usage && _tab != _Tab.insights) ..._quotaReminders(),
           if (_tab == _Tab.overview) ...[
             AdvancedToolSection(
               title: strings.aiGateway,
@@ -1254,8 +1309,6 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                   ? _GatewayMetrics(status: _status)
                   : Text(strings.aiStartHint),
             ),
-            if (_cliStatuses.isNotEmpty) _overviewClientsCard(),
-            _overviewLocalAgentsCard(),
             _overviewLiveRequestsCard(),
             _AiTrend(
               budget: _status['budget'] is Map
@@ -1284,14 +1337,6 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ],
           if (_tab == _Tab.clients) ..._clients(),
           if (_tab == _Tab.usage) ...[
-            _AiLocalAgentsUsageCard(
-              enabled: _localSessionsEnabled,
-              items: _localSessionsItems,
-              window: _period,
-              onEnable: () => _toggleLocalSessions(true),
-              onRefresh: _refreshLocalSessions,
-              onDrillDown: _openLocalSessionFiltered,
-            ),
             _AiTrend(
               budget: _status['budget'] is Map
                   ? _Row.from(_status['budget'] as Map)
@@ -1339,7 +1384,6 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             if (_partialRetention)
               AckwrapNotice(message: strings.aiRetentionPartial),
             _sessionsSection(),
-            _localSessionsSection(),
           ],
           if (_tab == _Tab.history) ...[
             if (_partialRetention)
@@ -1403,6 +1447,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             variant: AckwrapButtonVariant.primary,
             onPressed: () => _toggleLocalSessions(true),
           ),
+          if (available) _serverScanButton(),
         ],
         child: Text(
           strings.aiLocalUsageHint,
@@ -1410,7 +1455,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         ),
       );
     }
-    final summary = summarizeLocalSessions(_localSessionsItems, days: _period);
+    final summary = _localSummary(7);
+    final today = _localSummary(1);
+    final pending = _insights.pending;
+    final baseline = _usageBaseline(_localSummary(8));
+
     final topBranches = summary.byBranch.take(3).toList();
     final topProjects = summary.byProject.take(3).toList();
     final totalTokens = summary.totalTokens;
@@ -1431,9 +1480,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: t.tertiary),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: t.tertiary),
               ),
               Text(
                 value,
@@ -1449,10 +1497,16 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ),
         );
 
-    Widget branchRow(AiLocalUsageBucket b, {Key? key, bool showProject = true}) {
+    Widget branchRow(
+      AiLocalUsageBucket b, {
+      Key? key,
+      bool showProject = true,
+    }) {
       final share = totalTokens > 0
           ? (b.totalTokens / totalTokens).clamp(0.0, 1.0)
-          : (summary.sessions > 0 ? (b.sessions / summary.sessions).clamp(0.0, 1.0) : 0.0);
+          : (summary.sessions > 0
+                ? (b.sessions / summary.sessions).clamp(0.0, 1.0)
+                : 0.0);
       return Material(
         color: t.panelInset(context),
         shape: RoundedRectangleBorder(
@@ -1462,7 +1516,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         child: InkWell(
           key: key,
           borderRadius: BorderRadius.circular(t.radiusSmall),
-          onTap: () => _openLocalSessionFiltered(b.key),
+          onTap: () => _openLocalSessionFiltered(b),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             child: Column(
@@ -1541,7 +1595,13 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         _aiAction(
           label: strings.aiLocalSessionsScan,
           icon: Icons.refresh_rounded,
-          onPressed: _refreshLocalSessions,
+          onPressed: _localScanning ? null : _refreshLocalSessions,
+        ),
+        _aiAction(
+          key: const ValueKey('ai-overview-insights'),
+          label: '${strings.aiLocalInsights} · ${pending.length}',
+          icon: Icons.tips_and_updates_outlined,
+          onPressed: () => _go(_Tab.insights),
         ),
         _aiAction(
           label: strings.aiLocalOverviewAnalytics,
@@ -1553,6 +1613,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           icon: Icons.forum_outlined,
           onPressed: () => _go(_Tab.sessions),
         ),
+        if (available || _localServer) _serverScanButton(),
+        _stopScanButton(),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1561,18 +1623,32 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           LayoutBuilder(
             builder: (context, box) {
               final tiles = [
-                statCell(strings.aiSessions, _count(summary.sessions)),
+                statCell(
+                  '${strings.aiToday} · Token',
+                  _count(today.totalTokens),
+                  highlight: today.totalTokens > 0,
+                ),
+                statCell('${strings.aiLast7} · Token', _count(totalTokens)),
+                statCell(
+                  strings.aiLocalAll,
+                  _count(_localSessionsItems.length),
+                ),
+                statCell(strings.aiLocalBytes, localSize(_insights.bytes)),
+                statCell(
+                  '${strings.aiLast7} · ${strings.aiSessions}',
+                  _count(summary.sessions),
+                ),
                 statCell(
                   '${strings.aiLocalUsageActiveProjects} / ${strings.aiLocalUsageActiveBranches}',
                   '${_count(summary.activeProjects)} / ${_count(summary.activeBranches)}',
                 ),
                 statCell(
-                  strings.aiLocalUsageTotalTokens,
-                  _count(totalTokens),
-                  highlight: totalTokens > 0,
+                  strings.aiLocalPending,
+                  _count(pending.length),
+                  highlight: pending.isNotEmpty,
                 ),
                 statCell(
-                  strings.aiLocalUsageEstimatedCost,
+                  '${strings.aiLast7} · ${strings.aiLocalUsageEstimatedCost}',
                   summary.pricedSessions > 0
                       ? _cost(summary.estimatedCostUsd)
                       : '—',
@@ -1601,16 +1677,45 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               );
             },
           ),
+          if (baseline > 0 && today.totalTokens > 2 * baseline)
+            AckwrapNotice(
+              message:
+                  '${strings.aiLocalSpike} · ${strings.aiLocalAverage} ${_count(baseline)} Token',
+            ),
+          if (pending.isNotEmpty) _findingRow(pending.first, compact: true),
+          if (_insights.unknownUsage > 0 ||
+              _insights.partial > 0 ||
+              summary.undatedTokens > 0)
+            Wrap(
+              spacing: 14,
+              runSpacing: 6,
+              children: [
+                if (_insights.unknownUsage > 0)
+                  Text('${strings.aiLocalUnknown} · ${_insights.unknownUsage}'),
+                if (_insights.partial > 0)
+                  Text('${strings.aiLocalPartial} · ${_insights.partial}'),
+                if (summary.undatedTokens > 0)
+                  Text(
+                    '${strings.aiLocalUndated} · ${_count(summary.undatedTokens)}',
+                  ),
+              ],
+            )
+          else if (_localSessionsItems.isEmpty &&
+              !_localScanning &&
+              _localError == null)
+            Text(strings.aiLocalSessionsEmpty),
+          if (topBranches.isNotEmpty || topProjects.isNotEmpty)
+            Text(
+              "${strings.aiLast7} · ${topBranches.isNotEmpty ? strings.aiLocalUsageByBranch : strings.aiLocalUsageByProject}",
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
           if (topBranches.isNotEmpty)
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 8,
               children: [
                 for (final b in topBranches)
-                  branchRow(
-                    b,
-                    key: ValueKey('ai-overview-branch-${b.key}'),
-                  ),
+                  branchRow(b, key: ValueKey('ai-overview-branch-${b.key}')),
               ],
             )
           else if (topProjects.isNotEmpty)
@@ -1621,12 +1726,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                 for (final p in topProjects) branchRow(p, showProject: false),
               ],
             )
-          else
+          else if (_localSessionsItems.isNotEmpty)
             Text(
               strings.aiLocalUsageEmpty,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: t.tertiary),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: t.tertiary),
             ),
         ],
       ),

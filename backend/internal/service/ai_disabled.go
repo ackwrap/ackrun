@@ -4,6 +4,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/ackwrap/ackrun/internal/model"
@@ -71,3 +73,5 @@ func (*AIGateway) ScanLocalAgents(context.Context) (map[string]any, string) {
 func (*AIGateway) PreviewLocalAgentSession(context.Context, string, string) (map[string]any, string) {
 	return nil, "AI_UNAVAILABLE"
 }
+
+func WriteLocalAgentReport(io.Writer, io.Reader) error { return errors.New("local agents unavailable") }

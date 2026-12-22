@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,12 +24,11 @@ import (
 )
 
 const (
-	maxLocalAgentSessions  = 200
-	maxLocalPreviewCount   = 18
-	maxLocalFileFullRead   = 2 << 20
-	maxLocalHeadTailRead   = 256 << 10
-	maxLocalSnippetRunes   = 180
-	maxLocalPreviewRunes   = 360
+	maxLocalAgentSessions = 200
+	maxLocalPreviewCount  = 18
+	maxLocalHeadTailRead  = 256 << 10
+	maxLocalSnippetRunes  = 180
+	maxLocalPreviewRunes  = 360
 )
 
 var (
@@ -179,6 +179,18 @@ func scanLocalAgentsFromHomes(ctx context.Context, homes []string, maxTotal int)
 				continue
 			}
 			seen[key] = true
+			if item.Title == item.SessionID || localAgentUUIDRe.MatchString(item.Title) {
+				item.Title = ""
+			}
+			if fi, err := os.Stat(item.FilePath); err == nil {
+				if item.FileBytes > 0 && item.FileBytes != fi.Size() {
+					item.Partial = true
+				}
+				item.FileBytes = fi.Size()
+				item.SharedStore = strings.HasSuffix(item.FilePath, ".db")
+			} else {
+				item.Partial = true
+			}
 			all = append(all, item)
 		}
 	}
@@ -631,21 +643,13 @@ func loadAntigravityPreview(ctx context.Context, agyRoot, sessionID string, maxC
 
 func readCodexTitles(codexDir string) map[string]string {
 	titles := map[string]string{}
-	raw := readBoundedFile(filepath.Join(codexDir, "session_index.jsonl"), 4<<20, true)
-	if raw == "" {
-		return titles
-	}
-	for _, line := range strings.Split(raw, "\n") {
-		var row struct {
-			ID         string `json:"id"`
-			ThreadName string `json:"thread_name"`
+	walkAgentLines(filepath.Join(codexDir, "session_index.jsonl"), func(row map[string]any) {
+		id, _ := row["id"].(string)
+		title, _ := row["thread_name"].(string)
+		if t := cleanLocalSnippet(title, 100); id != "" && t != "" && t != id {
+			titles[strings.ToLower(id)] = t
 		}
-		if json.Unmarshal([]byte(line), &row) == nil && row.ID != "" {
-			if t := cleanLocalSnippet(row.ThreadName, 100); t != "" && t != row.ID {
-				titles[strings.ToLower(row.ID)] = t
-			}
-		}
-	}
+	})
 	return titles
 }
 
@@ -688,158 +692,129 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 	var (
 		cwd, branch, title, first, lastModel string
 		startedMs                            int64
-		updatedMs                            = modMs
-		hasTotal                             bool
-		totIn, totOut, totCR, totReason      int64
-		deltaIn, deltaOut, deltaCR, deltaRsn int64
-		turns, toolCalls                     int
+		updatedMs                            int64
+		usage                                localUsageTracker
+		fallbackTurn                         int64
+		eventTurns                           int
 		models                               = map[string]bool{}
 		preview                              []model.AILocalAgentMessage
 	)
 
-	scanChunk := func(raw string) {
-		for _, line := range strings.Split(raw, "\n") {
-			if strings.TrimSpace(line) == "" {
-				continue
+	metadataOnly, hasID := true, false
+	valid, partial := walkAgentLines(filePath, func(row map[string]any) {
+		ts := parseAnyTimestampMs(row["timestamp"])
+		if ts > 0 {
+			if startedMs == 0 || ts < startedMs {
+				startedMs = ts
 			}
-			var row map[string]any
-			if json.Unmarshal([]byte(line), &row) != nil {
-				continue
+			if ts > updatedMs {
+				updatedMs = ts
 			}
-			if ts := parseAnyTimestampMs(row["timestamp"]); ts > 0 {
-				if startedMs == 0 || ts < startedMs {
-					startedMs = ts
+		}
+		rType, _ := row["type"].(string)
+		payload, _ := row["payload"].(map[string]any)
+		if rType != "session_meta" && rType != "turn_context" {
+			metadataOnly = false
+		}
+		switch rType {
+		case "session_meta":
+			if payload != nil {
+				if v, _ := payload["id"].(string); v != "" {
+					hasID = true
+					id = v
 				}
-				if ts > updatedMs {
-					updatedMs = ts
+				if v, _ := payload["cwd"].(string); v != "" {
+					cwd = v
 				}
-			}
-			rType, _ := row["type"].(string)
-			payload, _ := row["payload"].(map[string]any)
-			switch rType {
-			case "session_meta":
-				if payload != nil {
-					if v, _ := payload["id"].(string); v != "" {
-						id = v
+				if g, ok := payload["git"].(map[string]any); ok {
+					if b, _ := g["branch"].(string); strings.TrimSpace(b) != "" {
+						branch = strings.TrimSpace(b)
 					}
+				}
+				if m, _ := payload["model"].(string); strings.TrimSpace(m) != "" {
+					if lastModel != "" && lastModel != strings.TrimSpace(m) {
+						usage.window, usage.lastInput, usage.recent = 0, 0, nil
+					}
+					lastModel = strings.TrimSpace(m)
+					models[lastModel] = true
+				}
+			}
+		case "compacted":
+			usage.compact()
+		case "turn_context":
+			if payload != nil {
+				if cwd == "" {
 					if v, _ := payload["cwd"].(string); v != "" {
 						cwd = v
 					}
-					if g, ok := payload["git"].(map[string]any); ok {
-						if b, _ := g["branch"].(string); strings.TrimSpace(b) != "" {
-							branch = strings.TrimSpace(b)
-						}
-					}
-					if m, _ := payload["model"].(string); strings.TrimSpace(m) != "" {
-						lastModel = strings.TrimSpace(m)
-						models[lastModel] = true
-					}
 				}
-			case "turn_context":
-				if payload != nil {
-					if cwd == "" {
-						if v, _ := payload["cwd"].(string); v != "" {
-							cwd = v
-						}
+				if m, _ := payload["model"].(string); strings.TrimSpace(m) != "" {
+					if lastModel != "" && lastModel != strings.TrimSpace(m) {
+						usage.window, usage.lastInput, usage.recent = 0, 0, nil
 					}
-					if m, _ := payload["model"].(string); strings.TrimSpace(m) != "" {
-						lastModel = strings.TrimSpace(m)
-						models[lastModel] = true
-					}
+					lastModel = strings.TrimSpace(m)
+					models[lastModel] = true
 				}
-			case "event_msg":
-				if payload == nil {
-					continue
+			}
+		case "event_msg":
+			if payload == nil {
+				return
+			}
+			pType, _ := payload["type"].(string)
+			switch pType {
+			case "token_count":
+				if info, ok := payload["info"].(map[string]any); ok {
+					usage.codex(ts, lastModel, info)
 				}
-				pType, _ := payload["type"].(string)
-				switch pType {
-				case "token_count":
-					if info, ok := payload["info"].(map[string]any); ok {
-						if u, ok := info["total_token_usage"].(map[string]any); ok {
-							hasTotal = true
-							rawIn := anyInt64(u["input_tokens"])
-							cached := anyInt64(u["cached_input_tokens"])
-							if rawIn >= cached {
-								totIn = rawIn - cached
-							} else {
-								totIn = rawIn
-							}
-							totCR = cached
-							totOut = anyInt64(u["output_tokens"])
-							totReason = anyInt64(u["reasoning_output_tokens"])
-						} else if u, ok := info["last_token_usage"].(map[string]any); ok {
-							rawIn := anyInt64(u["input_tokens"])
-							cached := anyInt64(u["cached_input_tokens"])
-							if rawIn >= cached {
-								deltaIn += rawIn - cached
-							} else {
-								deltaIn += rawIn
-							}
-							deltaCR += cached
-							deltaOut += anyInt64(u["output_tokens"])
-							deltaRsn += anyInt64(u["reasoning_output_tokens"])
-						}
+			case "context_compacted":
+				usage.compact()
+			case "user_message":
+				txt := extractAnyText(payload["message"])
+				if short := cleanLocalSnippet(txt, 100); short != "" {
+					if first == "" {
+						first = short
 					}
-				case "user_message":
-					txt := extractAnyText(payload["message"])
+					eventTurns++
+					usage.user(ts, lastModel)
+					preview = appendPreviewMsg(preview, "user", cleanLocalSnippet(txt, maxChars), maxPreview)
+				}
+			case "agent_message":
+				txt := extractAnyText(payload["message"])
+				if s := cleanLocalSnippet(txt, maxChars); s != "" {
+					preview = appendPreviewMsg(preview, "assistant", s, maxPreview)
+				}
+			}
+		case "response_item":
+			if payload == nil {
+				return
+			}
+			pType, _ := payload["type"].(string)
+			if pType == "function_call" || pType == "custom_tool_call" {
+				usage.tool(ts, lastModel, payload)
+			} else if role, _ := payload["role"].(string); role == "user" || role == "assistant" {
+				txt := extractAnyText(payload["content"])
+				if role == "user" {
 					if short := cleanLocalSnippet(txt, 100); short != "" {
 						if first == "" {
 							first = short
 						}
-						turns++
+						if eventTurns == 0 {
+							fallbackTurn = ts
+						}
 						preview = appendPreviewMsg(preview, "user", cleanLocalSnippet(txt, maxChars), maxPreview)
 					}
-				case "agent_message":
-					txt := extractAnyText(payload["message"])
-					if s := cleanLocalSnippet(txt, maxChars); s != "" {
-						preview = appendPreviewMsg(preview, "assistant", s, maxPreview)
-					}
-				}
-			case "response_item":
-				if payload == nil {
-					continue
-				}
-				pType, _ := payload["type"].(string)
-				if pType == "function_call" || pType == "custom_tool_call" {
-					toolCalls++
-				} else if role, _ := payload["role"].(string); role == "user" || role == "assistant" {
-					txt := extractAnyText(payload["content"])
-					if role == "user" {
-						if short := cleanLocalSnippet(txt, 100); short != "" {
-							if first == "" {
-								first = short
-							}
-							if turns == 0 {
-								turns++
-							}
-							preview = appendPreviewMsg(preview, "user", cleanLocalSnippet(txt, maxChars), maxPreview)
-						}
-					} else if s := cleanLocalSnippet(txt, maxChars); s != "" {
-						preview = appendPreviewMsg(preview, "assistant", s, maxPreview)
-					}
+				} else if s := cleanLocalSnippet(txt, maxChars); s != "" {
+					preview = appendPreviewMsg(preview, "assistant", s, maxPreview)
 				}
 			}
-			if title == "" && titles != nil {
-				title = titles[strings.ToLower(id)]
-			}
 		}
+		if title == "" && titles != nil {
+			title = titles[strings.ToLower(id)]
+		}
+	})
+	if !valid {
+		return model.AILocalAgentSession{}, false
 	}
-
-	if size <= maxLocalFileFullRead {
-		raw := readBoundedFile(filePath, maxLocalFileFullRead, false)
-		if raw == "" {
-			return model.AILocalAgentSession{}, false
-		}
-		scanChunk(raw)
-	} else {
-		head := readBoundedFile(filePath, maxLocalHeadTailRead, false)
-		if head == "" {
-			return model.AILocalAgentSession{}, false
-		}
-		scanChunk(head)
-		scanChunk(readBoundedFile(filePath, maxLocalHeadTailRead, true))
-	}
-
 	if id == "" {
 		return model.AILocalAgentSession{}, false
 	}
@@ -852,35 +827,35 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 	if branch == "" && cwd != "" {
 		branch = readGitBranchReadOnly(cwd, branchCache)
 	}
-	if !hasTotal {
-		totIn, totOut, totCR, totReason = deltaIn, deltaOut, deltaCR, deltaRsn
+	if eventTurns == 0 && first != "" {
+		usage.user(fallbackTurn, lastModel)
 	}
-	cost, costKnown := estimateLocalCostUSD(lastModel, totIn, totOut, totCR, 0)
+	// A copied log can be much newer than its last recorded interaction.
+	if updatedMs == 0 {
+		updatedMs = modMs
+	}
 	if startedMs == 0 {
 		startedMs = updatedMs
 	}
-	return model.AILocalAgentSession{
-		Client:           "codex",
-		SessionID:        id,
-		Title:            title,
-		ProjectName:      pathBaseName(cwd),
-		ProjectPath:      cwd,
-		GitBranch:        branch,
-		Model:            lastModel,
-		Models:           sortedKeys(models),
-		InputTokens:      totIn,
-		OutputTokens:     totOut,
-		CacheReadTokens:  totCR,
-		ReasoningTokens:  totReason,
-		EstimatedCostUSD: cost,
-		CostKnown:        costKnown,
-		Turns:            turns,
-		ToolCalls:        toolCalls,
-		StartedAtMs:      startedMs,
-		UpdatedAtMs:      updatedMs,
-		FilePath:         filePath,
-		PreviewMessages:  preview,
-	}, true
+	result := model.AILocalAgentSession{
+		MetadataOnly:    metadataOnly && hasID && !partial,
+		FileBytes:       size,
+		Partial:         partial,
+		Client:          "codex",
+		SessionID:       id,
+		Title:           title,
+		ProjectName:     pathBaseName(cwd),
+		ProjectPath:     cwd,
+		GitBranch:       branch,
+		Model:           lastModel,
+		Models:          sortedKeys(models),
+		StartedAtMs:     startedMs,
+		UpdatedAtMs:     updatedMs,
+		FilePath:        filePath,
+		PreviewMessages: preview,
+	}
+	usage.apply(&result)
+	return result, true
 }
 
 // --- Claude Code (~/.claude/projects/**/*.jsonl) ---
@@ -917,135 +892,129 @@ func loadClaudeJSONLPreview(filePath string, maxCount int) []model.AILocalAgentM
 func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]string, maxPreview, maxChars int) (model.AILocalAgentSession, bool) {
 	id := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
 	type usageRec struct {
-		in, out, cr, cw int64
-		model           string
+		in, out, cr, cw, at int64
+		model               string
 	}
 	var (
 		cwd, branch, title, first, lastModel string
 		startedMs                            int64
-		updatedMs                            = modMs
-		turns, toolCalls                     int
+		updatedMs                            int64
+		usage                                localUsageTracker
+		variantOrder                         []string
+		seenTools                            = map[string]bool{}
 		models                               = map[string]bool{}
 		byMsg                                = map[string]usageRec{}
 		anonIdx                              int
 		preview                              []model.AILocalAgentMessage
 	)
 
-	scanChunk := func(raw string) {
-		for _, line := range strings.Split(raw, "\n") {
-			if strings.TrimSpace(line) == "" {
-				continue
+	valid, partial := walkAgentLines(filePath, func(row map[string]any) {
+		ts := parseAnyTimestampMs(row["timestamp"])
+		if ts > 0 {
+			if startedMs == 0 || ts < startedMs {
+				startedMs = ts
 			}
-			var row map[string]any
-			if json.Unmarshal([]byte(line), &row) != nil {
-				continue
+			if ts > updatedMs {
+				updatedMs = ts
 			}
-			if ts := parseAnyTimestampMs(row["timestamp"]); ts > 0 {
-				if startedMs == 0 || ts < startedMs {
-					startedMs = ts
-				}
-				if ts > updatedMs {
-					updatedMs = ts
-				}
+		}
+		if v, _ := row["sessionId"].(string); v != "" {
+			id = v
+		}
+		if cwd == "" {
+			if v, _ := row["cwd"].(string); v != "" {
+				cwd = v
 			}
-			if v, _ := row["sessionId"].(string); v != "" {
-				id = v
+		}
+		if branch == "" {
+			if v, _ := row["gitBranch"].(string); strings.TrimSpace(v) != "" {
+				branch = strings.TrimSpace(v)
 			}
-			if cwd == "" {
-				if v, _ := row["cwd"].(string); v != "" {
-					cwd = v
-				}
+		}
+		rType, _ := row["type"].(string)
+		switch rType {
+		case "system":
+			if row["subtype"] == "compact_boundary" {
+				usage.compact()
 			}
-			if branch == "" {
-				if v, _ := row["gitBranch"].(string); strings.TrimSpace(v) != "" {
-					branch = strings.TrimSpace(v)
-				}
+		case "custom-title":
+			if v := cleanLocalSnippet(row["customTitle"], 100); v != "" {
+				title = v
 			}
-			rType, _ := row["type"].(string)
-			switch rType {
-			case "custom-title":
-				if v := cleanLocalSnippet(row["customTitle"], 100); v != "" {
-					title = v
-				}
-			case "assistant":
-				msg, ok := row["message"].(map[string]any)
-				if !ok {
-					continue
-				}
-				m, _ := msg["model"].(string)
-				m = strings.TrimSpace(m)
-				if m != "" && !strings.HasPrefix(m, "<") {
-					lastModel = m
-					models[m] = true
-				}
-				if content, ok := msg["content"].([]any); ok {
-					for _, b := range content {
-						if bm, ok := b.(map[string]any); ok && bm["type"] == "tool_use" {
-							toolCalls++
+		case "assistant":
+			msg, ok := row["message"].(map[string]any)
+			if !ok {
+				return
+			}
+			m, _ := msg["model"].(string)
+			m = strings.TrimSpace(m)
+			if m != "" && !strings.HasPrefix(m, "<") {
+				lastModel = m
+				models[m] = true
+			}
+			if content, ok := msg["content"].([]any); ok {
+				for _, b := range content {
+					if bm, ok := b.(map[string]any); ok && bm["type"] == "tool_use" {
+						toolID, _ := bm["id"].(string)
+						if toolID == "" || !seenTools[toolID] {
+							usage.tool(ts, lastModel, bm)
+							seenTools[toolID] = true
 						}
 					}
 				}
-				if s := cleanLocalSnippet(extractAnyText(msg["content"]), maxChars); s != "" {
-					preview = appendPreviewMsg(preview, "assistant", s, maxPreview)
+			}
+			if s := cleanLocalSnippet(extractAnyText(msg["content"]), maxChars); s != "" {
+				preview = appendPreviewMsg(preview, "assistant", s, maxPreview)
+			}
+			if u, ok := msg["usage"].(map[string]any); ok {
+				usage.cacheReported = usage.cacheReported || u["cache_read_input_tokens"] != nil
+				slot, _ := msg["id"].(string)
+				if slot == "" {
+					slot, _ = row["requestId"].(string)
 				}
-				if u, ok := msg["usage"].(map[string]any); ok {
-					slot, _ := msg["id"].(string)
-					if slot == "" {
-						slot, _ = row["requestId"].(string)
-					}
-					if slot == "" {
-						anonIdx++
-						slot = "anon_" + string(rune('0'+anonIdx%10)) + "_" + id
-					}
-					byMsg[slot] = usageRec{
-						in:    anyInt64(u["input_tokens"]),
-						out:   anyInt64(u["output_tokens"]),
-						cr:    anyInt64(u["cache_read_input_tokens"]),
-						cw:    anyInt64(u["cache_creation_input_tokens"]),
-						model: m,
-					}
+				if slot == "" {
+					anonIdx++
+					slot = "anon_" + strconv.Itoa(anonIdx)
 				}
-			default:
-				if isMeta, _ := row["isMeta"].(bool); isMeta {
-					continue
+				if _, seen := byMsg[slot]; !seen {
+					variantOrder = append(variantOrder, slot)
 				}
-				var userContent any
-				if rType == "user" {
-					if msg, ok := row["message"].(map[string]any); ok {
-						userContent = msg["content"]
-					}
-				} else if row["role"] == "user" {
-					userContent = row["content"]
+				byMsg[slot] = usageRec{
+					at:    ts,
+					in:    anyInt64(u["input_tokens"]),
+					out:   anyInt64(u["output_tokens"]),
+					cr:    anyInt64(u["cache_read_input_tokens"]),
+					cw:    anyInt64(u["cache_creation_input_tokens"]),
+					model: m,
 				}
-				if userContent != nil {
-					txt := extractAnyText(userContent)
-					if short := cleanLocalSnippet(txt, 100); short != "" {
-						turns++
-						if first == "" {
-							first = short
-						}
-						preview = appendPreviewMsg(preview, "user", cleanLocalSnippet(txt, maxChars), maxPreview)
+			}
+		default:
+			if isMeta, _ := row["isMeta"].(bool); isMeta {
+				return
+			}
+			var userContent any
+			if rType == "user" {
+				if msg, ok := row["message"].(map[string]any); ok {
+					userContent = msg["content"]
+				}
+			} else if row["role"] == "user" {
+				userContent = row["content"]
+			}
+			if userContent != nil {
+				txt := extractAnyText(userContent)
+				if short := cleanLocalSnippet(txt, 100); short != "" {
+					usage.user(ts, lastModel)
+					if first == "" {
+						first = short
 					}
+					preview = appendPreviewMsg(preview, "user", cleanLocalSnippet(txt, maxChars), maxPreview)
 				}
 			}
 		}
+	})
+	if !valid {
+		return model.AILocalAgentSession{}, false
 	}
-
-	if size <= maxLocalFileFullRead {
-		raw := readBoundedFile(filePath, maxLocalFileFullRead, false)
-		if raw == "" {
-			return model.AILocalAgentSession{}, false
-		}
-		scanChunk(raw)
-	} else {
-		head := readBoundedFile(filePath, maxLocalHeadTailRead, false)
-		if head == "" {
-			return model.AILocalAgentSession{}, false
-		}
-		scanChunk(head)
-		scanChunk(readBoundedFile(filePath, maxLocalHeadTailRead, true))
-	}
-
 	if id == "" {
 		return model.AILocalAgentSession{}, false
 	}
@@ -1058,48 +1027,39 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 	if branch == "" && cwd != "" {
 		branch = readGitBranchReadOnly(cwd, branchCache)
 	}
-	var totIn, totOut, totCR, totCW int64
-	var totalCost float64
-	var anyPriced bool
-	for _, rec := range byMsg {
-		totIn += rec.in
-		totOut += rec.out
-		totCR += rec.cr
-		totCW += rec.cw
+	for _, slot := range variantOrder {
+		rec := byMsg[slot]
 		m := rec.model
 		if m == "" {
 			m = lastModel
 		}
-		if est, ok := estimateLocalCostUSD(m, rec.in, rec.out, rec.cr, rec.cw); ok {
-			totalCost += est
-			anyPriced = true
-		}
+		usage.record(rec.at, m, localTokenCount{input: rec.in, output: rec.out, cached: rec.cr, written: rec.cw}, rec.in+rec.cr+rec.cw)
+	}
+	// A copied log can be much newer than its last recorded interaction.
+	if updatedMs == 0 {
+		updatedMs = modMs
 	}
 	if startedMs == 0 {
 		startedMs = updatedMs
 	}
-	return model.AILocalAgentSession{
-		Client:           "claude-code",
-		SessionID:        id,
-		Title:            title,
-		ProjectName:      pathBaseName(cwd),
-		ProjectPath:      cwd,
-		GitBranch:        branch,
-		Model:            lastModel,
-		Models:           sortedKeys(models),
-		InputTokens:      totIn,
-		OutputTokens:     totOut,
-		CacheReadTokens:  totCR,
-		CacheWriteTokens: totCW,
-		EstimatedCostUSD: totalCost,
-		CostKnown:        anyPriced,
-		Turns:            turns,
-		ToolCalls:        toolCalls,
-		StartedAtMs:      startedMs,
-		UpdatedAtMs:      updatedMs,
-		FilePath:         filePath,
-		PreviewMessages:  preview,
-	}, true
+	result := model.AILocalAgentSession{
+		FileBytes:       size,
+		Partial:         partial,
+		Client:          "claude-code",
+		SessionID:       id,
+		Title:           title,
+		ProjectName:     pathBaseName(cwd),
+		ProjectPath:     cwd,
+		GitBranch:       branch,
+		Model:           lastModel,
+		Models:          sortedKeys(models),
+		StartedAtMs:     startedMs,
+		UpdatedAtMs:     updatedMs,
+		FilePath:        filePath,
+		PreviewMessages: preview,
+	}
+	usage.apply(&result)
+	return result, true
 }
 
 // --- Gemini CLI (~/.gemini/tmp/*/chats/session-*.json) ---
@@ -1135,7 +1095,7 @@ func loadGeminiJSONPreview(filePath string, maxCount int) []model.AILocalAgentMe
 }
 
 func parseGeminiCLIFile(filePath string, modMs int64, branchCache map[string]string, maxPreview, maxChars int) (model.AILocalAgentSession, bool) {
-	raw := readBoundedFile(filePath, 1<<20, false)
+	raw := readBoundedFile(filePath, 32<<20, false)
 	if raw == "" {
 		return model.AILocalAgentSession{}, false
 	}
@@ -1158,11 +1118,10 @@ func parseGeminiCLIFile(filePath string, modMs int64, branchCache map[string]str
 		startedMs = updatedMs
 	}
 	var (
-		first, lastModel                string
-		totIn, totOut, totCR, totReason int64
-		turns, toolCalls                int
-		models                          = map[string]bool{}
-		preview                         []model.AILocalAgentMessage
+		first, lastModel string
+		usage            localUsageTracker
+		models           = map[string]bool{}
+		preview          []model.AILocalAgentMessage
 	)
 	if msgs, ok := obj["messages"].([]any); ok {
 		for _, mRaw := range msgs {
@@ -1170,6 +1129,7 @@ func parseGeminiCLIFile(filePath string, modMs int64, branchCache map[string]str
 			if !ok {
 				continue
 			}
+			ts := parseAnyTimestampMs(m["timestamp"])
 			mType, _ := m["type"].(string)
 			if mType == "" {
 				mType, _ = m["role"].(string)
@@ -1180,7 +1140,7 @@ func parseGeminiCLIFile(filePath string, modMs int64, branchCache map[string]str
 			}
 			txt := extractAnyText(m["content"])
 			if mType == "user" {
-				turns++
+				usage.user(ts, lastModel)
 				if first == "" {
 					first = cleanLocalSnippet(txt, 100)
 				}
@@ -1193,19 +1153,17 @@ func parseGeminiCLIFile(filePath string, modMs int64, branchCache map[string]str
 				}
 			}
 			if tc, ok := m["toolCalls"].([]any); ok {
-				toolCalls += len(tc)
+				for _, raw := range tc {
+					tool, _ := raw.(map[string]any)
+					usage.tool(ts, lastModel, tool)
+				}
 			}
 			if t, ok := m["tokens"].(map[string]any); ok {
 				rawIn := anyInt64(t["input"])
+				usage.cacheReported = usage.cacheReported || t["cached"] != nil
 				cached := anyInt64(t["cached"])
-				if rawIn >= cached {
-					totIn += rawIn - cached
-				} else {
-					totIn += rawIn
-				}
-				totCR += cached
-				totOut += anyInt64(t["output"])
-				totReason += anyInt64(t["thoughts"])
+				cached = min(rawIn, cached)
+				usage.record(ts, lastModel, localTokenCount{input: rawIn - cached, cached: cached, output: anyInt64(t["output"]), reasoning: anyInt64(t["thoughts"])}, rawIn)
 			}
 		}
 	}
@@ -1216,29 +1174,22 @@ func parseGeminiCLIFile(filePath string, modMs int64, branchCache map[string]str
 	if title == "" {
 		title = id
 	}
-	cost, costKnown := estimateLocalCostUSD(lastModel, totIn, totOut, totCR, 0)
-	return model.AILocalAgentSession{
-		Client:           "gemini-cli",
-		SessionID:        id,
-		Title:            title,
-		ProjectName:      pathBaseName(cwd),
-		ProjectPath:      cwd,
-		GitBranch:        branch,
-		Model:            lastModel,
-		Models:           sortedKeys(models),
-		InputTokens:      totIn,
-		OutputTokens:     totOut,
-		CacheReadTokens:  totCR,
-		ReasoningTokens:  totReason,
-		EstimatedCostUSD: cost,
-		CostKnown:        costKnown,
-		Turns:            turns,
-		ToolCalls:        toolCalls,
-		StartedAtMs:      startedMs,
-		UpdatedAtMs:      updatedMs,
-		FilePath:         filePath,
-		PreviewMessages:  preview,
-	}, true
+	result := model.AILocalAgentSession{
+		Client:          "gemini-cli",
+		SessionID:       id,
+		Title:           title,
+		ProjectName:     pathBaseName(cwd),
+		ProjectPath:     cwd,
+		GitBranch:       branch,
+		Model:           lastModel,
+		Models:          sortedKeys(models),
+		StartedAtMs:     startedMs,
+		UpdatedAtMs:     updatedMs,
+		FilePath:        filePath,
+		PreviewMessages: preview,
+	}
+	usage.apply(&result)
+	return result, true
 }
 
 // --- Shared helpers ---
@@ -1269,7 +1220,7 @@ func collectRecentFiles(root, ext string, limit int) []recentFile {
 			return nil
 		}
 		fi, err := d.Info()
-		if err != nil || fi.Size() <= 0 {
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 {
 			return nil
 		}
 		out = append(out, recentFile{path: p, modMs: fi.ModTime().UnixMilli(), size: fi.Size()})
@@ -1289,7 +1240,7 @@ func readBoundedFile(path string, maxBytes int64, tail bool) string {
 	}
 	defer f.Close()
 	fi, err := f.Stat()
-	if err != nil || fi.Size() <= 0 {
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 {
 		return ""
 	}
 	size := fi.Size()
@@ -1306,7 +1257,7 @@ func readBoundedFile(path string, maxBytes int64, tail bool) string {
 
 func readGitBranchReadOnly(dirPath string, cache map[string]string) string {
 	key := strings.TrimSpace(dirPath)
-	if key == "" {
+	if key == "" || !filepath.IsAbs(key) || strings.HasPrefix(key, "//") || strings.HasPrefix(key, `\\`) {
 		return ""
 	}
 	if cached, ok := cache[key]; ok {
@@ -1327,6 +1278,9 @@ func readGitBranchReadOnly(dirPath string, cache map[string]string) string {
 					line = strings.TrimSpace(line)
 					if strings.HasPrefix(strings.ToLower(line), "gitdir:") {
 						target := strings.TrimSpace(line[len("gitdir:"):])
+						if strings.HasPrefix(target, "//") || strings.HasPrefix(target, "\\\\") {
+							break
+						}
 						if !filepath.IsAbs(target) {
 							target = filepath.Join(cur, target)
 						}

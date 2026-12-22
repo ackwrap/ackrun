@@ -644,7 +644,38 @@ type AILocalAgentMessage struct {
 	Text string `json:"text"`
 }
 
+// AILocalUsageSlice is a per-model, local calendar day rollup. AtMs is
+// an observation timestamp, never the file's modification time.
+type AILocalUsageSlice struct {
+	AtMs      int64   `json:"at_ms"`
+	Model     string  `json:"model,omitempty"`
+	Input     int64   `json:"input_tokens,omitempty"`
+	Output    int64   `json:"output_tokens,omitempty"`
+	Read      int64   `json:"cache_read_tokens,omitempty"`
+	Write     int64   `json:"cache_write_tokens,omitempty"`
+	Reasoning int64   `json:"reasoning_tokens,omitempty"`
+	Calls     int     `json:"calls,omitempty"`
+	Turns     int     `json:"turns,omitempty"`
+	Tools     int     `json:"tool_calls,omitempty"`
+	Cost      float64 `json:"estimated_cost_usd,omitempty"`
+	Priced    bool    `json:"cost_known,omitempty"`
+}
+
 type AILocalAgentSession struct {
+	CacheReported bool                `json:"cache_reported,omitempty"`
+	MetadataOnly  bool                `json:"metadata_only,omitempty"`
+	FileBytes     int64               `json:"file_bytes,omitempty"`
+	Partial       bool                `json:"partial,omitempty"`
+	SharedStore   bool                `json:"shared_store,omitempty"`
+	Usage         []AILocalUsageSlice `json:"usage,omitempty"`
+	Window        int64               `json:"context_window,omitempty"`
+	LastInput     int64               `json:"last_input,omitempty"`
+	PeakInput     int64               `json:"peak_input,omitempty"`
+	PeakAt        int64               `json:"peak_at_ms,omitempty"`
+	RepeatedTools int                 `json:"repeated_tools,omitempty"`
+	RecentInputs  []int64             `json:"recent_inputs,omitempty"`
+	Compactions   int                 `json:"compactions,omitempty"`
+
 	Client           string                `json:"client"`
 	SessionID        string                `json:"session_id"`
 	Title            string                `json:"title"`

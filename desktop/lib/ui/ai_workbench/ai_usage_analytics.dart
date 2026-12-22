@@ -474,24 +474,26 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
   }
 }
 
-enum _LocalUsageDimension { client, project, branch, model }
+enum _LocalUsageDimension { client, project, branch, model, date }
 
 class _AiLocalAgentsUsageCard extends StatefulWidget {
   const _AiLocalAgentsUsageCard({
     required this.enabled,
-    required this.items,
+    required this.summary,
     required this.window,
+    required this.onPeriod,
     required this.onEnable,
     required this.onRefresh,
     required this.onDrillDown,
   });
 
   final bool enabled;
-  final List<AiLocalSessionEntry> items;
+  final AiLocalUsageSummary summary;
   final int window;
+  final ValueChanged<int> onPeriod;
   final VoidCallback onEnable;
   final VoidCallback onRefresh;
-  final ValueChanged<String> onDrillDown;
+  final ValueChanged<AiLocalUsageBucket> onDrillDown;
 
   @override
   State<_AiLocalAgentsUsageCard> createState() =>
@@ -499,13 +501,20 @@ class _AiLocalAgentsUsageCard extends StatefulWidget {
 }
 
 class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
-  _LocalUsageDimension _dim = _LocalUsageDimension.branch;
+  _LocalUsageDimension? _selectedDimension;
+  _LocalUsageDimension get _dim =>
+      _selectedDimension ??
+      (widget.summary.byBranch.isNotEmpty
+          ? _LocalUsageDimension.branch
+          : _LocalUsageDimension.client);
+  int _limit = 12;
 
   String _dimLabel(_LocalUsageDimension d) => switch (d) {
     _LocalUsageDimension.client => strings.aiLocalUsageByClient,
     _LocalUsageDimension.project => strings.aiLocalUsageByProject,
     _LocalUsageDimension.branch => strings.aiLocalUsageByBranch,
     _LocalUsageDimension.model => strings.aiLocalUsageByModel,
+    _LocalUsageDimension.date => strings.aiLocalByDate,
   };
 
   @override
@@ -532,12 +541,13 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
       );
     }
 
-    final summary = summarizeLocalSessions(widget.items, days: widget.window);
+    final summary = widget.summary;
     final buckets = switch (_dim) {
       _LocalUsageDimension.client => summary.byClient,
       _LocalUsageDimension.project => summary.byProject,
       _LocalUsageDimension.branch => summary.byBranch,
       _LocalUsageDimension.model => summary.byModel,
+      _LocalUsageDimension.date => summary.byDate,
     };
     final totalTokens = summary.totalTokens;
     final cacheBase =
@@ -564,6 +574,32 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final entry in {
+                1: strings.aiToday,
+                7: strings.aiLast7,
+                30: strings.aiLast30,
+                90: strings.aiLast90,
+                0: strings.aiLocalAll,
+              }.entries)
+                AckwrapChoice(
+                  key: ValueKey('ai-local-days-${entry.key}'),
+                  label: entry.value,
+                  selected: widget.window == entry.key,
+                  onPressed: () {
+                    _limit = 12;
+                    widget.onPeriod(entry.key);
+                  },
+                ),
+            ],
+          ),
+          if (summary.undatedTokens > 0)
+            Text(
+              '${strings.aiLocalUndated} · ${_count(summary.undatedTokens)}',
+            ),
           LayoutBuilder(
             builder: (context, box) {
               final cols = box.maxWidth >= 760
@@ -654,7 +690,10 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
                   key: ValueKey('ai-local-dim-${d.name}'),
                   label: _dimLabel(d),
                   selected: _dim == d,
-                  onPressed: () => setState(() => _dim = d),
+                  onPressed: () => setState(() {
+                    _selectedDimension = d;
+                    _limit = 12;
+                  }),
                 ),
             ],
           ),
@@ -663,9 +702,8 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Text(
                 strings.aiLocalUsageEmpty,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: t.tertiary),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: t.tertiary),
               ),
             )
           else
@@ -673,7 +711,7 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 8,
               children: [
-                for (final b in buckets.take(12))
+                for (final b in buckets.take(_limit))
                   Builder(
                     builder: (context) {
                       final share = totalTokens > 0
@@ -687,6 +725,12 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
                       final metaParts = <String>[
                         '${strings.aiSessions} ${_count(b.sessions)}',
                         if (b.totalTokens > 0) '${_count(b.totalTokens)} Token',
+                        if (b.totalTokens > 0)
+                          'In ${_count(b.inputTokens)} / Out ${_count(b.outputTokens)}',
+                        if (b.cacheReadTokens + b.cacheWriteTokens > 0)
+                          '${strings.aiCacheReadWrite} ${_count(b.cacheReadTokens)} / ${_count(b.cacheWriteTokens)}',
+                        if (b.reasoningTokens > 0)
+                          '${strings.aiLocalReasoning} ${_count(b.reasoningTokens)}',
                         if (b.turns > 0) strings.aiLocalSessionTurns(b.turns),
                         if (b.toolCalls > 0)
                           strings.aiLocalSessionTools(b.toolCalls),
@@ -698,9 +742,11 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
                           side: BorderSide(color: t.line),
                         ),
                         child: InkWell(
-                          key: ValueKey('ai-local-bucket-${_dim.name}-${b.key}'),
+                          key: ValueKey(
+                            'ai-local-bucket-${_dim.name}-${b.key}',
+                          ),
                           borderRadius: BorderRadius.circular(t.radiusSmall),
-                          onTap: () => widget.onDrillDown(b.key),
+                          onTap: () => widget.onDrillDown(b),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               vertical: 10,
@@ -717,9 +763,9 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         text: TextSpan(
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.titleSmall,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleSmall,
                                           children: [
                                             if (b.secondary.isNotEmpty &&
                                                 _dim ==
@@ -791,6 +837,14 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
                       );
                     },
                   ),
+                if (buckets.length > _limit)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _aiAction(
+                      label: strings.aiLocalMore,
+                      onPressed: () => setState(() => _limit += 12),
+                    ),
+                  ),
               ],
             ),
         ],
@@ -820,9 +874,8 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: t.tertiary),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: t.tertiary),
         ),
         Text(
           value,
@@ -838,9 +891,8 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
           sub,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: t.tertiary, fontSize: 11.5),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: t.tertiary, fontSize: 11.5),
         ),
       ],
     ),

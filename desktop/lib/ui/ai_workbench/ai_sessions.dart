@@ -78,72 +78,129 @@ extension _ConversationReports on _AiWorkbenchPageState {
     _go(_Tab.sessions);
   }
 
-  Future<void> _fetchBackendLocalSessions() async {
-    final call = widget.call;
-    if (call == null || !_localSessionsEnabled) return;
-    try {
-      final resp = await call(
-        ManagementRoute.postAiPreview,
-        body: const {'action': 'local_agents_scan'},
-      );
-      if (!mounted || !_localSessionsEnabled || resp is! Map) return;
-      final localAgents = resp['local_agents'];
-      if (localAgents is! Map || localAgents['sessions'] is! List) return;
-      final parsed = <AiLocalSessionEntry>[
-        for (final raw in (localAgents['sessions'] as List))
-          if (raw is Map)
-            AiLocalSessionEntry.fromJson(
-              Map<String, dynamic>.from(raw),
-              untitled: strings.aiSessionUntitled,
-            ),
-      ];
-      _updateState(() {
-        if (_integrator.homeDirectoryOverride != null && parsed.isEmpty) {
-          return;
-        }
-        _localSessionsItems = parsed;
-      });
-    } catch (_) {
-      // Older backend or unsupported preview action: keep desktop local scan.
+  AiLocalUsageSummary _localSummary(int days) {
+    final day = _date(DateTime.now());
+    if (_localSummaryDay != day) {
+      _localSummaries.clear();
+      _localSummaryDay = day;
     }
+    return _localSummaries.putIfAbsent(
+      days,
+      () => summarizeLocalSessions(_localSessionsItems, days: days),
+    );
   }
 
-  void _toggleLocalSessions(bool v) {
+  void _resetLocalSessions() {
+    _localReport.cancel();
+    _localSummaries.clear();
+    _localGeneration++;
+    _localSessionsEnabled = false;
+    _localScanning = false;
+    _localServer = false;
+    _localError = null;
+    _localSessionsQuery = '';
+    _localSessionsItems = const [];
+    _localSessionsBucket = null;
+    _insights = LocalInsights.analyze(const [], const LocalPreferences());
+    _localPrefs = const LocalPreferences();
+  }
+
+  File? get _localPreferenceFile {
+    final home = _nativeIntegrator.homeDirectoryOverride;
+    return home == null
+        ? desktopPreferenceFile('ai-local-analysis.json')
+        : File('${home.path}${Platform.pathSeparator}ai-local-analysis.json');
+  }
+
+  void _toggleLocalSessions(bool enabled, {bool server = false}) {
     _updateState(() {
-      _localSessionsEnabled = v;
-      _localSessionsItems = v
-          ? scanLocalNativeSessions(
-              homeDirectoryOverride: _integrator.resolveHomeDirectory(),
-              untitled: strings.aiSessionUntitled,
-            )
-          : const [];
-      if (!v) _localSessionsQuery = '';
+      _resetLocalSessions();
+      _localSessionsEnabled = enabled;
+      _localServer = enabled && server;
+      if (enabled) {
+        try {
+          _localPrefs = LocalPreferences.read(_localPreferenceFile);
+        } catch (_) {
+          _localError = strings.aiLocalPrefFailed;
+        }
+      }
     });
-    if (v) unawaited(_fetchBackendLocalSessions());
+    if (enabled) unawaited(_scanRecords());
   }
 
   void _refreshLocalSessions() {
-    if (!_localSessionsEnabled) return;
-    _updateState(() {
-      _localSessionsItems = scanLocalNativeSessions(
-        homeDirectoryOverride: _integrator.resolveHomeDirectory(),
-        untitled: strings.aiSessionUntitled,
-      );
-    });
-    unawaited(_fetchBackendLocalSessions());
+    if (_localSessionsEnabled && !_localScanning) {
+      _updateState(() => _localError = null);
+      unawaited(_scanRecords());
+    }
   }
 
-  void _openLocalSessionFiltered(String query) {
-    if (!_localSessionsEnabled) {
-      _toggleLocalSessions(true);
+  Future<void> _scanRecords() async {
+    final stamp = ++_localGeneration;
+    _updateState(() => _localScanning = true);
+    try {
+      final untitled = strings.aiSessionUntitled;
+      final home = _nativeIntegrator.homeDirectoryOverride;
+      final List<AiLocalSessionEntry> parsed;
+      if (_localServer) {
+        final resp = await widget.call!(
+          ManagementRoute.postAiPreview,
+          body: const {'action': 'local_agents_scan'},
+        );
+        final local = resp is Map ? resp['local_agents'] : null;
+        parsed = AiLocalReport.parse(
+          local is Map ? local['sessions'] : null,
+          untitled,
+        );
+      } else if (home != null && widget.localReport == null) {
+        parsed = scanLocalNativeSessions(
+          homeDirectoryOverride: home,
+          untitled: untitled,
+          maxFiles: 0x7fffffff,
+        );
+      } else {
+        parsed = await _localReport.scan(untitled);
+      }
+      if (!mounted || stamp != _localGeneration) return;
+      _updateState(() {
+        _localSummaries.clear();
+        _localSessionsItems = parsed;
+        if (_localSessionsBucket != null) {
+          _localSessionsQuery = "";
+          _localSessionsBucket = null;
+        }
+        _insights = LocalInsights.analyze(parsed, _localPrefs);
+      });
+    } catch (_) {
+      if (mounted && stamp == _localGeneration) {
+        _updateState(() => _localError = strings.aiLocalScanFailed);
+      }
+    } finally {
+      if (mounted && stamp == _localGeneration) {
+        _updateState(() => _localScanning = false);
+      }
     }
-    _updateState(() => _localSessionsQuery = query);
+  }
+
+  void _openLocalSessionFiltered(AiLocalUsageBucket bucket) {
+    _updateState(() {
+      _localSessionsQuery = bucket.key;
+      _localSessionsBucket = bucket;
+    });
     _go(_Tab.sessions);
   }
 
   Future<void> _showLocalSessionPreview(AiLocalSessionEntry item) async {
+    final stamp = _localGeneration;
     var messages = item.previewMessages;
-    if (item.fromBackend && widget.call != null && item.filePath.isNotEmpty) {
+    var failed = false;
+    if (item.localReport) {
+      try {
+        messages = await _localReport.preview(item);
+      } catch (_) {
+        failed = true;
+      }
+    } else if (item.fromBackend) {
       try {
         final resp = await widget.call!(
           ManagementRoute.postAiPreview,
@@ -165,12 +222,18 @@ extension _ConversationReports on _AiWorkbenchPageState {
           if (loaded.isNotEmpty) messages = loaded;
         }
       } catch (_) {
-        // Fall back to summary preview messages already present on item.
+        failed = true;
       }
     } else {
-      messages = loadLocalSessionPreview(item);
+      try {
+        messages = loadLocalSessionPreview(item);
+      } catch (_) {
+        failed = true;
+      }
     }
-    if (!mounted) return;
+    if (!mounted || stamp != _localGeneration) return;
+    final finding = _insights.findings[item.identity];
+
     await _showAiDialog<void>(
       context: context,
       builder: (dialog) {
@@ -189,7 +252,11 @@ extension _ConversationReports on _AiWorkbenchPageState {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    _tag(dialog, _sessionClientLabel(item.client), active: true),
+                    _tag(
+                      dialog,
+                      _sessionClientLabel(item.client),
+                      active: true,
+                    ),
                     if (item.projectName.isNotEmpty)
                       _tag(dialog, item.projectName),
                     if (item.gitBranch.isNotEmpty)
@@ -204,12 +271,17 @@ extension _ConversationReports on _AiWorkbenchPageState {
                       _tag(dialog, strings.aiLocalSessionTools(item.toolCalls)),
                   ],
                 ),
+                if (failed)
+                  AckwrapNotice(
+                    message: strings.aiLocalPreviewFailed,
+                    isError: true,
+                  ),
+                if (finding != null) ..._localDetails(finding),
                 if (item.projectPath.isNotEmpty)
                   Text(
                     item.projectPath,
-                    style: Theme.of(
-                      dialog,
-                    ).textTheme.bodySmall?.copyWith(color: t.secondary),
+                    style: Theme.of(dialog).textTheme.bodySmall
+                        ?.copyWith(color: t.secondary),
                   ),
                 if (item.totalTokens > 0 || item.costKnown)
                   Container(
@@ -289,6 +361,8 @@ extension _ConversationReports on _AiWorkbenchPageState {
             ),
           ),
           actions: [
+            if (finding != null && !item.fromBackend && !failed)
+              ..._localMarkActions(dialog, finding, stamp),
             TextButton(
               onPressed: () {
                 _copy(item.sessionId, strings.aiSessionIdCopied);
@@ -309,8 +383,13 @@ extension _ConversationReports on _AiWorkbenchPageState {
     enabled: _localSessionsEnabled,
     query: _localSessionsQuery,
     items: _localSessionsItems,
+    bucket: _localSessionsBucket,
+    insights: _insights,
     onToggle: _toggleLocalSessions,
-    onQueryChanged: (q) => _updateState(() => _localSessionsQuery = q),
+    onQueryChanged: (q) => _updateState(() {
+      _localSessionsQuery = q;
+      _localSessionsBucket = null;
+    }),
     onRefresh: _refreshLocalSessions,
     onCopyId: (id) => _copy(id, strings.aiSessionIdCopied),
     onPreview: _showLocalSessionPreview,
@@ -836,6 +915,8 @@ class _AiLocalSessionsCard extends StatefulWidget {
     required this.enabled,
     required this.query,
     required this.items,
+    required this.insights,
+    required this.bucket,
     required this.onToggle,
     required this.onQueryChanged,
     required this.onRefresh,
@@ -846,6 +927,8 @@ class _AiLocalSessionsCard extends StatefulWidget {
   final bool enabled;
   final String query;
   final List<AiLocalSessionEntry> items;
+  final LocalInsights insights;
+  final AiLocalUsageBucket? bucket;
   final ValueChanged<bool> onToggle;
   final ValueChanged<String> onQueryChanged;
   final VoidCallback onRefresh;
@@ -857,12 +940,24 @@ class _AiLocalSessionsCard extends StatefulWidget {
 }
 
 class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
+  late LocalView _view = widget.query.trim().isEmpty
+      ? LocalView.unarchived
+      : LocalView.all;
+  LocalOrder _order = LocalOrder.latest;
+  int _limit = 20;
   late final _query = TextEditingController(text: widget.query);
 
   @override
   void didUpdateWidget(covariant _AiLocalSessionsCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.query != widget.query || widget.items != oldWidget.items) {
+      _limit = 20;
+    }
+    if (!widget.enabled) _view = LocalView.unarchived;
     if (oldWidget.query != widget.query && _query.text != widget.query) {
+      _view = widget.query.trim().isEmpty
+          ? LocalView.unarchived
+          : LocalView.all;
       _query.text = widget.query;
     }
   }
@@ -876,8 +971,29 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    final visible = filterLocalSessions(widget.items, widget.query);
-    final shown = visible.take(20).toList();
+    final visible =
+        (widget.bucket?.members.toList() ??
+                filterLocalSessions(widget.items, widget.query))
+            .where(
+              (e) => switch (_view) {
+                LocalView.all => true,
+                LocalView.unarchived =>
+                  widget.insights.findings[e.identity]?.view !=
+                      LocalView.archived,
+                _ => widget.insights.findings[e.identity]?.view == _view,
+              },
+            )
+            .toList()
+          ..sort(
+            (a, b) => switch (_order) {
+              LocalOrder.latest => b.updatedAtMs.compareTo(a.updatedAtMs),
+              LocalOrder.tokens => b.totalTokens.compareTo(a.totalTokens),
+              LocalOrder.bytes => (b.sharedStore ? 0 : b.fileBytes).compareTo(
+                a.sharedStore ? 0 : a.fileBytes,
+              ),
+            },
+          );
+    final shown = visible.take(_limit).toList();
     return AdvancedToolSection(
       key: const ValueKey('ai-local-sessions-card'),
       title: strings.aiLocalSessionsTitle,
@@ -921,7 +1037,43 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                       ),
               ),
             ),
-            if (visible.length > shown.length)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final v in LocalView.values)
+                  AckwrapChoice(
+                    key: ValueKey('ai-local-view-${v.name}'),
+                    label: _localViewName(v),
+                    selected: _view == v,
+                    onPressed: () => setState(() {
+                      _view = v;
+                      _limit = 20;
+                    }),
+                  ),
+                const SizedBox(width: 8),
+                for (final order in LocalOrder.values)
+                  AckwrapChoice(
+                    key: ValueKey('ai-local-sort-${order.name}'),
+                    label: switch (order) {
+                      LocalOrder.latest => strings.aiLocalLatest,
+                      LocalOrder.tokens => strings.aiLocalUsageTotalTokens,
+                      LocalOrder.bytes => strings.aiLocalBytes,
+                    },
+                    selected: _order == order,
+                    onPressed: () => setState(() {
+                      _order = order;
+                      _limit = 20;
+                    }),
+                  ),
+              ],
+            ),
+            Text(
+              strings.aiLocalIndexHelp,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (visible.isNotEmpty)
               Text(
                 strings.aiLocalSessionsCount(shown.length, visible.length),
                 style: Theme.of(context).textTheme.bodySmall,
@@ -967,14 +1119,35 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                                     _tag(context, item.projectName),
                                   if (item.gitBranch.isNotEmpty)
                                     _tag(context, item.gitBranch, active: true),
+                                  if (item.partial)
+                                    _tag(context, strings.aiLocalPartial),
+                                  if (item.sharedStore)
+                                    _tag(context, strings.aiLocalShared)
+                                  else if (item.fileBytes > 0)
+                                    _tag(context, localSize(item.fileBytes)),
+                                  if (item.contextPercent != null)
+                                    _tag(
+                                      context,
+                                      '${strings.aiLocalContext} ${item.contextPercent}%',
+                                    ),
+                                  if (widget.insights.findings[item.identity]
+                                      case final finding?)
+                                    if (finding.view != LocalView.all)
+                                      _tag(
+                                        context,
+                                        finding.view == LocalView.attention
+                                            ? _signalName(finding.signals.first)
+                                            : _localViewName(finding.view),
+                                        active: true,
+                                      ),
                                   if (item.model.isNotEmpty)
                                     _tag(context, item.model),
                                   if (item.totalTokens > 0)
                                     Text(
                                       '${_count(item.totalTokens)} Token',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
                                     ),
                                   if (item.costKnown)
                                     Text(
@@ -989,9 +1162,9 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                                   if (item.turns > 0)
                                     Text(
                                       strings.aiLocalSessionTurns(item.turns),
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
                                     ),
                                   Text(
                                     MaterialLocalizations.of(context)
@@ -1000,9 +1173,9 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                                             item.updatedAtMs,
                                           ),
                                         ),
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
                                   ),
                                 ],
                               ),
@@ -1014,10 +1187,7 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                             'ai-local-session-preview-${item.sessionId}',
                           ),
                           tooltip: strings.aiLocalSessionPreview,
-                          icon: const Icon(
-                            Icons.visibility_outlined,
-                            size: 16,
-                          ),
+                          icon: const Icon(Icons.visibility_outlined, size: 16),
                           onPressed: () => widget.onPreview(item),
                         ),
                         IconButton(
@@ -1032,6 +1202,15 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                     ),
                   ),
                 ),
+            if (visible.length > shown.length)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: _aiAction(
+                  key: const ValueKey('ai-local-more'),
+                  label: strings.aiLocalMore,
+                  onPressed: () => setState(() => _limit += 20),
+                ),
+              ),
           ],
         ],
       ),

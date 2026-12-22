@@ -498,11 +498,12 @@ extension _CliIntegrations on _AiWorkbenchPageState {
           : '${strings.aiOverviewClients} · $_environment',
       description: strings.aiCliSectionHint,
       actions: [
-        _aiAction(
-          label: strings.aiClients,
-          icon: Icons.terminal_rounded,
-          onPressed: () => _go(_Tab.clients),
-        ),
+        if (available)
+          _aiAction(
+            label: strings.aiClients,
+            icon: Icons.terminal_rounded,
+            onPressed: () => _go(_Tab.clients),
+          ),
       ],
       child: AckwrapTable(
         shrinkWrap: true,

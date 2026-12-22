@@ -39,11 +39,26 @@ class AiLocalSessionEntry {
     this.startedAtMs = 0,
     this.previewMessages = const [],
     this.fromBackend = false,
+    this.localReport = false,
+    this.fileBytes = 0,
+    this.sharedStore = false,
+    this.metadataOnly = false,
+    this.cacheReported = false,
+    this.partial = false,
+    this.contextWindow = 0,
+    this.lastInput = 0,
+    this.peakInput = 0,
+    this.peakAtMs = 0,
+    this.repeatedTools = 0,
+    this.compactions = 0,
+    this.recentInputs = const [],
+    this.usage = const [],
   });
 
   factory AiLocalSessionEntry.fromJson(
     Map<String, dynamic> map, {
     String untitled = 'Untitled session',
+    bool localReport = false,
   }) {
     final rawMsgs = map['preview_messages'] as List? ?? const [];
     final msgs = <AiLocalSessionMessage>[
@@ -77,7 +92,38 @@ class AiLocalSessionEntry {
       updatedAtMs: _intField(map['updated_at_ms']),
       filePath: (map['file_path'] as String? ?? '').trim(),
       previewMessages: msgs,
-      fromBackend: true,
+      fromBackend: !localReport,
+      localReport: localReport,
+      fileBytes: _intField(map['file_bytes']),
+      partial: map['partial'] == true,
+      sharedStore: map['shared_store'] == true,
+      metadataOnly: map['metadata_only'] == true,
+      cacheReported: map['cache_reported'] == true,
+      contextWindow: _intField(map['context_window']),
+      lastInput: _intField(map['last_input']),
+      peakInput: _intField(map['peak_input']),
+      peakAtMs: _intField(map['peak_at_ms']),
+      repeatedTools: _intField(map['repeated_tools']),
+      compactions: _intField(map['compactions']),
+      recentInputs: [
+        for (final n in map['recent_inputs'] as List? ?? const [])
+          if (n is num) n.toInt(),
+      ],
+      usage: [
+        for (final point in map['usage'] as List? ?? const [])
+          if (point is Map)
+            AiLocalSessionEntry.fromJson({
+              'client': map['client'],
+              'session_id': map['session_id'],
+              'project_name': map['project_name'],
+              'project_path': map['project_path'],
+              'git_branch': map['git_branch'],
+              'model': map['model'],
+              ...Map<String, dynamic>.from(point),
+              'updated_at_ms': point['at_ms'],
+              'usage': null,
+            }, localReport: localReport),
+      ],
     );
   }
 
@@ -103,6 +149,22 @@ class AiLocalSessionEntry {
   final int startedAtMs;
   final List<AiLocalSessionMessage> previewMessages;
   final bool fromBackend;
+  final bool localReport;
+  final int fileBytes,
+      contextWindow,
+      lastInput,
+      peakInput,
+      peakAtMs,
+      repeatedTools,
+      compactions;
+  final bool sharedStore, partial, metadataOnly, cacheReported;
+  final List<int> recentInputs;
+  // Only model/day counter slices. No preview text is duplicated.
+  final List<AiLocalSessionEntry> usage;
+  int? get contextPercent => contextWindow > 0 && lastInput > 0
+      ? (lastInput * 100 / contextWindow).round()
+      : null;
+  String get identity => '$client\u0000$sessionId';
 
   int get totalTokens =>
       inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens;
@@ -113,7 +175,7 @@ class AiLocalUsageBucket {
     required this.key,
     required this.label,
     this.secondary = '',
-    required this.sessions,
+    required this.members,
     required this.turns,
     required this.toolCalls,
     required this.inputTokens,
@@ -128,7 +190,8 @@ class AiLocalUsageBucket {
   final String key;
   final String label;
   final String secondary;
-  final int sessions;
+  final Set<AiLocalSessionEntry> members;
+  int get sessions => members.length;
   final int turns;
   final int toolCalls;
   final int inputTokens;
@@ -180,10 +243,12 @@ class AiLocalUsageSummary {
     required this.reasoningTokens,
     required this.estimatedCostUsd,
     required this.pricedSessions,
+    this.undatedTokens = 0,
     required this.byClient,
     required this.byProject,
     required this.byBranch,
     required this.byModel,
+    this.byDate = const [],
     required this.days,
   });
 
@@ -199,10 +264,12 @@ class AiLocalUsageSummary {
   final int reasoningTokens;
   final double estimatedCostUsd;
   final int pricedSessions;
+  final int undatedTokens;
   final List<AiLocalUsageBucket> byClient;
   final List<AiLocalUsageBucket> byProject;
   final List<AiLocalUsageBucket> byBranch;
   final List<AiLocalUsageBucket> byModel;
+  final List<AiLocalUsageBucket> byDate;
   final List<AiLocalUsageDay> days;
 
   int get totalTokens =>
@@ -347,7 +414,7 @@ int _parseTimestampMs(Object? raw) {
 /// Never spawns a git subprocess.
 String _readGitBranchForDir(String dirPath, Map<String, String> cache) {
   final key = dirPath.trim();
-  if (key.isEmpty) return '';
+  if (key.isEmpty || key.startsWith(r'\\') || key.startsWith('//')) return '';
   final cached = cache[key];
   if (cached != null) return cached;
 
@@ -366,12 +433,16 @@ String _readGitBranchForDir(String dirPath, Map<String, String> cache) {
         headFile = File('$dotGitPath${Platform.pathSeparator}HEAD');
       } else if (entityType == FileSystemEntityType.file) {
         final pointer = _readBoundedHead(File(dotGitPath), maxBytes: 1024);
-        final match = RegExp(r'^gitdir:\s*(.+)$', multiLine: true)
-            .firstMatch(pointer);
+        final match = RegExp(
+          r'^gitdir:\s*(.+)$',
+          multiLine: true,
+        ).firstMatch(pointer);
         if (match != null) {
           final target = match.group(1)!.trim();
+          if (target.startsWith(r'\\') || target.startsWith('//')) break;
           final resolved =
-              target.startsWith('/') || RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(target)
+              target.startsWith('/') ||
+                  RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(target)
               ? target
               : '${current.path}${Platform.pathSeparator}$target';
           headFile = File('$resolved${Platform.pathSeparator}HEAD');
@@ -507,7 +578,9 @@ List<AiLocalSessionEntry> scanLocalNativeSessions({
   );
 
   // Modern Antigravity CLI transcripts (~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl)
-  final agyBrainDir = Directory('$root$sep.gemini${sep}antigravity-cli${sep}brain');
+  final agyBrainDir = Directory(
+    '$root$sep.gemini${sep}antigravity-cli${sep}brain',
+  );
   if (agyBrainDir.existsSync()) {
     try {
       for (final sub in agyBrainDir.listSync(followLinks: false)) {
@@ -571,7 +644,7 @@ List<AiLocalSessionMessage> loadLocalSessionPreview(
     fileTimeMs: entry.updatedAtMs,
     fileSize: stat.size,
     codexTitles: const {},
-    branchCache: const {},
+    branchCache: {},
     untitled: entry.title,
     maxPreviewMessages: maxMessages,
     previewMaxChars: 360,
@@ -668,7 +741,8 @@ AiLocalSessionEntry? _parseSessionFile({
     try {
       final obj = jsonDecode(_readBoundedHead(file, maxBytes: 1 << 20));
       if (obj is! Map) return null;
-      if (obj['sessionId'] is String && (obj['sessionId'] as String).isNotEmpty) {
+      if (obj['sessionId'] is String &&
+          (obj['sessionId'] as String).isNotEmpty) {
         id = obj['sessionId'] as String;
       }
       if (obj['cwd'] is String) cwd = obj['cwd'] as String;
@@ -698,7 +772,9 @@ AiLocalSessionEntry? _parseSessionFile({
               cleaned,
               maxCount: maxPreviewMessages,
             );
-          } else if (type == 'gemini' || type == 'assistant' || type == 'model') {
+          } else if (type == 'gemini' ||
+              type == 'assistant' ||
+              type == 'model') {
             _appendPreview(
               preview,
               'assistant',
@@ -749,7 +825,8 @@ AiLocalSessionEntry? _parseSessionFile({
           }
           final payload = row['payload'];
           if (row['type'] == 'session_meta' && payload is Map) {
-            if (payload['id'] is String && (payload['id'] as String).isNotEmpty) {
+            if (payload['id'] is String &&
+                (payload['id'] as String).isNotEmpty) {
               id = payload['id'] as String;
             }
             if (payload['cwd'] is String) cwd = payload['cwd'] as String;
@@ -1005,6 +1082,8 @@ AiLocalSessionEntry? _parseSessionFile({
     model: lastModel,
     models: modelList,
     updatedAtMs: updated,
+    fileBytes: fileSize,
+    partial: fileSize > (2 << 20),
     startedAtMs: started > 0 ? started : updated,
     filePath: file.path,
     inputTokens: tokens.input,
@@ -1031,8 +1110,21 @@ List<AiLocalSessionEntry> filterLocalSessions(
         (e) =>
             e.title.toLowerCase().contains(q) ||
             e.projectName.toLowerCase().contains(q) ||
+            e.projectPath.toLowerCase().contains(q) ||
+            e.usage.any((v) => v.model.toLowerCase().contains(q)) ||
+            e.usage.any(
+              (v) =>
+                  v.updatedAtMs > 0 &&
+                  _dayKey(DateTime.fromMillisecondsSinceEpoch(v.updatedAtMs)) ==
+                      q,
+            ) ||
+            (e.usage.isEmpty &&
+                e.updatedAtMs > 0 &&
+                _dayKey(DateTime.fromMillisecondsSinceEpoch(e.updatedAtMs)) ==
+                    q) ||
             e.gitBranch.toLowerCase().contains(q) ||
             e.model.toLowerCase().contains(q) ||
+            e.models.any((m) => m.toLowerCase().contains(q)) ||
             e.sessionId.toLowerCase().contains(q) ||
             e.client.toLowerCase().contains(q),
       )
@@ -1048,7 +1140,8 @@ class _MutableBucket {
   final String key;
   final String label;
   final String secondary;
-  int sessions = 0;
+  final members = <AiLocalSessionEntry>{};
+  int get sessions => members.length;
   int turns = 0;
   int toolCalls = 0;
   int inputTokens = 0;
@@ -1059,8 +1152,8 @@ class _MutableBucket {
   double costUsd = 0;
   int lastUpdatedMs = 0;
 
-  void add(AiLocalSessionEntry e) {
-    sessions++;
+  void add(AiLocalSessionEntry e, int at, AiLocalSessionEntry session) {
+    members.add(session);
     turns += e.turns;
     toolCalls += e.toolCalls;
     inputTokens += e.inputTokens;
@@ -1069,14 +1162,14 @@ class _MutableBucket {
     cacheWriteTokens += e.cacheWriteTokens;
     reasoningTokens += e.reasoningTokens;
     if (e.costKnown) costUsd += e.estimatedCostUsd;
-    if (e.updatedAtMs > lastUpdatedMs) lastUpdatedMs = e.updatedAtMs;
+    if (at > lastUpdatedMs) lastUpdatedMs = at;
   }
 
   AiLocalUsageBucket freeze() => AiLocalUsageBucket(
     key: key,
     label: label,
     secondary: secondary,
-    sessions: sessions,
+    members: members,
     turns: turns,
     toolCalls: toolCalls,
     inputTokens: inputTokens,
@@ -1108,7 +1201,7 @@ AiLocalUsageSummary summarizeLocalSessions(
 
   final byClient = <String, _MutableBucket>{};
   final byProject = <String, _MutableBucket>{};
-  final byBranch = <String, _MutableBucket>{};
+  final byBranch = <(String, String), _MutableBucket>{};
   final byModel = <String, _MutableBucket>{};
   final byDay = <String, _MutableBucket>{};
 
@@ -1123,62 +1216,84 @@ AiLocalUsageSummary summarizeLocalSessions(
   var estimatedCostUsd = 0.0;
   var pricedSessions = 0;
 
-  for (final e in items) {
-    if (cutoffMs > 0 && e.updatedAtMs < cutoffMs) continue;
-    sessions++;
-    turns += e.turns;
-    toolCalls += e.toolCalls;
-    inputTokens += e.inputTokens;
-    outputTokens += e.outputTokens;
-    cacheReadTokens += e.cacheReadTokens;
-    cacheWriteTokens += e.cacheWriteTokens;
-    reasoningTokens += e.reasoningTokens;
-    if (e.costKnown) {
-      estimatedCostUsd += e.estimatedCostUsd;
-      pricedSessions++;
+  var undatedTokens = 0;
+  for (final session in items) {
+    final singleDay =
+        session.startedAtMs <= 0 ||
+        _dayKey(DateTime.fromMillisecondsSinceEpoch(session.startedAtMs)) ==
+            _dayKey(DateTime.fromMillisecondsSinceEpoch(session.updatedAtMs));
+    var counted = false;
+    var priced = false;
+    for (final e in session.usage.isEmpty ? [session] : session.usage) {
+      // Cross-day store totals are useful for lifetime views but carry no
+      // trustworthy daily timestamp. Do not charge them to the last day.
+      final at = session.usage.isNotEmpty && e.updatedAtMs > 0
+          ? e.updatedAtMs
+          : singleDay
+          ? session.updatedAtMs
+          : 0;
+      if (at <= 0) undatedTokens += e.totalTokens;
+      if (cutoffMs > 0 && at < cutoffMs) continue;
+      if (!counted) sessions++;
+      counted = true;
+      turns += e.turns;
+      toolCalls += e.toolCalls;
+      inputTokens += e.inputTokens;
+      outputTokens += e.outputTokens;
+      cacheReadTokens += e.cacheReadTokens;
+      cacheWriteTokens += e.cacheWriteTokens;
+      reasoningTokens += e.reasoningTokens;
+      if (e.costKnown) {
+        estimatedCostUsd += e.estimatedCostUsd;
+        if (!priced) pricedSessions++;
+        priced = true;
+      }
+
+      (byClient[e.client] ??= _MutableBucket(
+        key: e.client,
+        label: e.client,
+      )).add(e, at, session);
+
+      if (e.projectName.isNotEmpty) {
+        final projectKey = e.projectPath.isNotEmpty
+            ? e.projectPath
+            : e.projectName;
+        (byProject[projectKey] ??= _MutableBucket(
+          key: e.projectName,
+          label: e.projectName,
+          secondary: e.projectPath,
+        )).add(e, at, session);
+      }
+
+      if (e.gitBranch.isNotEmpty) {
+        final bKey = (
+          e.projectPath.isEmpty ? e.projectName : e.projectPath,
+          e.gitBranch,
+        );
+        (byBranch[bKey] ??= _MutableBucket(
+          key: e.gitBranch,
+          label: e.gitBranch,
+          secondary: e.projectName,
+        )).add(e, at, session);
+      }
+
+      if (e.model.isNotEmpty) {
+        (byModel[e.model] ??= _MutableBucket(
+          key: e.model,
+          label: e.model,
+        )).add(e, at, session);
+      }
+
+      if (at <= 0) continue;
+      final dayStr = _dayKey(DateTime.fromMillisecondsSinceEpoch(at));
+      (byDay[dayStr] ??= _MutableBucket(
+        key: dayStr,
+        label: dayStr,
+      )).add(e, at, session);
     }
-
-    (byClient[e.client] ??= _MutableBucket(
-      key: e.client,
-      label: e.client,
-    )).add(e);
-
-    if (e.projectName.isNotEmpty) {
-      final projectKey = e.projectPath.isNotEmpty
-          ? e.projectPath
-          : e.projectName;
-      (byProject[projectKey] ??= _MutableBucket(
-        key: e.projectName,
-        label: e.projectName,
-        secondary: e.projectPath,
-      )).add(e);
-    }
-
-    if (e.gitBranch.isNotEmpty) {
-      final bKey = e.projectName.isNotEmpty
-          ? '${e.projectName}:${e.gitBranch}'
-          : e.gitBranch;
-      (byBranch[bKey] ??= _MutableBucket(
-        key: e.gitBranch,
-        label: e.gitBranch,
-        secondary: e.projectName,
-      )).add(e);
-    }
-
-    if (e.model.isNotEmpty) {
-      (byModel[e.model] ??= _MutableBucket(
-        key: e.model,
-        label: e.model,
-      )).add(e);
-    }
-
-    final dayStr = _dayKey(
-      DateTime.fromMillisecondsSinceEpoch(e.updatedAtMs),
-    );
-    (byDay[dayStr] ??= _MutableBucket(key: dayStr, label: dayStr)).add(e);
   }
 
-  List<AiLocalUsageBucket> sortedBuckets(Map<String, _MutableBucket> map) {
+  List<AiLocalUsageBucket> sortedBuckets(Map<Object, _MutableBucket> map) {
     final list = [for (final b in map.values) b.freeze()];
     list.sort((a, b) {
       final tok = b.totalTokens.compareTo(a.totalTokens);
@@ -1218,10 +1333,12 @@ AiLocalUsageSummary summarizeLocalSessions(
     reasoningTokens: reasoningTokens,
     estimatedCostUsd: estimatedCostUsd,
     pricedSessions: pricedSessions,
+    undatedTokens: undatedTokens,
     byClient: sortedBuckets(byClient),
     byProject: sortedBuckets(byProject),
     byBranch: sortedBuckets(byBranch),
     byModel: sortedBuckets(byModel),
+    byDate: [for (final d in dayList.reversed) byDay[d.day]!.freeze()],
     days: dayList,
   );
 }
