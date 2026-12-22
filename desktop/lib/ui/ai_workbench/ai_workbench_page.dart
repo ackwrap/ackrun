@@ -1412,6 +1412,126 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     final summary = summarizeLocalSessions(_localSessionsItems, days: _period);
     final topBranches = summary.byBranch.take(3).toList();
     final topProjects = summary.byProject.take(3).toList();
+    final totalTokens = summary.totalTokens;
+
+    Widget statCell(String label, String value, {bool highlight = false}) =>
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: t.panelInset(context),
+            border: Border.all(color: t.line),
+            borderRadius: BorderRadius.circular(t.radiusSmall),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 3,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: t.tertiary),
+              ),
+              Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: highlight ? t.accent : t.text,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        );
+
+    Widget branchRow(AiLocalUsageBucket b, {Key? key, bool showProject = true}) {
+      final share = totalTokens > 0
+          ? (b.totalTokens / totalTokens).clamp(0.0, 1.0)
+          : (summary.sessions > 0 ? (b.sessions / summary.sessions).clamp(0.0, 1.0) : 0.0);
+      return Material(
+        color: t.panelInset(context),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(t.radiusSmall),
+          side: BorderSide(color: t.line),
+        ),
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(t.radiusSmall),
+          onTap: () => _openLocalSessionFiltered(b.key),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 6,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: RichText(
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        text: TextSpan(
+                          style: Theme.of(context).textTheme.titleSmall,
+                          children: [
+                            if (showProject && b.secondary.isNotEmpty)
+                              TextSpan(
+                                text: '${b.secondary}  /  ',
+                                style: TextStyle(
+                                  color: t.tertiary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            TextSpan(text: b.label),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      b.totalTokens > 0
+                          ? '${_count(b.totalTokens)} Token'
+                          : '${strings.aiSessions} ${_count(b.sessions)}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: t.secondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (b.costUsd > 0) ...[
+                      const SizedBox(width: 10),
+                      Text(
+                        _cost(b.costUsd),
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: t.tertiary,
+                    ),
+                  ],
+                ),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    minHeight: 4,
+                    value: share,
+                    backgroundColor: t.card,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return AdvancedToolSection(
       key: const ValueKey('ai-overview-local-agents'),
       title: strings.aiLocalOverviewTitle,
@@ -1435,61 +1555,69 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
+        spacing: 12,
         children: [
-          Wrap(
-            spacing: 20,
-            runSpacing: 8,
-            children: [
-              _tag(
-                context,
-                '${strings.aiSessions} · ${_count(summary.sessions)}',
-                active: summary.sessions > 0,
-              ),
-              _tag(
-                context,
-                '${strings.aiLocalUsageActiveProjects} · ${_count(summary.activeProjects)}',
-              ),
-              _tag(
-                context,
-                '${strings.aiLocalUsageActiveBranches} · ${_count(summary.activeBranches)}',
-              ),
-              if (summary.totalTokens > 0)
-                _tag(
-                  context,
-                  '${_count(summary.totalTokens)} Token',
-                  active: true,
+          LayoutBuilder(
+            builder: (context, box) {
+              final tiles = [
+                statCell(strings.aiSessions, _count(summary.sessions)),
+                statCell(
+                  '${strings.aiLocalUsageActiveProjects} / ${strings.aiLocalUsageActiveBranches}',
+                  '${_count(summary.activeProjects)} / ${_count(summary.activeBranches)}',
                 ),
-              if (summary.pricedSessions > 0)
-                _tag(context, _cost(summary.estimatedCostUsd)),
-            ],
+                statCell(
+                  strings.aiLocalUsageTotalTokens,
+                  _count(totalTokens),
+                  highlight: totalTokens > 0,
+                ),
+                statCell(
+                  strings.aiLocalUsageEstimatedCost,
+                  summary.pricedSessions > 0
+                      ? _cost(summary.estimatedCostUsd)
+                      : '—',
+                ),
+              ];
+              final cols = box.maxWidth >= 680 ? 4 : 2;
+              final rows = <Widget>[];
+              for (var i = 0; i < tiles.length; i += cols) {
+                rows.add(
+                  Row(
+                    spacing: 10,
+                    children: [
+                      for (final tile in tiles.sublist(
+                        i,
+                        (i + cols).clamp(0, tiles.length),
+                      ))
+                        Expanded(child: tile),
+                    ],
+                  ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
+                children: rows,
+              );
+            },
           ),
           if (topBranches.isNotEmpty)
-            Wrap(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 8,
-              runSpacing: 6,
               children: [
                 for (final b in topBranches)
-                  AckwrapChoice(
+                  branchRow(
+                    b,
                     key: ValueKey('ai-overview-branch-${b.key}'),
-                    label:
-                        '${b.secondary.isNotEmpty ? '${b.secondary} · ' : ''}${b.label} (${_count(b.totalTokens > 0 ? b.totalTokens : b.sessions)})',
-                    selected: false,
-                    onPressed: () => _openLocalSessionFiltered(b.key),
                   ),
               ],
             )
           else if (topProjects.isNotEmpty)
-            Wrap(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 8,
-              runSpacing: 6,
               children: [
-                for (final p in topProjects)
-                  AckwrapChoice(
-                    label: '${p.label} (${_count(p.sessions)})',
-                    selected: false,
-                    onPressed: () => _openLocalSessionFiltered(p.key),
-                  ),
+                for (final p in topProjects) branchRow(p, showProject: false),
               ],
             )
           else
@@ -1497,7 +1625,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               strings.aiLocalUsageEmpty,
               style: Theme.of(
                 context,
-              ).textTheme.bodySmall?.copyWith(color: t.secondary),
+              ).textTheme.bodySmall?.copyWith(color: t.tertiary),
             ),
         ],
       ),

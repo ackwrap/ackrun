@@ -318,19 +318,24 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
       key: const ValueKey('ai-usage-breakdown-card'),
       title: strings.aiBreakdownTitle,
       description: strings.aiBreakdownHint,
-      actions: [
-        for (final d in _UsageDimension.values)
-          AckwrapChoice(
-            key: ValueKey('ai-usage-dim-${d.name}'),
-            label: _dimensionLabel(d.name),
-            selected: _dim == d,
-            onPressed: () => setState(() => _dim = d),
-          ),
-      ],
+      actions: const [],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
+        spacing: 12,
         children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final d in _UsageDimension.values)
+                AckwrapChoice(
+                  key: ValueKey('ai-usage-dim-${d.name}'),
+                  label: _dimensionLabel(d.name),
+                  selected: _dim == d,
+                  onPressed: () => setState(() => _dim = d),
+                ),
+            ],
+          ),
           if (rows.isEmpty) Text(strings.aiNothing),
           for (final r in rows)
             Builder(
@@ -404,7 +409,14 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
                           ],
                         ),
                         if (hasShare)
-                          LinearProgressIndicator(value: share.clamp(0.0, 1.0)),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              minHeight: 5,
+                              value: share.clamp(0.0, 1.0),
+                              backgroundColor: t.panelInset(context),
+                            ),
+                          ),
                         Wrap(
                           spacing: 14,
                           runSpacing: 4,
@@ -541,13 +553,6 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
       title: strings.aiLocalUsageTitle,
       description: strings.aiLocalUsageHint,
       actions: [
-        for (final d in _LocalUsageDimension.values)
-          AckwrapChoice(
-            key: ValueKey('ai-local-dim-${d.name}'),
-            label: _dimLabel(d),
-            selected: _dim == d,
-            onPressed: () => setState(() => _dim = d),
-          ),
         _aiAction(
           key: const ValueKey('ai-local-usage-refresh'),
           label: strings.aiLocalSessionsScan,
@@ -557,170 +562,287 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
+        spacing: 14,
         children: [
+          LayoutBuilder(
+            builder: (context, box) {
+              final cols = box.maxWidth >= 760
+                  ? 4
+                  : box.maxWidth >= 420
+                  ? 2
+                  : 1;
+              final tiles = <Widget>[
+                _localKpiTile(
+                  context,
+                  t,
+                  label: strings.aiSessions,
+                  value: _count(summary.sessions),
+                  sub:
+                      '${strings.aiLocalUsageActiveProjects} ${_count(summary.activeProjects)} · ${strings.aiLocalUsageActiveBranches} ${_count(summary.activeBranches)}',
+                ),
+                _localKpiTile(
+                  context,
+                  t,
+                  label: strings.aiLocalUsageTotalTokens,
+                  value: _count(totalTokens),
+                  sub: cacheRate != null
+                      ? '${strings.aiCacheHitRate} $cacheRate%'
+                      : 'In ${_count(summary.inputTokens)} / Out ${_count(summary.outputTokens)}',
+                  accentValue: totalTokens > 0,
+                ),
+                _localKpiTile(
+                  context,
+                  t,
+                  label: strings.aiLocalUsageEstimatedCost,
+                  value: summary.pricedSessions > 0
+                      ? _cost(summary.estimatedCostUsd)
+                      : '—',
+                  sub: summary.pricedSessions > 0
+                      ? '${_count(summary.pricedSessions)} / ${_count(summary.sessions)} ${strings.aiSessions}'
+                      : strings.aiRateMissing,
+                ),
+                _localKpiTile(
+                  context,
+                  t,
+                  label: strings.aiClients,
+                  value: _count(summary.byClient.length),
+                  sub:
+                      '${strings.aiLocalSessionTurns(summary.turns)} · ${strings.aiLocalSessionTools(summary.toolCalls)}',
+                ),
+              ];
+              if (cols == 1) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: tiles,
+                );
+              }
+              final rows = <Widget>[];
+              for (var i = 0; i < tiles.length; i += cols) {
+                final slice = tiles.sublist(
+                  i,
+                  (i + cols).clamp(0, tiles.length),
+                );
+                rows.add(
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
+                      children: [
+                        for (final tile in slice) Expanded(child: tile),
+                        for (var k = slice.length; k < cols; k++)
+                          const Expanded(child: SizedBox.shrink()),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
+                children: rows,
+              );
+            },
+          ),
           Wrap(
-            spacing: 24,
-            runSpacing: 10,
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              _localMetric(
-                context,
-                t,
-                strings.aiSessions,
-                _count(summary.sessions),
-              ),
-              _localMetric(
-                context,
-                t,
-                strings.aiLocalUsageActiveProjects,
-                _count(summary.activeProjects),
-              ),
-              _localMetric(
-                context,
-                t,
-                strings.aiLocalUsageActiveBranches,
-                _count(summary.activeBranches),
-              ),
-              _localMetric(
-                context,
-                t,
-                strings.aiLocalUsageTotalTokens,
-                _count(totalTokens),
-              ),
-              if (cacheRate != null)
-                _localMetric(context, t, strings.aiCacheHitRate, '$cacheRate%'),
-              _localMetric(
-                context,
-                t,
-                strings.aiLocalUsageEstimatedCost,
-                summary.pricedSessions > 0
-                    ? _cost(summary.estimatedCostUsd)
-                    : '—',
-              ),
+              for (final d in _LocalUsageDimension.values)
+                AckwrapChoice(
+                  key: ValueKey('ai-local-dim-${d.name}'),
+                  label: _dimLabel(d),
+                  selected: _dim == d,
+                  onPressed: () => setState(() => _dim = d),
+                ),
             ],
           ),
-          if (summary.pricedSessions > 0)
-            Text(
-              strings.aiLocalUsageEstimateNote,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: t.secondary),
-            ),
           if (buckets.isEmpty)
-            Text(strings.aiLocalUsageEmpty)
-          else
-            for (final b in buckets.take(12))
-              Builder(
-                builder: (context) {
-                  final share = totalTokens > 0
-                      ? b.totalTokens / totalTokens
-                      : (summary.sessions > 0
-                            ? b.sessions / summary.sessions
-                            : 0.0);
-                  final title = _dim == _LocalUsageDimension.client
-                      ? _sessionClientLabel(b.label)
-                      : b.label;
-                  final drillQuery = b.key;
-                  return InkWell(
-                    key: ValueKey('ai-local-bucket-${_dim.name}-${b.key}'),
-                    borderRadius: BorderRadius.circular(t.radiusSmall),
-                    onTap: () => widget.onDrillDown(drillQuery),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 6,
-                        horizontal: 4,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 6,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  b.secondary.isNotEmpty &&
-                                          _dim == _LocalUsageDimension.branch
-                                      ? '${b.secondary}  ·  $title'
-                                      : title,
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              Text(
-                                '${(share * 100).toStringAsFixed(1)}%',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                b.costUsd > 0 ? _cost(b.costUsd) : '—',
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
-                              const SizedBox(width: 6),
-                              Icon(
-                                Icons.chevron_right_rounded,
-                                size: 18,
-                                color: t.secondary,
-                              ),
-                            ],
-                          ),
-                          LinearProgressIndicator(
-                            value: share.clamp(0.0, 1.0),
-                          ),
-                          Wrap(
-                            spacing: 14,
-                            runSpacing: 4,
-                            children: [
-                              Text(
-                                '${strings.aiSessions} ${_count(b.sessions)}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              if (b.totalTokens > 0)
-                                Text(
-                                  '${_count(b.totalTokens)} Token',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              if (b.turns > 0)
-                                Text(
-                                  strings.aiLocalSessionTurns(b.turns),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              if (b.toolCalls > 0)
-                                Text(
-                                  strings.aiLocalSessionTools(b.toolCalls),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                strings.aiLocalUsageEmpty,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: t.tertiary),
               ),
+            )
+          else
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                for (final b in buckets.take(12))
+                  Builder(
+                    builder: (context) {
+                      final share = totalTokens > 0
+                          ? b.totalTokens / totalTokens
+                          : (summary.sessions > 0
+                                ? b.sessions / summary.sessions
+                                : 0.0);
+                      final title = _dim == _LocalUsageDimension.client
+                          ? _sessionClientLabel(b.label)
+                          : b.label;
+                      final metaParts = <String>[
+                        '${strings.aiSessions} ${_count(b.sessions)}',
+                        if (b.totalTokens > 0) '${_count(b.totalTokens)} Token',
+                        if (b.turns > 0) strings.aiLocalSessionTurns(b.turns),
+                        if (b.toolCalls > 0)
+                          strings.aiLocalSessionTools(b.toolCalls),
+                      ];
+                      return Material(
+                        color: t.panelInset(context),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(t.radiusSmall),
+                          side: BorderSide(color: t.line),
+                        ),
+                        child: InkWell(
+                          key: ValueKey('ai-local-bucket-${_dim.name}-${b.key}'),
+                          borderRadius: BorderRadius.circular(t.radiusSmall),
+                          onTap: () => widget.onDrillDown(b.key),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 12,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 7,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: RichText(
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        text: TextSpan(
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.titleSmall,
+                                          children: [
+                                            if (b.secondary.isNotEmpty &&
+                                                _dim ==
+                                                    _LocalUsageDimension
+                                                        .branch) ...[
+                                              TextSpan(
+                                                text: '${b.secondary}  /  ',
+                                                style: TextStyle(
+                                                  color: t.tertiary,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                              ),
+                                            ],
+                                            TextSpan(text: title),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Text(
+                                      '${(share * 100).toStringAsFixed(1)}%',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: t.tertiary,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Text(
+                                      b.costUsd > 0 ? _cost(b.costUsd) : '—',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 16,
+                                      color: t.tertiary,
+                                    ),
+                                  ],
+                                ),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    minHeight: 5,
+                                    value: share.clamp(0.0, 1.0),
+                                    backgroundColor: t.card,
+                                  ),
+                                ),
+                                Text(
+                                  metaParts.join('  ·  '),
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(color: t.tertiary),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
         ],
       ),
     );
   }
 
-  Widget _localMetric(
+  Widget _localKpiTile(
     BuildContext context,
-    AckwrapTokens t,
-    String label,
-    String value,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 3,
-    children: [
-      Text(
-        label,
-        style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(color: t.secondary),
-      ),
-      Text(
-        value,
-        style: Theme.of(context).textTheme.titleSmall
-            ?.copyWith(fontWeight: FontWeight.w600),
-      ),
-    ],
+    AckwrapTokens t, {
+    required String label,
+    required String value,
+    required String sub,
+    bool accentValue = false,
+  }) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      color: t.panelInset(context),
+      border: Border.all(color: t.line),
+      borderRadius: BorderRadius.circular(t.radiusSmall),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: t.tertiary),
+        ),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: accentValue ? t.accent : t.text,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        Text(
+          sub,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: t.tertiary, fontSize: 11.5),
+        ),
+      ],
+    ),
   );
 }
