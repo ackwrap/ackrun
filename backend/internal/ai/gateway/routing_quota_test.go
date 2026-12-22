@@ -324,3 +324,28 @@ func TestResponsesWebSocketAndConcurrency(t *testing.T) {
 	wg.Wait()
 	_ = key
 }
+
+func TestAntigravityEndpointUsesClientBinding(t *testing.T) {
+	var logged model.AIRequest
+	s := &Server{port: 3426, lifetime: context.Background(), record: func(r model.AIRequest) { logged = r }}
+	s.client.Transport = scriptedTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "selected.invalid" || r.URL.Path != "/v1beta/models/selected:generateContent" {
+			t.Fatalf("unexpected route %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}`))}, nil
+	})
+	plan := func(name string) *Plan {
+		return &Plan{Name: name, Entries: []Entry{{Provider: model.AIProvider{ID: name, Protocol: "gemini", BaseURL: "https://" + name + ".invalid/v1beta"}, Key: "synthetic", Model: name}}}
+	}
+	s.plan.Store(plan("default"))
+	s.SetClientPlans(map[string]*Plan{"agy": plan("selected")})
+	s.SetGatewayKeys([]model.AIGatewayKey{{ID: "local", Name: "local", Enabled: true, KeyHash: HashGatewayKey("synthetic")}})
+	r := httptest.NewRequest("POST", "/agy/v1beta/models/initial:generateContent", strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`))
+	r.Header.Set("User-Agent", "google-genai-sdk/fixture")
+	r.Header.Set("x-goog-api-key", "synthetic")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != 200 || logged.Client != "agy" {
+		t.Fatalf("status=%d client=%s", w.Code, logged.Client)
+	}
+}

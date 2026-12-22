@@ -30,7 +30,7 @@ var (
 // Capabilities are explicit. A client which cannot represent a constraint
 // must not receive a less restricted version of the resource.
 func resourceClients(s model.AIResource) []string {
-	all := []string{"codex", "claude", "gemini", "opencode"}
+	all := []string{"codex", "claude", "agy", "opencode"}
 	if s.Name == "" || len(s.Name) > 64 || specName(s.Name) != s.Name || resourceDeviceName.MatchString(s.Name) {
 		return nil
 	}
@@ -81,7 +81,7 @@ func resourceClients(s model.AIResource) []string {
 			if strings.Contains(s.Model, "/") {
 				return []string{"opencode"}
 			}
-			return []string{"codex", "claude", "gemini"}
+			return []string{"codex", "claude", "agy"}
 		}
 	case "mcp":
 		if s.Body != "" || s.Name == "ackrun" || s.Name == "ackwrap-ssh" {
@@ -94,7 +94,7 @@ func resourceClients(s model.AIResource) []string {
 				return nil
 			}
 			if s.Transport == "sse" {
-				return []string{"claude", "gemini", "opencode"}
+				return []string{"claude", "opencode"}
 			}
 		case "stdio":
 			if !aiName(s.Command, 1024) || strings.TrimSpace(s.Command) == "" || len(s.Args) > 64 || s.URL != "" || resourceSecret.MatchString(s.Command) {

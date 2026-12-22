@@ -18,9 +18,9 @@ import '../../ai_workbench/ai_local_sessions.dart';
 import '../../ai_workbench/ai_subscription_scanner.dart';
 import '../../l10n/desktop_language.dart';
 import '../advanced_tool_widgets.dart';
-import 'ai_model_catalog.dart';
 
 part 'ai_clients_panel.dart';
+part 'ai_model_catalog.dart';
 part 'ai_backup.dart';
 part 'ai_network_exit.dart';
 part 'ai_reminders.dart';
@@ -51,6 +51,100 @@ List<_Row> _rows(Object? items) =>
 // Match the painted height of the picker and the search field. A minimum
 // height on InputDecorator alone can leave an unpainted gap below the fill.
 const _aiFieldPadding = EdgeInsets.symmetric(horizontal: 10, vertical: 8);
+
+// Use the same field geometry for page actions and dialog actions.
+Widget _aiAction({
+  Key? key,
+  required String label,
+  required VoidCallback? onPressed,
+  IconData? icon,
+  AckwrapButtonVariant variant = AckwrapButtonVariant.secondary,
+}) => AckwrapActionButton(
+  key: key,
+  label: label,
+  icon: icon,
+  variant: variant,
+  size: AckwrapButtonSize.field,
+  onPressed: onPressed,
+);
+
+Future<T?> _showAiDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+}) => showDialog<T>(
+  context: context,
+  barrierDismissible: barrierDismissible,
+  builder: (dialog) {
+    final theme = Theme.of(dialog);
+    ButtonStyle action(AckwrapButtonVariant variant) => ackwrapButtonStyle(
+      dialog,
+      size: AckwrapButtonSize.field,
+      variant: variant,
+    );
+    return Theme(
+      data: theme.copyWith(
+        dialogTheme: theme.dialogTheme.copyWith(
+          titleTextStyle: theme.textTheme.titleMedium,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(
+              AckwrapTokens.of(dialog).radiusMedium,
+            ),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: action(AckwrapButtonVariant.primary),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: action(AckwrapButtonVariant.ghost),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: action(AckwrapButtonVariant.secondary),
+        ),
+      ),
+      child: Builder(builder: builder),
+    );
+  },
+);
+
+Widget _aiSwitch(
+  BuildContext context, {
+  Key? key,
+  Widget? title,
+  required bool value,
+  required ValueChanged<bool>? onChanged,
+}) {
+  final t = AckwrapTokens.of(context);
+  final control = Transform.scale(
+    scale: t.compact ? .76 : 1,
+    alignment: title == null
+        ? Alignment.center
+        : AlignmentDirectional.centerEnd.resolve(Directionality.of(context)),
+    transformHitTests: false,
+    child: Switch(
+      key: title == null ? key : null,
+      value: value,
+      onChanged: onChanged,
+      materialTapTargetSize: t.tapTargets,
+      activeTrackColor: t.buttonPrimary,
+      activeThumbColor: t.buttonText,
+      inactiveTrackColor: t.border,
+      inactiveThumbColor: t.secondary,
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+    ),
+  );
+  if (title == null) return control;
+  return MergeSemantics(
+    key: key,
+    child: ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: title,
+      trailing: control,
+      enabled: onChanged != null,
+      onTap: onChanged == null ? null : () => onChanged(!value),
+    ),
+  );
+}
 
 Widget _aiSelect({
   Key? key,
@@ -138,7 +232,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   int _exitRevision = 0;
   String? _coreStatus;
   String? _networkSignature;
-  String? _testingProviderId;
+  final _modelFetches = <String, Object>{};
+  final _modelRefresh = <String, ({String signature, DateTime time})>{};
   List<AiClientStatus> _cliStatuses = const [];
   String? _error, _key, _historyError;
   bool _busy = false;
@@ -659,7 +754,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       _quotaSnapshot = null;
       _quotaError = null;
       _quotaBusy = false;
-      _testingProviderId = null;
+      _modelFetches.clear();
+      _modelRefresh.clear();
       _historyError = null;
       _error = null;
       _refresh();
@@ -800,9 +896,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     final initialRunning = running;
     final observed = _status;
     final id = item['id'];
-    await showDialog<bool>(
+    await _showAiDialog<bool>(
       context: context,
       builder: (dialog) => AdvancedEditDialog<bool>(
+        actionSize: AckwrapButtonSize.field,
         title:
             '${initialRunning ? strings.aiSwitch : strings.aiStart} · ${item['name']}',
         active: () => mounted,
@@ -874,7 +971,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         : strings.aiCliStopDependentWarning(
             dependent.map((c) => c.displayName).join(', '),
           );
-    final yes = await showDialog<bool>(
+    final yes = await _showAiDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text(strings.aiStop),
@@ -908,6 +1005,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   void _go(_Tab tab) {
+    if (tab == _Tab.providers || tab == _Tab.models) {
+      scheduleMicrotask(_syncModelDirectories);
+    }
     _searchTimer?.cancel();
     _searchTimer = null;
     setState(() {
@@ -965,7 +1065,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               ),
           ],
         ),
-        AckwrapActionButton(
+        _aiAction(
           label: strings.aiRefresh,
           icon: Icons.refresh,
           onPressed: _busy || widget.call == null ? null : _refresh,
@@ -1006,14 +1106,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                   : strings.aiStopped,
               actions: running
                   ? [
-                      AckwrapActionButton(
+                      _aiAction(
                         key: const ValueKey('ai-overview-quick-switch'),
                         label: strings.aiQuickSwitch,
                         icon: Icons.swap_horiz_rounded,
                         variant: AckwrapButtonVariant.primary,
                         onPressed: _busy ? null : _quickSwitchGateway,
                       ),
-                      AckwrapActionButton(
+                      _aiAction(
                         label: strings.aiClients,
                         icon: Icons.terminal,
                         onPressed: () => _go(_Tab.clients),
@@ -1022,14 +1122,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                     ]
                   : [
                       if (providers.isNotEmpty)
-                        AckwrapActionButton(
+                        _aiAction(
                           key: const ValueKey('ai-overview-quick-switch'),
                           label: strings.aiQuickSwitch,
                           icon: Icons.play_arrow_rounded,
                           variant: AckwrapButtonVariant.primary,
                           onPressed: _busy ? null : _quickSwitchGateway,
                         ),
-                      AckwrapActionButton(
+                      _aiAction(
                         label: providers.isEmpty
                             ? strings.aiProviderAdd
                             : strings.aiProviders,
@@ -1175,7 +1275,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     );
   }
 
-  Widget _stopButton() => AckwrapActionButton(
+  Widget _stopButton() => _aiAction(
     label: strings.aiStop,
     icon: Icons.stop_circle_outlined,
     variant: AckwrapButtonVariant.dangerAction,
@@ -1229,7 +1329,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   Future<void> _openModelSpec(_Row provider, String modelId) =>
-      showDialog<bool>(
+      _showAiDialog<bool>(
         context: context,
         builder: (_) => _ModelSpecEditor(
           providerId: provider['id'] as String,
@@ -1268,7 +1368,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             selected: _modelOnlyFav,
             onPressed: () => setState(() => _modelOnlyFav = !_modelOnlyFav),
           ),
-          AckwrapActionButton(
+          _aiAction(
             key: const ValueKey('ai-catalog-sync-btn'),
             label: strings.aiCatalogSync,
             icon: Icons.sync_rounded,
@@ -1276,14 +1376,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                 ? null
                 : _openCatalogSyncDialog,
           ),
-          AckwrapActionButton(
+          _aiAction(
             key: const ValueKey('ai-models-quick-switch'),
             label: strings.aiQuickSwitch,
             icon: Icons.search_rounded,
             variant: AckwrapButtonVariant.primary,
             onPressed: _busy || providers.isEmpty ? null : _quickSwitchGateway,
           ),
-          AckwrapActionButton(
+          _aiAction(
             label: strings.aiProviders,
             icon: Icons.dns_outlined,
             onPressed: () => _go(_Tab.providers),
@@ -1385,7 +1485,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                       if (source == p['id'] && _status['model'] == id)
                         _tag(context, strings.aiActive, active: true)
                       else
-                        AckwrapActionButton(
+                        _aiAction(
                           label: running ? strings.aiSwitch : strings.aiStart,
                           onPressed:
                               p['enabled'] == true && !isDisabled && !_busy
@@ -1410,7 +1510,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           title: strings.aiClient,
           description: strings.aiClientOff,
           actions: [
-            AckwrapActionButton(
+            _aiAction(
               label: strings.aiProviders,
               onPressed: () => _go(_Tab.providers),
             ),
@@ -1465,13 +1565,13 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 SelectableText(endpoint),
-                AckwrapActionButton(
+                _aiAction(
                   label: strings.aiCopyUrl,
                   icon: Icons.copy,
                   onPressed: () => _copy(endpoint, strings.aiUrlCopied),
                 ),
                 if (_key != null)
-                  AckwrapActionButton(
+                  _aiAction(
                     label: strings.aiAccess,
                     icon: Icons.key_rounded,
                     variant: AckwrapButtonVariant.primary,

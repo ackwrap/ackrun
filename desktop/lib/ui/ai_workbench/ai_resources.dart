@@ -83,7 +83,7 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
       projectClient: project?['client'],
     );
     if (!mounted || _tab != _Tab.resources) return null;
-    return showDialog<AiLocalSkill>(
+    return _showAiDialog<AiLocalSkill>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text(strings.aiResourceDiscover),
@@ -180,7 +180,7 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
     if ((item != null || importSkill || discover) && data['resource'] == null) {
       throw ApiException(strings.aiResourceError);
     }
-    final saved = await showDialog<bool>(
+    final saved = await _showAiDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _ResourceEditor(
@@ -207,7 +207,7 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
     if (_rows(item['bindings']).isNotEmpty) {
       throw ApiException('', code: 'AI_RESOURCE_ASSIGNED');
     }
-    final remove = await showDialog<bool>(
+    final remove = await _showAiDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text("${strings.aiRemove} · ${item['name']}"),
@@ -255,10 +255,11 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
         env != _environment) {
       return null;
     }
-    final result = await showDialog<String>(
+    final result = await _showAiDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _ResourceAssignment(
+        clients: _installedClients,
         item: item,
         environment: env,
         scope: project == null
@@ -307,8 +308,7 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
       title: strings.aiResources,
       description: strings.aiResourcesHint,
       actions: [
-        AckwrapActionButton(
-          size: AckwrapButtonSize.field,
+        _aiAction(
           key: const ValueKey('ai-resource-discover'),
           label: strings.aiResourceDiscover,
           icon: Icons.folder_open_outlined,
@@ -316,15 +316,13 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
               ? null
               : () => _resourceEditor(discover: true),
         ),
-        AckwrapActionButton(
-          size: AckwrapButtonSize.field,
+        _aiAction(
           key: const ValueKey('ai-resource-import'),
           label: strings.aiResourceImport,
           icon: Icons.file_open_outlined,
           onPressed: disabled ? null : () => _resourceEditor(importSkill: true),
         ),
-        AckwrapActionButton(
-          size: AckwrapButtonSize.field,
+        _aiAction(
           key: const ValueKey('ai-resource-add'),
           label: strings.aiResourceAdd,
           icon: Icons.add,
@@ -412,8 +410,7 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
                     children: [
                       _tag(context, _environmentLabel, active: true),
                       if (widget.clientPlatform.supportsWsl)
-                        AckwrapActionButton(
-                          size: AckwrapButtonSize.field,
+                        _aiAction(
                           variant: AckwrapButtonVariant.ghost,
                           label: strings.aiResourceEnvironment,
                           icon: Icons.swap_horiz_rounded,
@@ -421,9 +418,8 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
                         ),
                       if (widget.onOpenMcpSettings != null &&
                           (_resourceKind.isEmpty || _resourceKind == 'mcp'))
-                        AckwrapActionButton(
+                        _aiAction(
                           key: const ValueKey('ai-resource-mcp-settings'),
-                          size: AckwrapButtonSize.field,
                           variant: AckwrapButtonVariant.ghost,
                           label: strings.aiResourceMcpSettings,
                           icon: Icons.tune_rounded,
@@ -507,7 +503,7 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(strings.aiResourceApplies),
-              for (final c in AiCliClient.values)
+              for (final c in _installedClients)
                 if (clients.contains(c.id) &&
                     (_resourceProject == null ||
                         c.id == _resourceProject?['client']))
@@ -532,7 +528,7 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
             spacing: 8,
             runSpacing: 6,
             children: [
-              AckwrapActionButton(
+              _aiAction(
                 key: ValueKey('ai-resource-assign-$id'),
                 label: strings.aiResourceAssign,
                 icon: Icons.tune,
@@ -544,7 +540,7 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
                     ? null
                     : () => _assignResource(item),
               ),
-              AckwrapActionButton(
+              _aiAction(
                 key: ValueKey('ai-resource-edit-$id'),
                 label: strings.aiEdit,
                 icon: Icons.edit_outlined,
@@ -564,7 +560,9 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
 }
 
 class _ResourceAssignment extends StatefulWidget {
+  final List<AiCliClient> clients;
   const _ResourceAssignment({
+    required this.clients,
     required this.item,
     required this.environment,
     required this.scope,
@@ -597,7 +595,7 @@ class _ResourceAssignmentState extends State<_ResourceAssignment> {
   void preview() {
     final result = <AiResourcePlan>[];
     final item = widget.item;
-    for (final c in AiCliClient.values) {
+    for (final c in widget.clients) {
       final binding = bindings[c.id];
       final enable = selected.contains(c.id);
       if (binding == null && !enable) continue;
@@ -706,7 +704,7 @@ class _ResourceAssignmentState extends State<_ResourceAssignment> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               if (selection)
-                for (final c in AiCliClient.values)
+                for (final c in widget.clients)
                   if (widget.project == null ||
                       widget.project!['client'] == c.id)
                     CheckboxListTile(

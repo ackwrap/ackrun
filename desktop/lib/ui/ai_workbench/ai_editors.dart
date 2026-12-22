@@ -31,9 +31,9 @@ class _ProviderEditor extends StatefulWidget {
     this.item,
     required this.save,
     required this.active,
-    required this.chooseExit,
+    required this.exitEditor,
   });
-  final Future<_Row?> Function(_Row?) chooseExit;
+  final Widget Function(_Row?, ValueChanged<_Row>) exitEditor;
   final _Row? item;
   final Future<bool> Function(_Row) save;
   final bool Function() active;
@@ -153,6 +153,11 @@ class _ProviderEditorState extends State<_ProviderEditor> {
         !['http', 'https'].contains(uri.scheme)) {
       throw ApiException(strings.aiRequired);
     }
+    if (!_localProviderAddress(address.text) &&
+        ((_newExit?['mode'] == 'node' && _newExit?['node_uid'] == null) ||
+            (_newExit?['mode'] == 'group' && _newExit?['group'] == null))) {
+      throw ApiException(strings.aiExitUnavailable);
+    }
     return widget.save({
       'action': 'provider',
       if (_newExit != null && !_localProviderAddress(address.text))
@@ -191,6 +196,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
 
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<bool>(
+    actionSize: AckwrapButtonSize.field,
     title: old == null ? strings.aiProviderAdd : strings.aiProviderEdit,
     active: widget.active,
     submit: submit,
@@ -290,30 +296,13 @@ class _ProviderEditorState extends State<_ProviderEditor> {
                   strings.aiExitLocal,
                   key: const ValueKey('ai-editor-local'),
                 )
-              : Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      '${strings.aiExitTitle} · ${_exitLabel(_newExit ?? old?['network_exit'], inherit: true)}',
-                    ),
-                    AckwrapActionButton(
-                      key: const ValueKey('ai-editor-exit'),
-                      label: strings.aiExitChange,
-                      icon: Icons.alt_route_outlined,
-                      onPressed: saving
-                          ? null
-                          : () async {
-                              final selected = await widget.chooseExit(
-                                _newExit ?? old?['network_exit'],
-                              );
-                              if (mounted && selected != null) {
-                                setState(() => _newExit = selected);
-                              }
-                            },
-                    ),
-                  ],
+              : AbsorbPointer(
+                  key: const ValueKey('ai-editor-exit'),
+                  absorbing: saving,
+                  child: widget.exitEditor(
+                    _newExit ?? old?['network_exit'],
+                    (choice) => _newExit = choice,
+                  ),
                 ),
         ),
         if (_hasAccounts)
@@ -486,6 +475,7 @@ class _ModelSpecEditorState extends State<_ModelSpecEditor> {
 
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<bool>(
+    actionSize: AckwrapButtonSize.field,
     title: '${strings.aiModelSpecEdit} · ${widget.modelId}',
     active: widget.active,
     submit: _submit,
@@ -574,8 +564,8 @@ class _ModelSpecEditorState extends State<_ModelSpecEditor> {
               : (v) => setState(() => supportsReasoning = v == true),
           title: Text(strings.aiModelReasoning),
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
+        _aiSwitch(
+          context,
           value: disabled,
           onChanged: saving ? null : (v) => setState(() => disabled = v),
           title: Text(strings.aiModelDisabled),
@@ -912,6 +902,7 @@ class _RouteEditorState extends State<_RouteEditor> {
 
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<bool>(
+    actionSize: AckwrapButtonSize.field,
     title: widget.item == null ? strings.aiRouteAdd : strings.aiRouteEdit,
     active: widget.active,
     submit: submit,
@@ -936,7 +927,7 @@ class _RouteEditorState extends State<_RouteEditor> {
         ),
         Text(strings.aiTargetHint),
         for (final (i, m) in members.indexed) _member(m, i, saving),
-        AckwrapActionButton(
+        _aiAction(
           label: strings.aiAddTarget,
           icon: Icons.add,
           onPressed: saving || members.length >= 8

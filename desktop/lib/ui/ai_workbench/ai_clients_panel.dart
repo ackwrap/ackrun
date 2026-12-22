@@ -51,7 +51,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     Map<AiCliClient, bool?>? checks,
   ]) {
     _environmentError = null;
-    _cliStatuses = statuses;
+    _cliStatuses = statuses.where((s) => s.installed).toList();
     _knownDependencies[_environment] = statuses;
     _cliChecks =
         checks ??
@@ -61,6 +61,10 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         };
     _cliRestartNeeded.removeWhere((client) => _cliChecks[client] == null);
   }
+
+  List<AiCliClient> get _installedClients => [
+    for (final s in _cliStatuses) s.client,
+  ];
 
   List<_Row> get _clientBindings => _rows(workspaceSettings['client_bindings']);
   List<_Row> get _profiles => _rows(workspaceSettings['profiles']);
@@ -149,7 +153,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
       title: strings.aiProfilesTitle,
       description: strings.aiProfilesHint,
       actions: [
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-profile-save-btn'),
           label: strings.aiProfileSave,
           icon: Icons.bookmark_add_outlined,
@@ -216,7 +220,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                       ],
                     ),
                   ),
-                  AckwrapActionButton(
+                  _aiAction(
                     key: ValueKey('ai-profile-apply-${p['id']}'),
                     label: strings.aiProfileApply,
                     icon: Icons.play_arrow_rounded,
@@ -287,7 +291,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         );
       }
       if (!mounted) return;
-      final changed = await showDialog<bool>(
+      final changed = await _showAiDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _CliPreviewConfirmDialog(
@@ -296,7 +300,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
             _environmentLabel,
             if ((profile['default_source'] ?? '') != '')
               '${strings.aiGateway} → ${_name(profile['default_source'])} ${profile['default_model'] ?? ''}',
-            for (final c in AiCliClient.values)
+            for (final c in _installedClients)
               _profileBindingLabel(c, _rows(profile['bindings'])),
           ].join('\n'),
           integrator: _integrator,
@@ -386,7 +390,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
   });
 
   Future<void> _openSaveProfileDialog() async {
-    final result = await showDialog<({String name, String desc})>(
+    final result = await _showAiDialog<({String name, String desc})>(
       context: context,
       builder: (_) => const _SaveProfileDialog(),
     );
@@ -435,8 +439,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
       title: strings.aiCliSectionTitle,
       description: strings.aiCliSectionHint,
       actions: [
-        AckwrapActionButton(
-          size: AckwrapButtonSize.field,
+        _aiAction(
           label: strings.aiRecheck,
           icon: Icons.refresh,
           onPressed: _busy ? null : _refreshCliStatuses,
@@ -446,6 +449,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
+          if (_cliStatuses.isEmpty) Text(strings.aiNoLocalClients),
           for (final status in _cliStatuses) _cliStatusCard(status, t),
         ],
       ),
@@ -494,8 +498,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
           : '${strings.aiOverviewClients} · $_environment',
       description: strings.aiCliSectionHint,
       actions: [
-        AckwrapActionButton(
-          size: AckwrapButtonSize.field,
+        _aiAction(
           label: strings.aiClients,
           icon: Icons.terminal_rounded,
           onPressed: () => _go(_Tab.clients),
@@ -580,7 +583,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     try {
       final plan = await _integrator.preview(req);
       if (!mounted) return;
-      final applied = await showDialog<bool>(
+      final applied = await _showAiDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _CliPreviewConfirmDialog(
@@ -785,22 +788,11 @@ extension _CliIntegrations on _AiWorkbenchPageState {
               style: caption?.copyWith(color: isGateway ? t.accent : null),
             ),
           ),
-          Transform.scale(
-            scale: t.compact ? .76 : 1,
-            transformHitTests: false,
-            child: Switch(
-              key: ValueKey('ai-cli-switch-${status.client.id}'),
-              value: isGateway,
-              materialTapTargetSize: t.tapTargets,
-              activeTrackColor: t.buttonPrimary,
-              activeThumbColor: t.buttonText,
-              inactiveTrackColor: t.border,
-              inactiveThumbColor: t.secondary,
-              trackOutlineColor: const WidgetStatePropertyAll(
-                Colors.transparent,
-              ),
-              onChanged: _busy ? null : (v) => _quickToggleGateway(status, v),
-            ),
+          _aiSwitch(
+            context,
+            key: ValueKey('ai-cli-switch-${status.client.id}'),
+            value: isGateway,
+            onChanged: _busy ? null : (v) => _quickToggleGateway(status, v),
           ),
         ],
       ),
@@ -830,15 +822,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
           'gemini' => strings.aiGemini,
           _ => status.client.protocol,
         }, style: caption),
-        if (status.installed)
-          Text(
-            status.version.isEmpty
-                ? strings.aiCliInstalled
-                : '${strings.aiCliInstalled} · ${status.version}',
-            style: caption,
-          )
-        else if (status.executablePath.isEmpty)
-          Text(strings.aiCliNotInstalled, style: caption),
+        if (status.version.isNotEmpty) Text(status.version, style: caption),
         if (status.hasOfficialOAuth)
           Text(
             strings.aiCliOAuthDetected,
@@ -977,7 +961,12 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                   ? strings.aiDiskMatches
                   : strings.aiDiskMismatch,
             ),
-          if (_cliRestartNeeded.contains(status.client))
+          if (status.client == AiCliClient.antigravity)
+            Text(
+              strings.aiAgyLaunchHint,
+              style: Theme.of(context).textTheme.bodySmall,
+            )
+          else if (_cliRestartNeeded.contains(status.client))
             Text(
               strings.aiCliRestartHint,
               style: Theme.of(context).textTheme.bodySmall
@@ -1004,23 +993,21 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                     '${strings.aiBindingLabel} · $boundLabel',
                     style: caption,
                   ),
-                  AckwrapActionButton(
+                  _aiAction(
                     key: ValueKey('ai-cli-bind-${status.client.id}'),
                     label: strings.aiBindingSet,
                     icon: Icons.link_rounded,
                     variant: AckwrapButtonVariant.ghost,
-                    size: AckwrapButtonSize.field,
                     onPressed: _busy || providers.isEmpty
                         ? null
                         : () => _setClientBinding(status.client),
                   ),
                   if (binding != null)
-                    AckwrapActionButton(
+                    _aiAction(
                       key: ValueKey('ai-cli-unbind-${status.client.id}'),
                       label: strings.aiBindingClear,
                       icon: Icons.link_off_rounded,
                       variant: AckwrapButtonVariant.ghost,
-                      size: AckwrapButtonSize.field,
                       onPressed: _busy
                           ? null
                           : () => _clearClientBinding(status.client),
@@ -1033,8 +1020,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                 children: [
                   if (status.detectedMode == AiClientDetectedMode.gateway ||
                       status.detectedMode == AiClientDetectedMode.direct)
-                    AckwrapActionButton(
-                      size: AckwrapButtonSize.field,
+                    _aiAction(
                       key: ValueKey('ai-cli-official-${status.client.id}'),
                       label: strings.aiCliQuickOfficial,
                       icon: Icons.verified_user_outlined,
@@ -1043,8 +1029,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                           : () => _quickToggleGateway(status, false),
                     ),
                   if (status.hasBackup)
-                    AckwrapActionButton(
-                      size: AckwrapButtonSize.field,
+                    _aiAction(
                       key: ValueKey('ai-cli-restore-${status.client.id}'),
                       label: strings.aiCliRestore,
                       icon: Icons.restore_rounded,
@@ -1054,15 +1039,13 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                     ),
                   if (status.client == AiCliClient.codex &&
                       status.hasLegacyConfig)
-                    AckwrapActionButton(
-                      size: AckwrapButtonSize.field,
+                    _aiAction(
                       key: ValueKey('ai-cli-clean-legacy-${status.client.id}'),
                       label: strings.aiCliCleanLegacy,
                       icon: Icons.cleaning_services_outlined,
                       onPressed: _busy ? null : _cleanLegacyCodex,
                     ),
-                  AckwrapActionButton(
-                    size: AckwrapButtonSize.field,
+                  _aiAction(
                     key: ValueKey('ai-cli-folder-${status.client.id}'),
                     label: strings.aiCliOpenFolder,
                     icon: Icons.folder_open_outlined,
@@ -1070,8 +1053,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                         ? null
                         : () => _openCliFolder(status),
                   ),
-                  AckwrapActionButton(
-                    size: AckwrapButtonSize.field,
+                  _aiAction(
                     key: ValueKey('ai-cli-guide-${status.client.id}'),
                     label: strings.aiCliGuide,
                     icon: Icons.help_outline_rounded,
@@ -1079,8 +1061,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
                         ? null
                         : () => _showCliGuide(status.client),
                   ),
-                  AckwrapActionButton(
-                    size: AckwrapButtonSize.field,
+                  _aiAction(
                     key: ValueKey('ai-cli-config-${status.client.id}'),
                     label: strings.aiCliConfigure,
                     icon: Icons.tune_rounded,
@@ -1112,7 +1093,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         : status.detectedMode == AiClientDetectedMode.direct
         ? AiClientMode.direct
         : AiClientMode.official;
-    final applied = await showDialog<AiClientApplyPlan>(
+    final applied = await _showAiDialog<AiClientApplyPlan>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _CliConfigureDialog(
@@ -1157,7 +1138,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     try {
       final plan = await _integrator.previewLegacyCodexCleanup();
       if (!mounted) return;
-      final applied = await showDialog<bool>(
+      final applied = await _showAiDialog<bool>(
         context: context,
         builder: (_) => _CliPreviewConfirmDialog(
           integrator: _integrator,
@@ -1186,7 +1167,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     } on AiClientConflictException catch (e) {
       if (!mounted) return;
       if (e.code == AiClientConflictCode.modifiedExternally) {
-        final force = await showDialog<bool>(
+        final force = await _showAiDialog<bool>(
           context: context,
           builder: (d) => AlertDialog(
             title: Text(strings.aiCliRestoreConflictTitle),
@@ -1510,8 +1491,8 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
                     AiCliClient.copilotCli => 'https://api.openai.com/v1',
                     AiCliClient.claudeCode ||
                     AiCliClient.claudeDesktop => 'https://api.anthropic.com',
-                    AiCliClient.geminiCli =>
-                      'https://generativelanguage.googleapis.com/v1beta',
+                    AiCliClient.antigravity =>
+                      'https://generativelanguage.googleapis.com',
                   },
                   enabled: !_busy,
                 ),

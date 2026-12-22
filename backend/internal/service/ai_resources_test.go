@@ -129,7 +129,7 @@ func TestAIResourceFormats(t *testing.T) {
 	for _, id := range resourceClients(r) {
 		raw, _ = renderResource(r, id)
 		m := map[string]any{}
-		if json.Unmarshal([]byte(raw), &m) != nil || id == "gemini" && m["httpUrl"] != r.URL || id != "gemini" && m["url"] != r.URL {
+		if json.Unmarshal([]byte(raw), &m) != nil || id == "agy" && m["serverUrl"] != r.URL || id != "agy" && m["url"] != r.URL {
 			t.Fatal("invalid HTTP server", id)
 		}
 	}

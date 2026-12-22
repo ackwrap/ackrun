@@ -108,12 +108,10 @@ func resourceMCP(s model.AIResource, client string) (string, error) {
 			add("command", s.Command)
 			add("args", s.Args)
 		}
-	case "gemini":
+	case "agy":
 		switch s.Transport {
 		case "http":
-			add("httpUrl", s.URL)
-		case "sse":
-			add("url", s.URL)
+			add("serverUrl", s.URL)
 		default:
 			add("command", s.Command)
 			add("args", s.Args)

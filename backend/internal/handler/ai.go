@@ -312,7 +312,7 @@ func (h *AIHandler) TestProvider(c *gin.Context) {
 		aiError(c, "AI_INVALID")
 		return
 	}
-	result, code := h.Gateway.TestProvider(c.Request.Context(), req.ID)
+	result, code := h.Gateway.TestProvider(c.Request.Context(), req.ID, req.SyncModels)
 	if code != "" {
 		aiError(c, code)
 		return

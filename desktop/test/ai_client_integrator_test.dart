@@ -403,47 +403,66 @@ void main() {
     });
   });
 
-  group('Gemini CLI and OpenCode integration', () {
-    test('Gemini CLI preserves oauth_creds.json, masks key and restores .env cleanly', () async {
-      final oauthFile = homeFile('.gemini/oauth_creds.json');
-      await oauthFile.parent.create(recursive: true);
-      await oauthFile.writeAsString('{"refresh_token":"google-oauth-secret"}');
-
-      final initial = await integrator.inspect(AiCliClient.geminiCli, gatewayPort: 3426);
-      expect(initial.hasOfficialOAuth, isTrue);
-      expect(initial.detectedMode, AiClientDetectedMode.official);
-
-      final plan = await integrator.preview(
-        const AiClientApplyRequest(
-          client: AiCliClient.geminiCli,
-          mode: AiClientMode.gateway,
-          model: 'gemini-2.5-pro',
-          gatewayRunning: true,
-          gatewayProtocol: 'openai',
-          gatewayPort: 3426,
-          gatewayAccessKey: 'gemini-gw-secret-key',
-        ),
-      );
-      expect(plan.canApply, isTrue);
-      expect(plan.preservesOfficialOAuth, isTrue);
-      expect(plan.files.single.afterRedacted, isNot(contains('gemini-gw-secret-key')));
-      await integrator.apply(plan);
-
-      final envFile = homeFile('.gemini/.env');
-      final written = await envFile.readAsString();
-      expect(written, contains('GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3426'));
-      expect(written, contains('GEMINI_API_KEY=gemini-gw-secret-key'));
-      expect(written, contains('GEMINI_MODEL=gemini-2.5-pro'));
-
-      final after = await integrator.inspect(AiCliClient.geminiCli, gatewayPort: 3426);
-      expect(after.detectedMode, AiClientDetectedMode.gateway);
-      expect(after.dependsOnGateway(3426), isTrue);
-      expect(oauthFile.existsSync(), isTrue);
-
-      expect(await integrator.restore(AiCliClient.geminiCli), isTrue);
-      expect(envFile.existsSync(), isFalse);
-      expect(oauthFile.existsSync(), isTrue);
-    });
+  group('Antigravity CLI and OpenCode integration', () {
+    test(
+      'Antigravity uses a managed launch and never changes Google settings',
+      () async {
+        final settings = homeFile('.gemini/antigravity-cli/settings.json');
+        await settings.parent.create(recursive: true);
+        const existing = '{"model":"existing","other":true}';
+        await settings.writeAsString(existing);
+        final legacy = homeFile('.gemini/.env');
+        await legacy.writeAsString('GEMINI_MODEL=obsolete');
+        final client = AiCliClient.antigravity;
+        expect(client.id, 'agy');
+        final initial = await integrator.inspect(client, gatewayPort: 3426);
+        expect(initial.detectedMode, AiClientDetectedMode.official);
+        expect(initial.activeModel, 'existing');
+        final plan = await integrator.preview(
+          AiClientApplyRequest(
+            client: client,
+            mode: AiClientMode.gateway,
+            model: 'gemini-2.5-pro',
+            gatewayRunning: true,
+            gatewayProtocol: 'openai',
+            gatewayPort: 3426,
+            gatewayAccessKey: 'fixture-credential',
+          ),
+        );
+        expect(plan.canApply, isTrue);
+        expect(
+          plan.files.single.afterRedacted,
+          isNot(contains('fixture-credential')),
+        );
+        await integrator.applyTogether([plan], gatewayInstance: 'start-1');
+        final envFile = homeFile('.gemini/antigravity-cli/ackwrap-launch.env');
+        final written = await envFile.readAsString();
+        expect(
+          written,
+          contains('GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3426/agy'),
+        );
+        expect(written, contains('GEMINI_API_KEY=fixture-credential'));
+        final after = await integrator.inspect(client, gatewayPort: 3426);
+        expect(after.activeModel, 'gemini-2.5-pro');
+        expect(after.dependsOnGateway(3426), isTrue);
+        expect(integrator.matchesGateway(client, 'start-1'), isTrue);
+        expect(integrator.matchesGateway(client, 'start-2'), isFalse);
+        await integrator.apply(
+          await integrator.preview(
+            AiClientApplyRequest(client: client, mode: AiClientMode.official),
+          ),
+        );
+        expect((await integrator.inspect(client)).activeModel, 'existing');
+        expect(
+          envFile.readAsStringSync(),
+          isNot(contains('fixture-credential')),
+        );
+        expect(await integrator.restore(client), isTrue);
+        expect(envFile.existsSync(), isFalse);
+        expect(settings.readAsStringSync(), existing);
+        expect(legacy.readAsStringSync(), 'GEMINI_MODEL=obsolete');
+      },
+    );
 
     test('OpenCode preserves unrelated providers, masks preview and restores cleanly', () async {
       final cfgFile = homeFile('.config/opencode/opencode.json');

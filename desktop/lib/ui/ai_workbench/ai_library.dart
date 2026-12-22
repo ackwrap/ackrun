@@ -1,39 +1,145 @@
 part of 'ai_workbench_page.dart';
 
 extension _Library on _AiWorkbenchPageState {
+  String _modelSignature(_Row p) => jsonEncode([
+    p['enabled'],
+    p['protocol'],
+    p['base_url'],
+    p['network_exit'],
+    _defaultExit,
+    p['has_key'],
+    p['preferred_account'],
+    p['accounts'],
+  ]);
+
+  bool _noAccount(_Row p) {
+    final accounts = _rows(p['accounts']);
+    return (p['requires_account'] == true || accounts.isNotEmpty) &&
+        !accounts.any((a) => a['enabled'] == true && !_expiredAccount(a));
+  }
+
+  // Keep discovery out of build(). Account revisions and exit choices
+  // invalidate the successful or failed attempt, realtime usage updates do not.
+  void _syncModelDirectories() {
+    if (!mounted || !available) return;
+    final now = DateTime.now();
+    final ids = providers.map((p) => p['id']).toSet();
+    _modelRefresh.removeWhere((id, _) => !ids.contains(id));
+    for (final p in providers) {
+      if (_modelFetches.length >= 2) break;
+      final id = p['id'];
+      if (id is! String ||
+          p['enabled'] != true ||
+          _modelFetches.containsKey(id) ||
+          _noAccount(p) ||
+          (p['has_key'] != true &&
+              _rows(p['accounts']).isEmpty &&
+              !_localProviderAddress(p['base_url'] as String? ?? ''))) {
+        continue;
+      }
+      final previous = _modelRefresh[id];
+      if (previous != null &&
+          previous.signature == _modelSignature(p) &&
+          now.difference(previous.time) < const Duration(minutes: 15)) {
+        continue;
+      }
+      unawaited(_testProvider(id));
+    }
+  }
+
   Future<void> _testProvider(String id) async {
     final call = widget.call;
-    if (call == null || _testingProviderId != null) return;
-    final revision = (_revision, _exitRevision);
-    _updateState(() => _testingProviderId = id);
+    final provider = providers.where((p) => p['id'] == id).firstOrNull;
+    if (call == null ||
+        provider == null ||
+        _modelFetches.containsKey(id) ||
+        _noAccount(provider)) {
+      return;
+    }
+    final signature = _modelSignature(provider);
+    final token = Object();
+    final exitRevision = _exitRevision;
+    bool current() =>
+        mounted &&
+        _modelFetches[id] == token &&
+        _exitRevision == exitRevision &&
+        providers.any((p) => p['id'] == id && _modelSignature(p) == signature);
+    _updateState(() {
+      _modelFetches[id] = token;
+      _modelRefresh[id] = (signature: signature, time: DateTime.now());
+      _providerTests.remove(id);
+    });
     try {
       final result = _Row.from(
-        await call(ManagementRoute.postAiTestProvider, body: {'id': id}) as Map,
+        await call(
+          ManagementRoute.postAiTestProvider,
+          body: {
+            'id': id,
+            if (provider['enabled'] == true) 'sync_models': true,
+          },
+        ) as Map,
       );
-      if (!mounted || revision != (_revision, _exitRevision)) return;
-      _updateState(() => _providerTests[id] = result);
+      if (!current()) return;
+      _updateState(() {
+        _providerTests[id] = result;
+        if (result['ok'] == true &&
+            result['models'] is List &&
+            (result['models'] as List).isNotEmpty) {
+          final rows = providers;
+          final match = rows.firstWhere((p) => p['id'] == id);
+          match['models'] = List<String>.from(result['models']);
+          _status = {
+            ..._status,
+            'workspace': {...(_status['workspace'] as Map), 'providers': rows},
+          };
+        }
+      });
     } catch (e) {
-      if (!mounted || revision != (_revision, _exitRevision)) return;
-      _updateState(
-        () => _providerTests[id] = {
-          'ok': false,
-          'code': e is ApiException && e.code != null
-              ? e.code
-              : advancedToolError(e),
-          'latency_ms': 0,
-        },
-      );
+      if (current()) {
+        _updateState(
+          () => _providerTests[id] = {
+            'ok': false,
+            'code': e is ApiException ? e.code : null,
+            'latency_ms': 0,
+          },
+        );
+      }
     } finally {
-      if (mounted && _testingProviderId == id) {
-        _updateState(() => _testingProviderId = null);
+      if (mounted && _modelFetches[id] == token) {
+        _updateState(() => _modelFetches.remove(id));
+        scheduleMicrotask(_syncModelDirectories);
       }
     }
   }
 
+  String _modelResult(_Row result) {
+    if (result['ok'] == true) {
+      final count = (result['model_count'] as num? ?? 0).toInt();
+      if (count == 0) return strings.aiDirectoryEmpty;
+      return [
+        strings.aiTestDirectoryOk(
+          count,
+          (result['latency_ms'] as num? ?? 0).toInt(),
+        ),
+        if (result['more'] == true) strings.aiDirectoryPartial,
+      ].join(' · ');
+    }
+    return switch (result['code']) {
+      'AI_ACCOUNT_UNAVAILABLE' => strings.aiAccountUnavailable,
+      'AI_MODELS_AUTH' ||
+      'AI_AUTH_EXPIRED' ||
+      'AI_AUTH_FAILED' => strings.aiDirectoryAuth,
+      'AI_MODELS_LIMIT' => strings.aiDirectoryRate,
+      'AI_MODELS_FORMAT' => strings.aiDirectoryFormat,
+      _ => _networkError(result['code']) ?? strings.aiDirectoryFailed,
+    };
+  }
+
   Future<void> _remove(_Row item, bool route) async {
-    await showDialog<bool>(
+    await _showAiDialog<bool>(
       context: context,
       builder: (context) => AdvancedEditDialog<bool>(
+        actionSize: AckwrapButtonSize.field,
         title: '${strings.aiRemove} · ${item['name']}',
         label: strings.aiRemove,
         active: () => mounted,
@@ -69,7 +175,7 @@ extension _Library on _AiWorkbenchPageState {
       actions: [
         if (running) _stopButton(),
         if (!route)
-          AckwrapActionButton(
+          _aiAction(
             key: const ValueKey('ai-import-subscriptions-btn'),
             label: strings.aiSubImport,
             icon: Icons.badge_outlined,
@@ -78,7 +184,7 @@ extension _Library on _AiWorkbenchPageState {
                 : _openSubscriptionImport,
           ),
         if (route)
-          AckwrapActionButton(
+          _aiAction(
             key: const ValueKey('ai-route-simulator-btn'),
             label: strings.aiRouteSimTitle,
             icon: Icons.science_outlined,
@@ -87,7 +193,7 @@ extension _Library on _AiWorkbenchPageState {
                 : _openRouteSimulatorDialog,
           ),
         if (route)
-          AckwrapActionButton(
+          _aiAction(
             key: const ValueKey('ai-route-autogroup-btn'),
             label: strings.aiAutoGroup,
             icon: Icons.auto_awesome_outlined,
@@ -95,7 +201,7 @@ extension _Library on _AiWorkbenchPageState {
                 ? null
                 : _openAutoGroupDialog,
           ),
-        AckwrapActionButton(
+        _aiAction(
           label: route ? strings.aiRouteAdd : strings.aiProviderAdd,
           icon: Icons.add,
           variant: AckwrapButtonVariant.primary,
@@ -276,18 +382,16 @@ extension _Library on _AiWorkbenchPageState {
               type: MaterialType.transparency,
               child: _accountSection(item),
             ),
-            if (_providerTests[id] case final probe?) ...[
+            if (_noAccount(item)) ...[
+              if (_rows(item['accounts']).any(_expiredAccount))
+                Text(
+                  strings.aiDirectoryExpired,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: t.warning),
+                ),
+            ] else if (_providerTests[id] case final probe?) ...[
               Text(
-                probe['ok'] == true
-                    ? strings.aiTestDirectoryOk(
-                        (probe['model_count'] as num? ?? 0).toInt(),
-                        (probe['latency_ms'] as num? ?? 0).toInt(),
-                      )
-                    : _networkError(probe['code']) ??
-                          strings.aiTestDirectoryFailed(
-                            (probe['code'] as String?) ?? 'FAILED',
-                            (probe['latency_ms'] as num? ?? 0).toInt(),
-                          ),
+                _modelResult(probe),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: probe['ok'] == true ? t.success : t.error,
                 ),
@@ -305,13 +409,13 @@ extension _Library on _AiWorkbenchPageState {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (active && _status['model'] == null)
-                AckwrapActionButton(
+                _aiAction(
                   label: strings.aiShowModels,
                   icon: Icons.view_in_ar_outlined,
                   onPressed: () => _go(_Tab.models),
                 )
               else
-                AckwrapActionButton(
+                _aiAction(
                   label: running ? strings.aiSwitch : strings.aiStart,
                   variant: AckwrapButtonVariant.primary,
                   icon: running
@@ -319,7 +423,7 @@ extension _Library on _AiWorkbenchPageState {
                       : Icons.play_arrow_rounded,
                   onPressed: _busy || !enabled ? null : () => _activate(item),
                 ),
-              AckwrapActionButton(
+              _aiAction(
                 label: strings.aiEdit,
                 icon: Icons.edit_outlined,
                 onPressed: locked
@@ -333,18 +437,19 @@ extension _Library on _AiWorkbenchPageState {
                       },
               ),
               if (!route)
-                AckwrapActionButton(
+                _aiAction(
                   key: ValueKey('ai-provider-test-$id'),
-                  label: _testingProviderId == id
+                  label: _modelFetches.containsKey(id)
                       ? strings.aiTesting
                       : strings.aiTestProvider,
-                  icon: Icons.network_check_rounded,
-                  onPressed: _busy || _testingProviderId != null
+                  icon: Icons.sync_rounded,
+                  onPressed:
+                      _busy || _modelFetches.containsKey(id) || _noAccount(item)
                       ? null
                       : () => _testProvider(id),
                 ),
               if (!route)
-                AckwrapActionButton(
+                _aiAction(
                   label: enabled ? strings.aiDisable : strings.aiEnable,
                   onPressed: locked
                       ? null
@@ -374,16 +479,29 @@ extension _Library on _AiWorkbenchPageState {
     );
   }
 
-  Future<void> _openProvider([_Row? item]) => showDialog<bool>(
+  Future<void> _openProvider([_Row? item]) => _showAiDialog<bool>(
     context: context,
     builder: (_) => _ProviderEditor(
       item: item,
       save: _edit,
       active: () => mounted,
-      chooseExit: (value) => _pickExit(value, provider: true),
+      exitEditor: (value, onSelection) => _AiExitDialog(
+        value: value,
+        provider: true,
+        defaultExit: _defaultExit,
+        events: widget.realtimeEvents,
+        active: () => mounted && widget.call != null,
+        load: () async => _Row.from(
+          await widget.call!(
+            ManagementRoute.postAiPreview,
+            body: {'action': 'network_options'},
+          ) as Map,
+        ),
+        onSelection: onSelection,
+      ),
     ),
   );
-  Future<void> _openRoute([_Row? item]) => showDialog<bool>(
+  Future<void> _openRoute([_Row? item]) => _showAiDialog<bool>(
     context: context,
     builder: (_) => _RouteEditor(
       item: item,
@@ -408,7 +526,7 @@ extension _Library on _AiWorkbenchPageState {
 
       final groups = await preview();
       if (!mounted) return;
-      await showDialog<void>(
+      await _showAiDialog<void>(
         context: context,
         builder: (_) => _AutoGroupDialog(
           groups: groups,
@@ -430,7 +548,7 @@ extension _Library on _AiWorkbenchPageState {
   Future<void> _openCatalogSyncDialog() async {
     final call = widget.call;
     if (call == null || providers.isEmpty) return;
-    await showDialog<void>(
+    await _showAiDialog<void>(
       context: context,
       builder: (_) => _CatalogSyncDialog(
         providers: providers,
@@ -593,7 +711,7 @@ class _AutoGroupDialogState extends State<_AutoGroupDialog> {
                           if (exists)
                             _tag(context, strings.aiAutoGroupExists)
                           else
-                            AckwrapActionButton(
+                            _aiAction(
                               key: ValueKey('ai-autogroup-create-$key'),
                               label: strings.aiAutoGroupCreateOne,
                               onPressed: _saving ? null : () => _run(key),
@@ -636,7 +754,8 @@ class _CatalogSyncDialog extends StatefulWidget {
     String providerId,
     String revision,
     List<_Row> specs,
-  ) apply;
+  )
+  apply;
 
   @override
   State<_CatalogSyncDialog> createState() => _CatalogSyncDialogState();
@@ -814,7 +933,7 @@ class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
               ),
               Align(
                 alignment: Alignment.centerLeft,
-                child: AckwrapActionButton(
+                child: _aiAction(
                   key: const ValueKey('ai-catalog-sync-fetch'),
                   label: strings.aiCatalogSyncPreview,
                   icon: Icons.cloud_download_outlined,

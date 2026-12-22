@@ -13,7 +13,7 @@ part 'ai_resource_files.dart';
 enum AiCliClient {
   codex('codex', 'Codex CLI', 'openai'),
   claudeCode('claude', 'Claude Code', 'anthropic'),
-  geminiCli('gemini', 'Gemini CLI', 'gemini'),
+  antigravity('agy', 'Antigravity CLI', 'gemini'),
   openCode('opencode', 'OpenCode', 'openai'),
   claudeDesktop('claude-desktop', 'Claude Desktop', 'anthropic'),
   cursorCli('cursor', 'Cursor CLI', 'openai'),
@@ -357,25 +357,11 @@ class AiClientIntegrator {
     const absent = (installed: false, version: '', path: '');
     if (homeDirectoryOverride != null) return absent;
     try {
-      final found = await Process.run(
-        Platform.isWindows ? 'where.exe' : 'which',
-        [Platform.isWindows ? '\$PATH:${client.id}' : client.id],
-      ).timeout(const Duration(seconds: 3));
-      if (found.exitCode != 0) return absent;
-      final path = const LineSplitter()
-          .convert(found.stdout as String)
-          .map((line) => line.trim())
-          .where(
-            (line) =>
-                File(line).isAbsolute &&
-                (!Platform.isWindows ||
-                    RegExp(
-                      r'\.(exe|cmd|bat)$',
-                      caseSensitive: false,
-                    ).hasMatch(line)),
-          )
-          .firstOrNull;
+      final path = await _binaryPath(client);
       if (path == null) return absent;
+      if (client == AiCliClient.claudeDesktop) {
+        return (installed: true, version: '', path: path);
+      }
       var version = '';
       try {
         final result = await Process.run(path, [
@@ -391,6 +377,59 @@ class AiClientIntegrator {
     } on Exception {
       return absent;
     }
+  }
+
+  static Future<String?> _binaryPath(AiCliClient client) async {
+    final env = Platform.environment;
+    final home = Platform.isWindows ? env['USERPROFILE'] : env['HOME'];
+    if (client == AiCliClient.claudeDesktop) {
+      for (final path in [
+        if (Platform.isWindows && env['LOCALAPPDATA'] != null) ...[
+          '${env["LOCALAPPDATA"]}/AnthropicClaude/Claude.exe',
+          '${env["LOCALAPPDATA"]}/Programs/Claude/Claude.exe',
+        ],
+        if (Platform.isMacOS) '/Applications/Claude.app/Contents/MacOS/Claude',
+      ]) {
+        if (await File(path).exists()) return File(path).absolute.path;
+      }
+    }
+    final found = await Process.run(
+      Platform.isWindows ? 'where.exe' : 'which',
+      [Platform.isWindows ? '\$PATH:${client.id}' : client.id],
+    ).timeout(const Duration(seconds: 3));
+    if (found.exitCode == 0) {
+      for (final name in const LineSplitter().convert(found.stdout as String)) {
+        final file = File(name.trim());
+        if (file.isAbsolute &&
+            (!Platform.isWindows ||
+                RegExp(
+                  r'\.(exe|cmd|bat)$',
+                  caseSensitive: false,
+                ).hasMatch(file.path)) &&
+            await file.exists()) {
+          return file.path;
+        }
+      }
+    }
+    if (client == AiCliClient.claudeDesktop) return null;
+    for (final dir in [
+      if (home != null) '$home/.local/bin',
+      if (home != null && client == AiCliClient.openCode) '$home/.opencode/bin',
+      if (Platform.isWindows && env['APPDATA'] != null) '${env["APPDATA"]}/npm',
+      if (Platform.isWindows && env['LOCALAPPDATA'] != null)
+        '${env["LOCALAPPDATA"]}/Microsoft/WinGet/Links',
+      if (Platform.isMacOS) '/opt/homebrew/bin',
+      if (!Platform.isWindows) '/usr/local/bin',
+    ]) {
+      for (final ext in Platform.isWindows ? ['.exe', '.cmd', '.bat'] : ['']) {
+        final file = File('$dir/${client.id}$ext');
+        if (await file.exists() &&
+            (Platform.isWindows || (await file.stat()).mode & 0x49 != 0)) {
+          return file.absolute.path;
+        }
+      }
+    }
+    return null;
   }
 
   static String versionLine(String output) {
@@ -422,7 +461,10 @@ class AiClientIntegrator {
     final status = switch (client) {
       AiCliClient.claudeCode => _inspectClaude(home, gatewayPort: gatewayPort),
       AiCliClient.codex => _inspectCodex(home, gatewayPort: gatewayPort),
-      AiCliClient.geminiCli => _inspectGemini(home, gatewayPort: gatewayPort),
+      AiCliClient.antigravity => _inspectAntigravity(
+        home,
+        gatewayPort: gatewayPort,
+      ),
       AiCliClient.openCode => _inspectOpenCode(home, gatewayPort: gatewayPort),
       AiCliClient.claudeDesktop => _inspectClaudeDesktop(
         home,
@@ -695,10 +737,12 @@ class AiClientIntegrator {
           AiCliClient.codex ||
           AiCliClient.openCode ||
           AiCliClient.cursorCli ||
-          AiCliClient.copilotCli => 'http://127.0.0.1:${request.gatewayPort}/v1',
-          AiCliClient.claudeCode ||
-          AiCliClient.claudeDesktop ||
-          AiCliClient.geminiCli => 'http://127.0.0.1:${request.gatewayPort}',
+          AiCliClient.copilotCli =>
+            'http://127.0.0.1:${request.gatewayPort}/v1',
+          AiCliClient.claudeCode || AiCliClient.claudeDesktop =>
+            'http://127.0.0.1:${request.gatewayPort}',
+          AiCliClient.antigravity =>
+            'http://127.0.0.1:${request.gatewayPort}/agy',
         };
         resolvedKey = request.gatewayAccessKey!.trim();
       }
@@ -768,7 +812,7 @@ class AiClientIntegrator {
         reasoningEffort: normalizedEffort,
         conflicts: conflicts,
       ),
-      AiCliClient.geminiCli => _previewGemini(
+      AiCliClient.antigravity => _previewAntigravity(
         home,
         mode: request.mode,
         baseUrl: resolvedBaseUrl,
@@ -1415,7 +1459,7 @@ class AiClientIntegrator {
   List<File> _targets(Directory home, AiCliClient client) => switch (client) {
     AiCliClient.claudeCode => [_claudeSettingsFile(home)],
     AiCliClient.codex => [_codexConfigFile(home), _codexAuthFile(home)],
-    AiCliClient.geminiCli => [_geminiEnvFile(home)],
+    AiCliClient.antigravity => [_agyLaunchFile(home)],
     AiCliClient.openCode => [_openCodeConfigFile(home)],
     AiCliClient.claudeDesktop => [_claudeDesktopConfigFile(home)],
     AiCliClient.cursorCli => [_cursorConfigFile(home)],
@@ -1538,15 +1582,15 @@ class AiClientIntegrator {
     return File('${home.path}$sep.codex${sep}auth.json');
   }
 
-  static File _geminiEnvFile(Directory home) {
+  // Only a workbench launch reads this private file. agy does not load .env.
+  // See yetone/magpie internal/agent/agy.go @ 3b79fa0 (MIT).
+  static File _agyFile(Directory home, String name) {
     final sep = Platform.pathSeparator;
-    return File('${home.path}$sep.gemini$sep.env');
+    return File('${home.path}$sep.gemini${sep}antigravity-cli$sep$name');
   }
 
-  static File _geminiOAuthFile(Directory home) {
-    final sep = Platform.pathSeparator;
-    return File('${home.path}$sep.gemini${sep}oauth_creds.json');
-  }
+  static File _agyLaunchFile(Directory home) =>
+      _agyFile(home, 'ackwrap-launch.env');
 
   static File _openCodeConfigFile(Directory home) {
     final sep = Platform.pathSeparator;
@@ -1584,66 +1628,57 @@ class AiClientIntegrator {
     return File('${home.path}$sep.copilot${sep}config.json');
   }
 
-  AiClientStatus _inspectGemini(Directory home, {int? gatewayPort}) {
-    final envFile = _geminiEnvFile(home);
-    final oauthFile = _geminiOAuthFile(home);
-    final raw = _readRegularOrNull(envFile);
-    final hasOAuth = _readRegularOrNull(oauthFile)?.trim().isNotEmpty == true;
-    final hasBackup = _hasManagedBackup(envFile);
-
-    if (raw == null) {
-      return AiClientStatus(
-        client: AiCliClient.geminiCli,
-        configPath: envFile.path,
-        configExists: false,
-        parseError: false,
-        hasOfficialOAuth: hasOAuth,
-        detectedMode: hasOAuth
-            ? AiClientDetectedMode.official
-            : AiClientDetectedMode.unconfigured,
-        activeBaseUrl: '',
-        activeModel: '',
-        managedByAckwrap: false,
-        hasBackup: hasBackup,
-        hasLegacyConfig: false,
-      );
+  AiClientStatus _inspectAntigravity(Directory home, {int? gatewayPort}) {
+    final settings = _agyFile(home, 'settings.json');
+    final launch = _agyLaunchFile(home);
+    final raw = _readRegularOrNull(launch);
+    final config = _readRegularOrNull(settings);
+    final env = _parseDotEnv(raw ?? '');
+    final base = env['GOOGLE_GEMINI_BASE_URL'] ?? '';
+    final enabled = base.isNotEmpty;
+    var model = env['ACKWRAP_MODEL'] ?? '';
+    var mode = AiClientDetectedMode.unconfigured;
+    if (enabled) {
+      mode =
+          _isLoopbackUrl(base, port: gatewayPort) ||
+              (_readMetaMode(launch) == AiClientMode.gateway.id &&
+                  _isLoopbackUrl(base))
+          ? AiClientDetectedMode.gateway
+          : AiClientDetectedMode.direct;
+      if ((env['GEMINI_API_KEY'] ?? '').isEmpty) {
+        mode = AiClientDetectedMode.invalid;
+      }
+    } else if (config != null) {
+      try {
+        final value = jsonDecode(_stripBom(config));
+        if (value is! Map) throw const FormatException();
+        if (value['model'] is String) model = value['model'];
+        mode = value['modelProvider'] == 'gemini'
+            ? AiClientDetectedMode.direct
+            : AiClientDetectedMode.official;
+      } on FormatException {
+        mode = AiClientDetectedMode.invalid;
+      }
     }
-
-    final env = _parseDotEnv(raw);
-    final baseUrl = env['GOOGLE_GEMINI_BASE_URL'] ?? '';
-    final key = env['GEMINI_API_KEY'] ?? '';
-    final model = env['GEMINI_MODEL'] ?? '';
-    final hasOverride = baseUrl.isNotEmpty || key.isNotEmpty;
-    final metaMode = _readMetaMode(envFile);
-
-    final AiClientDetectedMode mode;
-    if (!hasOverride) {
-      mode = hasOAuth
-          ? AiClientDetectedMode.official
-          : AiClientDetectedMode.unconfigured;
-    } else if (_isLoopbackUrl(baseUrl, port: gatewayPort) ||
-        (metaMode == AiClientMode.gateway.id && _isLoopbackUrl(baseUrl))) {
-      mode = AiClientDetectedMode.gateway;
-    } else {
-      mode = AiClientDetectedMode.direct;
-    }
-
     return AiClientStatus(
-      client: AiCliClient.geminiCli,
-      configPath: envFile.path,
-      configExists: true,
-      parseError: false,
-      hasOfficialOAuth: hasOAuth,
+      client: AiCliClient.antigravity,
+      configPath: enabled ? launch.path : settings.path,
+      configExists: enabled || config != null,
+      parseError: mode == AiClientDetectedMode.invalid,
+      hasOfficialOAuth: false,
       detectedMode: mode,
-      activeBaseUrl: baseUrl,
+      activeBaseUrl: base,
       activeModel: model,
-      managedByAckwrap: metaMode != null && hasOverride,
-      hasBackup: hasBackup,
+      managedByAckwrap: enabled && _readMetaMode(launch) != null,
+      hasBackup: _hasManagedBackup(launch),
       hasLegacyConfig: false,
     );
   }
 
-  AiClientApplyPlan _previewGemini(
+  static bool validAgyModel(String value) =>
+      RegExp(r'^[a-zA-Z0-9_][a-zA-Z0-9_./:+@-]{0,255}$').hasMatch(value);
+
+  AiClientApplyPlan _previewAntigravity(
     Directory home, {
     required AiClientMode mode,
     required String baseUrl,
@@ -1651,11 +1686,13 @@ class AiClientIntegrator {
     required String model,
     required List<AiClientConflictKind> conflicts,
   }) {
-    final envFile = _geminiEnvFile(home);
-    final oauthFile = _geminiOAuthFile(home);
+    final envFile = _agyLaunchFile(home);
     _rejectSymlink(envFile);
-    final hasOAuth = _readRegularOrNull(oauthFile)?.trim().isNotEmpty == true;
-    if (hasOAuth) conflicts.add(AiClientConflictKind.oauthPreserved);
+    if (mode != AiClientMode.official &&
+        (apiKey.isEmpty || (model.isNotEmpty && !validAgyModel(model)))) {
+      throw const FormatException('Invalid Antigravity key or model');
+    }
+    const hasOAuth = false;
 
     final existing = _readRegularOrNull(envFile);
     if (mode == AiClientMode.official && existing == null) {
@@ -1668,7 +1705,7 @@ class AiClientIntegrator {
       );
       return AiClientApplyPlan._(
         const [],
-        client: AiCliClient.geminiCli,
+        client: AiCliClient.antigravity,
         mode: mode,
         targetBaseUrl: baseUrl,
         targetModel: model,
@@ -1690,7 +1727,7 @@ class AiClientIntegrator {
       'GEMINI_API_KEY': mode == AiClientMode.official || apiKey.isEmpty
           ? null
           : apiKey,
-      'GEMINI_MODEL': mode == AiClientMode.official || model.isEmpty
+      'ACKWRAP_MODEL': mode == AiClientMode.official || model.isEmpty
           ? null
           : model,
     };
@@ -1712,7 +1749,7 @@ class AiClientIntegrator {
           preview: preview,
         ),
       ],
-      client: AiCliClient.geminiCli,
+      client: AiCliClient.antigravity,
       mode: mode,
       targetBaseUrl: baseUrl,
       targetModel: model,
@@ -2488,7 +2525,7 @@ class AiClientIntegrator {
         AiCliClient.copilotCli => 'https://api.openai.com/v1',
         AiCliClient.claudeCode ||
         AiCliClient.claudeDesktop => 'https://api.anthropic.com',
-        AiCliClient.geminiCli => 'https://generativelanguage.googleapis.com',
+        AiCliClient.antigravity => 'https://generativelanguage.googleapis.com',
       };
     }
     if (trimmed.length > 2048 || _controlChars.hasMatch(trimmed)) {
@@ -2507,6 +2544,9 @@ class AiClientIntegrator {
       throw const FormatException(
         'Plaintext HTTP is only allowed for loopback addresses',
       );
+    }
+    if (client == AiCliClient.antigravity && trimmed.endsWith('/v1beta')) {
+      return trimmed.substring(0, trimmed.length - 7);
     }
     return trimmed;
   }

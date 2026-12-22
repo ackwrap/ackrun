@@ -153,13 +153,13 @@ class _ResourceEditorState extends State<_ResourceEditor> {
                 runSpacing: 6,
                 children: [
                   for (final e in _resourceKinds.entries)
-                    ChoiceChip(
+                    AckwrapChoice(
                       key: ValueKey('ai-resource-kind-${e.key}'),
-                      label: Text(e.value),
+                      label: e.value,
                       selected: e.key == kind,
-                      onSelected: busy
+                      onPressed: busy
                           ? null
-                          : (_) => setState(() {
+                          : () => setState(() {
                               kind = e.key;
                               error = null;
                             }),

@@ -55,7 +55,7 @@ extension _ProviderAccounts on _AiWorkbenchPageState {
   }) async {
     final call = widget.call;
     if (call == null) return;
-    final saved = await showDialog<bool>(
+    final saved = await _showAiDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _AccountEditor(
@@ -76,7 +76,7 @@ extension _ProviderAccounts on _AiWorkbenchPageState {
   Future<void> _openSubscriptionImport() async {
     final call = widget.call;
     if (call == null) return;
-    await showDialog<void>(
+    await _showAiDialog<void>(
       context: context,
       builder: (_) => _SubscriptionPoolDialog(
         scan: () => scanLocalSubscriptions(
@@ -164,9 +164,10 @@ extension _ProviderAccounts on _AiWorkbenchPageState {
   }
 
   Future<void> _removeAccount(_Row p, _Row a) async {
-    final removed = await showDialog<bool>(
+    final removed = await _showAiDialog<bool>(
       context: context,
       builder: (_) => AdvancedEditDialog<bool>(
+        actionSize: AckwrapButtonSize.field,
         title: "${strings.aiRemove} · ${a['name']}",
         label: strings.aiRemove,
         active: () => mounted,
@@ -291,7 +292,8 @@ extension _ProviderAccounts on _AiWorkbenchPageState {
                 message: a['enabled'] == true
                     ? strings.aiDisable
                     : strings.aiEnable,
-                child: Switch(
+                child: _aiSwitch(
+                  context,
                   key: ValueKey("ai-account-toggle-${a['id']}"),
                   value: a['enabled'] == true,
                   onChanged: locked ? null : (_) => _changeAccount(p, a),
@@ -305,7 +307,7 @@ extension _ProviderAccounts on _AiWorkbenchPageState {
           spacing: 8,
           runSpacing: 6,
           children: [
-            AckwrapActionButton(
+            _aiAction(
               key: ValueKey('ai-add-account-$id'),
               label: strings.aiAccountAdd,
               icon: Icons.add_rounded,
@@ -315,7 +317,7 @@ extension _ProviderAccounts on _AiWorkbenchPageState {
               p['protocol'] as String? ?? '',
               p['base_url'] as String? ?? '',
             ))
-              AckwrapActionButton(
+              _aiAction(
                 key: ValueKey('ai-authorize-$id'),
                 label: strings.aiOpenRouterAuth,
                 icon: Icons.open_in_browser_rounded,
@@ -528,7 +530,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  AckwrapActionButton(
+                  _aiAction(
                     label: strings.aiAuthCopy,
                     icon: Icons.copy_rounded,
                     onPressed: _busy
@@ -551,7 +553,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                             }
                           },
                   ),
-                  AckwrapActionButton(
+                  _aiAction(
                     label: strings.aiAuthRestart,
                     onPressed: _busy ? null : _restart,
                   ),
@@ -649,11 +651,11 @@ class _AccountEditorState extends State<_AccountEditor> {
         ],
       ),
       actions: [
-        AckwrapActionButton(
+        _aiAction(
           label: strings.cancel,
           onPressed: _busy ? null : () => Navigator.pop(context),
         ),
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-account-save-submit'),
           variant: AckwrapButtonVariant.primary,
           label: _busy
@@ -676,7 +678,7 @@ class _SubscriptionPoolDialog extends StatefulWidget {
 
   final List<AiDiscoveredSubscription> Function() scan;
   final Future<bool> Function(List<AiDiscoveredSubscription> items)
-      importSubscriptions;
+  importSubscriptions;
 
   @override
   State<_SubscriptionPoolDialog> createState() =>
@@ -744,7 +746,7 @@ class _SubscriptionPoolDialogState extends State<_SubscriptionPoolDialog> {
                 AckwrapNotice(message: _error!, isError: true),
               Align(
                 alignment: Alignment.centerLeft,
-                child: AckwrapActionButton(
+                child: _aiAction(
                   key: const ValueKey('ai-sub-scan-btn'),
                   label: strings.aiSubScan,
                   icon: Icons.manage_search_rounded,

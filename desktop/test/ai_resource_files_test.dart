@@ -189,7 +189,7 @@ void main() {
     () async {
       for (final client in [
         AiCliClient.openCode,
-        AiCliClient.geminiCli,
+        AiCliClient.antigravity,
         AiCliClient.claudeCode,
       ]) {
         final group = client == AiCliClient.openCode ? 'mcp' : 'mcpServers';

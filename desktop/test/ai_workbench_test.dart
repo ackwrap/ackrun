@@ -52,6 +52,10 @@ class _ProjectPlatform extends AiClientPlatform {
   }
 }
 
+Future<({bool installed, String version})> _fixtureInstalled(
+  AiCliClient _,
+) async => (installed: true, version: 'fixture');
+
 void main() {
   _desktopOperationsTests();
   _networkExitTests();
@@ -69,6 +73,7 @@ void main() {
       final root = Directory.systemTemp.createTempSync('ackwrap_ai_projects_');
       addTearDown(() => root.deleteSync(recursive: true));
       final native = AiClientIntegrator(
+        binaryProbe: _fixtureInstalled,
         homeDirectoryOverride: Directory('${root.path}/native')..createSync(),
       );
       final wsl = AiClientIntegrator(
@@ -681,7 +686,10 @@ void main() {
 
         final home = Directory.systemTemp.createTempSync('ackwrap_ai_ui_');
         addTearDown(() => home.deleteSync(recursive: true));
-        final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+        final integrator = AiClientIntegrator(
+          homeDirectoryOverride: home,
+          binaryProbe: _fixtureInstalled,
+        );
         await tester.pumpWidget(
           MaterialApp(
             theme: ackwrapTheme(Brightness.dark),
@@ -700,10 +708,7 @@ void main() {
 
         await tap(strings.aiProviders);
         await tap(strings.aiTestProvider);
-        expect(
-          find.text(strings.aiTestDirectoryFailed('AI_MODELS_AUTH', 42)),
-          findsOneWidget,
-        );
+        expect(find.text(strings.aiDirectoryAuth), findsOneWidget);
         await tap(strings.aiTestProvider);
         expect(find.text(strings.aiTestDirectoryOk(3, 18)), findsOneWidget);
         await tap(strings.aiStart);
@@ -749,7 +754,10 @@ void main() {
         home: Scaffold(
           body: AiWorkbenchPage(
             call: (route, {body, query}) async => {'available': false},
-            clientIntegrator: AiClientIntegrator(homeDirectoryOverride: home),
+            clientIntegrator: AiClientIntegrator(
+              homeDirectoryOverride: home,
+              binaryProbe: _fixtureInstalled,
+            ),
           ),
         ),
       ),
@@ -775,7 +783,10 @@ void main() {
         File('${home.path}$sep.claude.json').writeAsStringSync(
           '{"oauthAccount":{"emailAddress":"fixture@example.invalid"}}',
         );
-        final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+        final integrator = AiClientIntegrator(
+          homeDirectoryOverride: home,
+          binaryProbe: _fixtureInstalled,
+        );
 
         var running = false;
         Future<Object?> call(
@@ -892,7 +903,10 @@ void main() {
 
       final home = Directory.systemTemp.createTempSync('ackwrap_ai_p1_');
       addTearDown(() => home.deleteSync(recursive: true));
-      final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+      final integrator = AiClientIntegrator(
+        homeDirectoryOverride: home,
+        binaryProbe: _fixtureInstalled,
+      );
 
       final historyQueries = <Map<String, String>?>[];
       final now = DateTime.now();
@@ -1234,7 +1248,10 @@ void main() {
 
       final home = Directory.systemTemp.createTempSync('ackwrap_ai_p3_');
       addTearDown(() => home.deleteSync(recursive: true));
-      final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+      final integrator = AiClientIntegrator(
+        homeDirectoryOverride: home,
+        binaryProbe: _fixtureInstalled,
+      );
 
       final bindings = <Map<String, dynamic>>[];
       final profiles = <Map<String, dynamic>>[];
@@ -1379,7 +1396,10 @@ void main() {
 
       final home = Directory.systemTemp.createTempSync('ackwrap_ai_p4_');
       addTearDown(() => home.deleteSync(recursive: true));
-      final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+      final integrator = AiClientIntegrator(
+        homeDirectoryOverride: home,
+        binaryProbe: _fixtureInstalled,
+      );
 
       var pausedA = false;
       Future<Object?> call(
@@ -1550,7 +1570,10 @@ void main() {
 
       final home = Directory.systemTemp.createTempSync('ackwrap_ai_p5_');
       addTearDown(() => home.deleteSync(recursive: true));
-      final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+      final integrator = AiClientIntegrator(
+        homeDirectoryOverride: home,
+        binaryProbe: _fixtureInstalled,
+      );
 
       final now = DateTime.now();
       final today = now.toIso8601String().substring(0, 10);
@@ -1788,7 +1811,10 @@ void main() {
 
       final home = Directory.systemTemp.createTempSync('ackwrap_ai_p6_');
       addTearDown(() => home.deleteSync(recursive: true));
-      final integrator = AiClientIntegrator(homeDirectoryOverride: home);
+      final integrator = AiClientIntegrator(
+        homeDirectoryOverride: home,
+        binaryProbe: _fixtureInstalled,
+      );
 
       final condRules = <Map<String, dynamic>>[];
       Map<String, dynamic> privacy = {
@@ -1932,7 +1958,10 @@ void main() {
     (tester) async {
       final homeDir = Directory.systemTemp.createTempSync('ackwrap-ai-p9-');
       addTearDown(() => homeDir.deleteSync(recursive: true));
-      final integrator = AiClientIntegrator(homeDirectoryOverride: homeDir);
+      final integrator = AiClientIntegrator(
+        homeDirectoryOverride: homeDir,
+        binaryProbe: _fixtureInstalled,
+      );
 
       final routes = <Map<String, Object?>>[
         {
@@ -2275,7 +2304,10 @@ void main() {
 
       final homeDir = Directory.systemTemp.createTempSync('ackwrap_ai_p14_');
       addTearDown(() => homeDir.deleteSync(recursive: true));
-      final integrator = AiClientIntegrator(homeDirectoryOverride: homeDir);
+      final integrator = AiClientIntegrator(
+        homeDirectoryOverride: homeDir,
+        binaryProbe: _fixtureInstalled,
+      );
 
       Map<String, dynamic>? savedPrivacy;
       Map<String, dynamic>? savedSpec;
@@ -2597,7 +2629,10 @@ void main() {
         }),
       );
 
-      final integrator = AiClientIntegrator(homeDirectoryOverride: homeDir);
+      final integrator = AiClientIntegrator(
+        homeDirectoryOverride: homeDir,
+        binaryProbe: _fixtureInstalled,
+      );
       final savedAccounts = <Map<String, dynamic>>[];
       final providersList = <Map<String, dynamic>>[
         {

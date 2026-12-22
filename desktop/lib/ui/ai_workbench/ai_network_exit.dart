@@ -91,6 +91,7 @@ extension _AiNetworkSettings on _AiWorkbenchPageState {
     ]);
     if (_networkSignature != signature) _invalidateExitTests();
     _networkSignature = signature;
+    if (available) Timer.run(_syncModelDirectories);
   }
 
   Widget _probeExit([_Row? provider]) {
@@ -126,7 +127,7 @@ extension _AiNetworkSettings on _AiWorkbenchPageState {
       runSpacing: 8,
       children: [
         Text('${strings.aiExitGlobal} · ${_exitLabel(_defaultExit)}'),
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-network-exit'),
           label: strings.aiExitChange,
           icon: Icons.alt_route_outlined,
@@ -156,7 +157,7 @@ extension _AiNetworkSettings on _AiWorkbenchPageState {
                 ].join(' · '),
         ),
         if (!local)
-          AckwrapActionButton(
+          _aiAction(
             key: ValueKey('ai-provider-exit-${item['id']}'),
             label: strings.aiExitChange,
             icon: Icons.alt_route_outlined,
@@ -194,7 +195,7 @@ extension _AiNetworkSettings on _AiWorkbenchPageState {
   }) async {
     final call = widget.call;
     if (call == null || !mounted) return null;
-    return showDialog<_Row>(
+    return _showAiDialog<_Row>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _AiExitDialog(
@@ -263,7 +264,7 @@ class _AiExitProbeState extends State<_AiExitProbe> {
       children: [
         Tooltip(
           message: strings.aiExitProbeHint,
-          child: AckwrapActionButton(
+          child: _aiAction(
             key: ValueKey("ai-probe-${widget.id ?? 'default'}"),
             label: _loading ? strings.aiTesting : strings.aiExitProbe,
             icon: Icons.public,
@@ -297,7 +298,9 @@ class _AiExitDialog extends StatefulWidget {
     required this.active,
     required this.load,
     this.save,
+    this.onSelection,
   });
+  final ValueChanged<_Row>? onSelection;
   final _Row? value, defaultExit;
   final bool provider;
   final bool Function() active;
@@ -381,6 +384,7 @@ class _AiExitDialogState extends State<_AiExitDialog> {
   void _choose(_Row next) {
     setState(() {
       _choice = next;
+      widget.onSelection?.call(next);
       _error = null;
       _query = '';
       _filter.clear();
@@ -433,116 +437,135 @@ class _AiExitDialogState extends State<_AiExitDialog> {
                   .contains(_query),
             )
             .toList();
+    final inline = widget.onSelection != null;
+    final fields = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        if (widget.provider)
+          Text('${strings.aiExitGlobal} · ${_exitLabel(widget.defaultExit)}'),
+        if (!inline) Text(strings.aiExitHint),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            if (widget.provider) option('inherit', strings.aiExitInherit, true),
+            option('direct', strings.direct, true),
+            option('mixed', strings.aiExitMixed, mixed),
+            option('node', strings.aiExitNode, nodes.isNotEmpty),
+            option('group', strings.aiExitGroup, groups.isNotEmpty),
+          ],
+        ),
+        if (_loading)
+          const LinearProgressIndicator()
+        else if (_error == null && _options['running'] != true)
+          Text(
+            strings.aiExitStopped,
+            style: Theme.of(context).textTheme.bodySmall,
+          )
+        else if (_error == null && !mixed)
+          Text(
+            strings.aiExitMixedRequired,
+            style: Theme.of(context).textTheme.bodySmall,
+          )
+        else if (mode == 'mixed')
+          Text(strings.aiExitMixedHint),
+        if (mode == 'node' || group) ...[
+          Text(group ? strings.aiExitGroupHint : strings.aiExitNodeHint),
+          if (!valid &&
+              !busy &&
+              (_choice['node_uid'] != null || _choice['group'] != null))
+            Text('${_exitLabel(_choice)} · ${strings.aiExitUnavailable}'),
+          TextField(
+            key: const ValueKey('ai-exit-search'),
+            controller: _filter,
+            enabled: !busy,
+            decoration: InputDecoration(
+              labelText: strings.aiExitSearch,
+              prefixIcon: const Icon(Icons.search),
+            ),
+            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+          ),
+          if (targets.isEmpty)
+            Text(strings.aiExitEmpty)
+          else
+            SizedBox(
+              height: (targets.length * 54.0).clamp(54, 216).toDouble(),
+              child: ListView.builder(
+                itemCount: targets.length,
+                itemBuilder: (_, index) {
+                  final row = targets[index];
+                  final field = group ? 'group' : 'node_uid';
+                  final selected = row[field] == _choice[field];
+                  return ListTile(
+                    dense: true,
+                    key: ValueKey('ai-exit-target-${row[field]}'),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    selected: selected,
+                    leading: Icon(
+                      selected
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked,
+                    ),
+                    title: Text(
+                      [row['name'], if (!group) row['type']].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: busy
+                        ? null
+                        : () => setState(() {
+                            _choice = {
+                              'mode': mode,
+                              field: row[field],
+                              'name': row['name'],
+                            };
+                            widget.onSelection?.call(_choice);
+                            _error = null;
+                          }),
+                  );
+                },
+              ),
+            ),
+        ],
+        if (_error != null) AckwrapNotice(message: _error!, isError: true),
+      ],
+    );
+    if (inline) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  strings.aiExitProvider,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              AckwrapIconAction(
+                key: const ValueKey('ai-exit-refresh'),
+                icon: Icons.refresh,
+                label: strings.refresh,
+                onPressed: busy ? null : _reload,
+              ),
+            ],
+          ),
+          fields,
+        ],
+      );
+    }
     return PopScope(
       canPop: !_saving,
       child: AlertDialog(
         title: Text(
           widget.provider ? strings.aiExitProvider : strings.aiExitGlobal,
+          style: Theme.of(context).textTheme.titleMedium,
         ),
         content: SizedBox(
           width: 530,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 10,
-              children: [
-                if (widget.provider)
-                  Text(
-                    '${strings.aiExitGlobal} · ${_exitLabel(widget.defaultExit)}',
-                  ),
-                Text(strings.aiExitHint),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    if (widget.provider)
-                      option('inherit', strings.aiExitInherit, true),
-                    option('direct', strings.direct, true),
-                    option('mixed', strings.aiExitMixed, mixed),
-                    option('node', strings.aiExitNode, nodes.isNotEmpty),
-                    option('group', strings.aiExitGroup, groups.isNotEmpty),
-                  ],
-                ),
-                if (_loading)
-                  const LinearProgressIndicator()
-                else if (!mixed)
-                  Text(strings.aiExitMixedRequired)
-                else if (mode == 'mixed')
-                  Text(strings.aiExitMixedHint),
-                if (!_loading && _options['running'] != true)
-                  Text(strings.aiExitStopped),
-                if (mode == 'node' || group) ...[
-                  Text(
-                    group ? strings.aiExitGroupHint : strings.aiExitNodeHint,
-                  ),
-                  if (!valid &&
-                      !busy &&
-                      (_choice['node_uid'] != null || _choice['group'] != null))
-                    Text(
-                      '${_exitLabel(_choice)} · ${strings.aiExitUnavailable}',
-                    ),
-                  TextField(
-                    key: const ValueKey('ai-exit-search'),
-                    controller: _filter,
-                    enabled: !busy,
-                    decoration: InputDecoration(
-                      labelText: strings.aiExitSearch,
-                      prefixIcon: const Icon(Icons.search),
-                    ),
-                    onChanged: (v) =>
-                        setState(() => _query = v.trim().toLowerCase()),
-                  ),
-                  if (targets.isEmpty)
-                    Text(strings.aiExitEmpty)
-                  else
-                    SizedBox(
-                      height: (targets.length * 54.0).clamp(54, 216).toDouble(),
-                      child: ListView.builder(
-                        itemCount: targets.length,
-                        itemBuilder: (_, index) {
-                          final row = targets[index];
-                          final field = group ? 'group' : 'node_uid';
-                          final selected = row[field] == _choice[field];
-                          return ListTile(
-                            dense: true,
-                            key: ValueKey('ai-exit-target-${row[field]}'),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                            ),
-                            selected: selected,
-                            leading: Icon(
-                              selected
-                                  ? Icons.check_circle
-                                  : Icons.radio_button_unchecked,
-                            ),
-                            title: Text(
-                              [
-                                row['name'],
-                                if (!group) row['type'],
-                              ].join(' · '),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onTap: busy
-                                ? null
-                                : () => setState(() {
-                                    _choice = {
-                                      'mode': mode,
-                                      field: row[field],
-                                      'name': row['name'],
-                                    };
-                                    _error = null;
-                                  }),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-                if (_error != null)
-                  AckwrapNotice(message: _error!, isError: true),
-              ],
-            ),
-          ),
+          child: SingleChildScrollView(child: fields),
         ),
         actions: [
           TextButton(

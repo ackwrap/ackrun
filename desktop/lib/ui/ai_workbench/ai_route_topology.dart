@@ -16,7 +16,7 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
           ? strings.aiLiveRequestsIdle
           : strings.aiLiveRequestsCount(inFlight.length),
       actions: [
-        AckwrapActionButton(
+        _aiAction(
           label: strings.aiRouting,
           icon: Icons.alt_route_rounded,
           onPressed: () => _go(_Tab.routes),
@@ -104,7 +104,7 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
   Future<void> _openRouteSimulatorDialog() async {
     final call = widget.call;
     if (call == null) return;
-    await showDialog<void>(
+    await _showAiDialog<void>(
       context: context,
       builder: (_) => _RouteSimulatorDialog(
         providers: providers,
@@ -126,7 +126,7 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
       title: strings.aiCondRulesTitle,
       description: strings.aiCondRulesHint,
       actions: [
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-cond-simulate'),
           label: strings.aiCondSimulate,
           icon: Icons.play_arrow_outlined,
@@ -134,7 +134,7 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
               ? null
               : () => _openConditionRuleDialog(simulate: true),
         ),
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-cond-rule-add'),
           label: strings.aiCondRuleAdd,
           icon: Icons.add,
@@ -251,7 +251,8 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
                               },
                             ),
                     ),
-                  Switch(
+                  _aiSwitch(
+                    context,
                     value: r['enabled'] == true,
                     onChanged: _busy
                         ? null
@@ -292,7 +293,7 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
     _Row? existing,
     bool simulate = false,
   }) async {
-    final result = await showDialog<Map<String, Object?>>(
+    final result = await _showAiDialog<Map<String, Object?>>(
       context: context,
       builder: (_) => _ConditionRuleDialog(
         existing: existing,
@@ -329,7 +330,7 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
               _name(rule['target_source']),
               rule['target_model'],
             ].whereType<String>().where((v) => v.isNotEmpty).join(' → ');
-      await showDialog<void>(
+      await _showAiDialog<void>(
         context: context,
         builder: (d) => AlertDialog(
           title: Text(strings.aiCondSimulate),
@@ -739,7 +740,7 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            AckwrapActionButton(
+                            _aiAction(
                               key: ValueKey('ai-seat-toggle-$seatKey'),
                               label: paused
                                   ? strings.aiRouteResumeMember
@@ -1392,7 +1393,7 @@ class _AiIntentRoutingCardState extends State<_AiIntentRoutingCard> {
       title: strings.aiIntentTitle,
       description: strings.aiIntentHint,
       actions: [
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-intent-save'),
           label: strings.aiSave,
           icon: Icons.save_outlined,
@@ -1420,9 +1421,9 @@ class _AiIntentRoutingCardState extends State<_AiIntentRoutingCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          SwitchListTile(
+          _aiSwitch(
+            context,
             key: const ValueKey('ai-intent-enable-switch'),
-            contentPadding: EdgeInsets.zero,
             value: _enabled,
             onChanged: widget.busy
                 ? null
@@ -1774,27 +1775,27 @@ class _RouteSimulatorDialogState extends State<_RouteSimulatorDialog> {
               Wrap(
                 spacing: 12,
                 children: [
-                  FilterChip(
-                    label: Text(strings.aiCondHasImage),
+                  AckwrapChoice(
+                    label: strings.aiCondHasImage,
                     selected: _hasImage,
-                    onSelected: _running
+                    onPressed: _running
                         ? null
-                        : (v) => setState(() => _hasImage = v),
+                        : () => setState(() => _hasImage = !_hasImage),
                   ),
-                  FilterChip(
-                    label: Text(strings.aiCondHasReasoning),
+                  AckwrapChoice(
+                    label: strings.aiCondHasReasoning,
                     selected: _hasReasoning,
-                    onSelected: _running
+                    onPressed: _running
                         ? null
-                        : (v) => setState(() => _hasReasoning = v),
+                        : () => setState(() => _hasReasoning = !_hasReasoning),
                   ),
-                  FilterChip(
+                  AckwrapChoice(
                     key: const ValueKey('ai-sim-compact-chip'),
-                    label: Text(strings.aiCondIsCompact),
+                    label: strings.aiCondIsCompact,
                     selected: _isCompact,
-                    onSelected: _running
+                    onPressed: _running
                         ? null
-                        : (v) => setState(() => _isCompact = v),
+                        : () => setState(() => _isCompact = !_isCompact),
                   ),
                 ],
               ),

@@ -162,7 +162,7 @@ Future<AiModelSelection?> showAiModelPicker(
   String? filterProviderId,
   String? initialValue,
   String? title,
-}) => showDialog<AiModelSelection>(
+}) => _showAiDialog<AiModelSelection>(
   context: context,
   builder: (_) => _AiModelPickerDialog(
     providers: providers,

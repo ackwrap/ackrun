@@ -1,7 +1,8 @@
 part of 'ai_workbench_test.dart';
 
 class _SkillFixture extends AiClientIntegrator {
-  const _SkillFixture(this.found, {required super.homeDirectoryOverride});
+  _SkillFixture(this.found, {required super.homeDirectoryOverride})
+    : super(binaryProbe: _fixtureInstalled);
   final List<AiLocalSkill> found;
   @override
   Future<List<AiLocalSkill>> localSkills({
@@ -76,7 +77,7 @@ void _resourceLibraryTests() {
                     'codex': bodyText,
                     'claude': bodyText,
                     'opencode': bodyText,
-                    'gemini': bodyText,
+                    'agy': bodyText,
                   },
                 };
             }
@@ -92,7 +93,7 @@ void _resourceLibraryTests() {
                   'name': r['name'],
                   'kind': 'instruction',
                   'id': 'sample',
-                  'clients': ['codex', 'claude', 'opencode', 'gemini'],
+                  'clients': ['codex', 'claude', 'opencode', 'agy'],
                   'revision': ++revision,
                   'version': ++version,
                   'bindings': assigned,

@@ -41,15 +41,14 @@ class AiBackupFiles {
 
 extension _AiBackups on _AiWorkbenchPageState {
   Widget _backupSettings() {
-    Widget button(String mode, String label, IconData icon) =>
-        AckwrapActionButton(
-          key: ValueKey('ai-backup-$mode'),
-          label: label,
-          icon: icon,
-          onPressed: _busy || widget.call == null
-              ? null
-              : () => _backupDialog(mode),
-        );
+    Widget button(String mode, String label, IconData icon) => _aiAction(
+      key: ValueKey('ai-backup-$mode'),
+      label: label,
+      icon: icon,
+      onPressed: _busy || widget.call == null
+          ? null
+          : () => _backupDialog(mode),
+    );
     return AdvancedToolSection(
       title: strings.aiBackupTitle,
       description: strings.aiBackupDescription,
@@ -85,7 +84,7 @@ extension _AiBackups on _AiWorkbenchPageState {
       if (!mounted || file == null || widget.call == null) return;
     }
     if (!mounted) return;
-    final done = await showDialog<bool>(
+    final done = await _showAiDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _AiBackupDialog(
@@ -295,13 +294,15 @@ class _AiBackupDialogState extends State<_AiBackupDialog> {
               'budget',
               'resource',
             ])
-              FilterChip(
+              AckwrapChoice(
                 key: ValueKey('ai-export-$key'),
-                label: Text('${_kind(key)} · ${counts[key] ?? 0}'),
+                label: '${_kind(key)} · ${counts[key] ?? 0}',
                 selected: _parts.contains(key),
-                onSelected: _busy || (counts[key] ?? 0) == 0
+                onPressed: _busy || (counts[key] ?? 0) == 0
                     ? null
-                    : (v) => setState(() => _selectPart(key, v)),
+                    : () => setState(
+                        () => _selectPart(key, !_parts.contains(key)),
+                      ),
               ),
           ],
         ),
@@ -370,13 +371,13 @@ class _AiBackupDialogState extends State<_AiBackupDialog> {
                   if (item['can_copy'] == true) 'copy': strings.aiBackupCopy,
                   'replace': strings.aiBackupReplace,
                 }.entries)
-                  ChoiceChip(
+                  AckwrapChoice(
                     key: ValueKey('ai-choice-$key-${option.key}'),
-                    label: Text(option.value),
+                    label: option.value,
                     selected: (_choices[key] ?? item['choice']) == option.key,
-                    onSelected: _busy
+                    onPressed: _busy
                         ? null
-                        : (_) {
+                        : () {
                             if (option.key == 'skip') {
                               _choices.remove(key);
                             } else {
@@ -466,9 +467,9 @@ class _AiBackupDialogState extends State<_AiBackupDialog> {
                 if (_export) ...[
                   Text(strings.aiBackupDescription),
                   if (_manifest != null) _exportParts(),
-                  SwitchListTile.adaptive(
+                  _aiSwitch(
+                    context,
                     key: const ValueKey('ai-backup-private'),
-                    contentPadding: EdgeInsets.zero,
                     title: Text(strings.aiBackupPrivate),
                     value: _private,
                     onChanged: _busy

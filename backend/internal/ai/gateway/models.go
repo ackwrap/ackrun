@@ -92,13 +92,14 @@ func fetchModelsPage(ctx context.Context, client *http.Client, entry Entry, inst
 		Models []struct {
 			Name string `json:"name"`
 		} `json:"models"`
-		More bool `json:"has_more"`
+		NextPageToken string `json:"nextPageToken"`
+		More          bool   `json:"has_more"`
 	}
 	if len(data) > limit || json.Unmarshal(data, &page) != nil || (page.Data == nil && page.Models == nil) {
 		return empty, resp.StatusCode, "AI_MODELS_FORMAT"
 	}
 	seen := make(map[string]bool)
-	result := model.AIModels{Instance: instance, IDs: []string{}, More: page.More}
+	result := model.AIModels{Instance: instance, IDs: []string{}, More: page.More || page.NextPageToken != ""}
 	rawIDs := make([]string, 0, len(page.Data)+len(page.Models))
 	for _, item := range page.Data {
 		rawIDs = append(rawIDs, item.ID)
@@ -159,6 +160,8 @@ func ProbeProvider(parent context.Context, entry Entry) model.AIProviderTestResu
 		LatencyMs:  time.Since(started).Milliseconds(),
 		StatusCode: statusCode,
 		ModelCount: len(models.IDs),
+		Models:     models.IDs,
+		More:       models.More,
 		Code:       code,
 	}
 }

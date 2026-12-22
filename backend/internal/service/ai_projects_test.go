@@ -86,7 +86,7 @@ func TestAIProjectLifecycle(t *testing.T) {
 
 func TestAIProjectEnvironmentValidation(t *testing.T) {
 	svc, _ := newWorkbenchFixture(t)
-	p := model.AIProject{Environment: "wsl:Ubuntu", Name: "Sample", Directory: "/home/demo/app", Client: "gemini"}
+	p := model.AIProject{Environment: "wsl:Ubuntu", Name: "Sample", Directory: "/home/demo/app", Client: "agy"}
 	for _, bad := range []string{"relative", "C:\\demo", "/a;other", "/app\nnext"} {
 		p2 := p
 		p2.Directory = bad

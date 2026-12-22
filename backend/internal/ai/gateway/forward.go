@@ -60,8 +60,8 @@ func inferClientLabel(r *http.Request) string {
 		return "claude-desktop"
 	case strings.Contains(ua, "claude"):
 		return "claude-code"
-	case strings.Contains(ua, "gemini"):
-		return "gemini-cli"
+	case strings.Contains(ua, "antigravity") || strings.HasPrefix(ua, "agy/"):
+		return "agy"
 	case strings.Contains(ua, "opencode"):
 		return "opencode"
 	case strings.Contains(ua, "cursor"):
@@ -174,8 +174,8 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 		switch clientID {
 		case "claude":
 			log.Client = "claude-code"
-		case "gemini":
-			log.Client = "gemini-cli"
+		case "agy":
+			log.Client = "agy"
 		case "codex", "opencode", "claude-desktop", "cursor", "copilot":
 			log.Client = clientID
 		}

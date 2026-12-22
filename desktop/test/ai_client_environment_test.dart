@@ -6,6 +6,35 @@ import 'package:ackwrap_desktop/ai_workbench/ai_client_integrator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Antigravity override is scoped to a managed project launch', () {
+    const request = AiProjectLaunch(
+      environment: 'native',
+      directory: r'C:\work\demo',
+      executable: r'C:\tools\agy.exe',
+      client: AiCliClient.antigravity,
+      agyModel: 'test-model',
+      model: 'ackwrap-project-demo',
+    );
+    expect(request.arguments.first, '--settings');
+    final settings = jsonDecode(request.arguments[1]);
+    expect(settings['modelProvider'], 'gemini');
+    expect(
+      settings['customModelsConfig']['customModels']['ackwrap-project-demo']['modelName'],
+      'ackwrap-project-demo',
+    );
+    expect(request.arguments.last, 'ackwrap-project-demo');
+    expect(request.windowsArguments().last, contains('ackwrap-launch.env'));
+    expect(request.posixCommand, contains('/bin/sh'));
+    const official = AiProjectLaunch(
+      environment: 'native',
+      directory: '/tmp/project',
+      executable: '/usr/bin/agy',
+      client: AiCliClient.antigravity,
+    );
+    expect(official.arguments, isEmpty);
+    expect(official.posixCommand, ['/usr/bin/agy']);
+  });
+
   test(
     'Manual WSL inventory accepts UTF-16LE or UTF-8, removing invalid names',
     () {
@@ -66,7 +95,7 @@ void main() {
       () => args(AiCliClient.codex, uuid, model: ''),
       throwsFormatException,
     );
-    expect(() => args(AiCliClient.geminiCli, uuid), throwsFormatException);
+    expect(() => args(AiCliClient.antigravity, uuid), throwsFormatException);
     expect(() => args(AiCliClient.openCode, uuid), throwsFormatException);
     expect(
       () => args(AiCliClient.claudeCode, 'ses_aAbBcCdD'),
@@ -161,8 +190,8 @@ void main() {
         () => const AiProjectLaunch(
           environment: 'wsl:--exec',
           directory: '/demo',
-          client: AiCliClient.geminiCli,
-          executable: '/usr/bin/gemini',
+          client: AiCliClient.antigravity,
+          executable: '/usr/bin/agy',
         ).windowsArguments(),
         throwsFormatException,
       );
@@ -205,7 +234,7 @@ void main() {
       expect(await native.restore(s.client), isTrue);
       expect(wsl.matchesManagedFiles(s.client), isTrue);
       expect(native.matchesManagedFiles(s.client), isNull);
-      final f = File(s.configPath);
+      final f = File((await wsl.inspect(s.client)).configPath);
       final original = await f.readAsString();
       await f.writeAsString('$original\n');
       expect(wsl.matchesManagedFiles(s.client), isFalse);

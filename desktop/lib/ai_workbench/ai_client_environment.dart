@@ -13,10 +13,12 @@ class AiProjectLaunch {
     this.model = '',
     this.effort = '',
     this.resumeID = '',
+    this.agyModel,
   });
 
   final String environment, directory, executable, model, effort, resumeID;
   final AiCliClient client;
+  final String? agyModel;
   static final _unsafe = RegExp(r'[\x00-\x1f\x7f;"]');
   static final _alias = RegExp(r'^ackwrap-project-[A-Za-z0-9_-]+$');
 
@@ -51,6 +53,33 @@ class AiProjectLaunch {
                     client == AiCliClient.claudeCode) ||
                 !const {'low', 'medium', 'high', 'xhigh'}.contains(effort)))) {
       throw const FormatException('Invalid project settings');
+    }
+    if (agyModel != null) {
+      final selected = model.isEmpty ? agyModel! : model;
+      if (client != AiCliClient.antigravity ||
+          resumeID.isNotEmpty ||
+          (selected.isNotEmpty &&
+              !AiClientIntegrator.validAgyModel(selected))) {
+        throw const FormatException('Invalid Antigravity selection');
+      }
+      return [
+        '--settings',
+        jsonEncode({
+          'modelProvider': 'gemini',
+          if (selected.isNotEmpty) ...{
+            'model': selected,
+            'customModelsConfig': {
+              'customModels': {
+                selected: {
+                  'apiProvider': 'API_PROVIDER_GOOGLE_GEMINI',
+                  'modelName': selected,
+                },
+              },
+            },
+          },
+        }),
+        if (selected.isNotEmpty) ...['--model', selected],
+      ];
     }
     return [
       ..._resumeArguments,
@@ -121,6 +150,26 @@ class AiProjectLaunch {
     }
   }
 
+  // Read only the two named variables in the child. Never source the file as
+  // shell code or put a key into arguments, history or the parent environment.
+  List<String> get posixCommand => [
+    if (agyModel != null) ...[
+      '/bin/sh',
+      '-c',
+      r'''unset GEMINI_API_KEY GOOGLE_GEMINI_BASE_URL
+while IFS= read -r line; do
+  case "$line" in
+    GEMINI_API_KEY=*|GOOGLE_GEMINI_BASE_URL=*) export "$line" ;;
+  esac
+done < "$HOME/.gemini/antigravity-cli/ackwrap-launch.env"
+[ -n "$GEMINI_API_KEY" ] && [ -n "$GOOGLE_GEMINI_BASE_URL" ] || exit 1
+exec "$@"''',
+      'agy',
+    ],
+    executable,
+    ...arguments,
+  ];
+
   List<String> windowsArguments() {
     validate(windows: true);
     final config = openCodeConfig;
@@ -138,14 +187,42 @@ class AiProjectLaunch {
           '/usr/bin/env',
           'OPENCODE_CONFIG_CONTENT=$config',
         ],
-        executable,
-        ...arguments,
+        ...posixCommand,
       ];
     }
     // Only the detected executable and validated CLI arguments enter
     // PowerShell. The project directory stays a separate Terminal option.
     String quote(String s) => "'${s.replaceAll("'", "''")}'";
     final invocation = [executable, ...arguments].map(quote).join(' ');
+    if (agyModel != null) {
+      // Windows PowerShell passes the JSON to a native process through its
+      // legacy argument binder. Protect inner quotes independently of the path.
+      final args = arguments
+          .map((s) => quote(s.replaceAll('"', r'\"')))
+          .join(' ');
+      final script =
+          r'''$f = Join-Path $HOME '.gemini\antigravity-cli\ackwrap-launch.env'
+$vars = @{}
+foreach ($line in [IO.File]::ReadAllLines($f)) {
+  if ($line -cmatch '^(GEMINI_API_KEY|GOOGLE_GEMINI_BASE_URL)=(.+)$') { $vars[$Matches[1]] = $Matches[2] }
+}
+if (!$vars.GEMINI_API_KEY -or !$vars.GOOGLE_GEMINI_BASE_URL) { throw 'Missing Antigravity launch settings' }
+$env:GEMINI_API_KEY = $vars.GEMINI_API_KEY
+$env:GOOGLE_GEMINI_BASE_URL = $vars.GOOGLE_GEMINI_BASE_URL
+'''
+          '& ${quote(executable)} $args';
+      return [
+        'new-tab',
+        '--startingDirectory',
+        directory,
+        '--',
+        'powershell.exe',
+        '-NoLogo',
+        '-NoProfile',
+        '-Command',
+        script,
+      ];
+    }
     return [
       'new-tab',
       '--startingDirectory',
@@ -339,8 +416,7 @@ class AiClientPlatform {
         '/usr/bin/env',
         'OPENCODE_CONFIG_CONTENT=${request.openCodeConfig}',
       ],
-      request.executable,
-      ...request.arguments,
+      ...request.posixCommand,
     ];
     if (Platform.isMacOS) {
       const script =

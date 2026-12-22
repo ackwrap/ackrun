@@ -171,33 +171,7 @@ List<AiDiscoveredSubscription> scanLocalSubscriptions({
     }
   }
 
-  // 3. Gemini CLI (~/.gemini/oauth_creds.json)
-  final geminiPath = _joinPath(home, ['.gemini', 'oauth_creds.json']);
-  final geminiJson = _readJsonFile(geminiPath);
-  if (geminiJson != null) {
-    final access = (geminiJson['access_token'] as String? ?? '').trim();
-    if (access.isNotEmpty) {
-      final expMs = (geminiJson['expiry_date'] as num?)?.toInt() ?? 0;
-      found.add(
-        AiDiscoveredSubscription(
-          sourceId: 'gemini',
-          kind: 'cli_gemini',
-          displayName: 'Gemini CLI',
-          accountName: 'Gemini CLI OAuth',
-          accountHint: 'Google OAuth',
-          configPath: geminiPath,
-          suggestedProviderName: 'Google Gemini',
-          suggestedProtocol: 'gemini',
-          suggestedBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-          secretPayload: access,
-          expiresAt: expMs,
-          suggestedModels: const ['gemini-2.5-pro', 'gemini-2.5-flash'],
-        ),
-      );
-    }
-  }
-
-  // 4. GitHub Copilot (~/.config/github-copilot/apps.json or hosts.json)
+  // 3. GitHub Copilot (~/.config/github-copilot/apps.json or hosts.json)
   for (final fileName in const ['apps.json', 'hosts.json']) {
     final copilotPath = _joinPath(home, ['.config', 'github-copilot', fileName]);
     final copilotJson = _readJsonFile(copilotPath);

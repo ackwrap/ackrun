@@ -35,9 +35,9 @@ extension _AiReminderPanel on _AiWorkbenchPageState {
       );
     }
 
-    Widget toggle(String key, String name) => SwitchListTile.adaptive(
+    Widget toggle(String key, String name) => _aiSwitch(
+      context,
       key: ValueKey('ai-alert-$key'),
-      contentPadding: EdgeInsets.zero,
       value: prefs[key] == true,
       title: Text(name),
       onChanged: _busy ? null : (v) => change(key, v),

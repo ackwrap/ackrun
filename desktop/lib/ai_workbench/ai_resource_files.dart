@@ -36,7 +36,7 @@ String _resourcePath(
     AiCliClient.codex => '.codex',
     AiCliClient.claudeCode => '.claude',
     AiCliClient.claudeDesktop => '.config/Claude',
-    AiCliClient.geminiCli => '.gemini',
+    AiCliClient.antigravity => project ? '.agents' : '.gemini/config',
     AiCliClient.openCode => project ? '.opencode' : '.config/opencode',
     AiCliClient.cursorCli => '.cursor',
     AiCliClient.copilotCli => '.copilot',
@@ -51,11 +51,12 @@ String _resourcePath(
           ? '$folder/agents/$name.toml'
           : '$folder/agents/$name.md',
     'rule' when client == AiCliClient.claudeCode => '.claude/rules/$name.md',
+    'instruction' when client == AiCliClient.antigravity =>
+      project ? 'GEMINI.md' : '.gemini/GEMINI.md',
     'instruction' =>
       (project ? '' : '$folder/') +
           switch (client) {
             AiCliClient.claudeCode || AiCliClient.claudeDesktop => 'CLAUDE.md',
-            AiCliClient.geminiCli => 'GEMINI.md',
             _ => 'AGENTS.md',
           },
     'mcp' => switch (client) {
@@ -63,7 +64,7 @@ String _resourcePath(
       AiCliClient.claudeDesktop =>
         project ? '.mcp.json' : '.config/Claude/claude_desktop_config.json',
       AiCliClient.codex => '.codex/config.toml',
-      AiCliClient.geminiCli => '.gemini/settings.json',
+      AiCliClient.antigravity => '$folder/mcp_config.json',
       AiCliClient.openCode =>
         project ? 'opencode.json' : '$folder/opencode.json',
       AiCliClient.cursorCli => '.cursor/mcp.json',

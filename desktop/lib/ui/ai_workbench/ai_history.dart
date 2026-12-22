@@ -410,7 +410,7 @@ class _AiRequestsState extends State<_AiRequests> {
         .substring(0, 19)
         .replaceAll('T', ' ');
     final steps = List<String>.from(r['decision_steps'] ?? []);
-    return showDialog<void>(
+    return _showAiDialog<void>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text(strings.aiRequestDetailTitle),
@@ -595,7 +595,7 @@ class _AiRequestsState extends State<_AiRequests> {
       description: strings.aiRequestHint,
       actions: [
         if (compact)
-          AckwrapActionButton(
+          _aiAction(
             label: strings.aiDetails,
             icon: Icons.arrow_forward,
             onPressed: widget.onAll,
@@ -921,7 +921,7 @@ class _AiQuotasCard extends StatelessWidget {
       title: strings.aiQuotasTitle,
       description: strings.aiQuotasHint,
       actions: [
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-quotas-check'),
           label: strings.aiQuotasCheck,
           icon: Icons.data_usage_rounded,
@@ -1074,7 +1074,7 @@ class _AiBudgetSettingsCardState extends State<_AiBudgetSettingsCard> {
     title: strings.aiBudgetSettings,
     description: strings.aiPriceNote,
     actions: [
-      AckwrapActionButton(
+      _aiAction(
         label: strings.aiSaveSettings,
         icon: Icons.save_outlined,
         onPressed: widget.busy ? null : _submit,

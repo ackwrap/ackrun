@@ -591,6 +591,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}
+	// The Gemini SDK sends a generic User-Agent. The managed CLI gets a
+	// dedicated path, after authentication and before client-plan selection.
+	if strings.HasPrefix(r.URL.Path, "/agy/v1beta/") {
+		r = r.Clone(r.Context())
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/agy")
+		r.URL.RawPath = ""
+		r.Header.Set("X-Ackwrap-Client", "agy")
+	}
 	if wantsResponsesWebSocket(r) {
 		s.serveResponsesWebSocket(w, r)
 		return

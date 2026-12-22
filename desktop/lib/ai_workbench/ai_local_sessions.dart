@@ -22,13 +22,18 @@ class AiLocalSessionEntry {
   final String filePath;
 }
 
-String _readBoundedHead(File file, {int maxBytes = 64 * 1024}) {
+String _readBoundedHead(
+  File file, {
+  int maxBytes = 64 * 1024,
+  bool tail = false,
+}) {
   RandomAccessFile? raf;
   try {
     raf = file.openSync();
     final len = raf.lengthSync();
     final toRead = len < maxBytes ? len : maxBytes;
     if (toRead <= 0) return '';
+    if (tail) raf.setPositionSync(len - toRead);
     final bytes = raf.readSync(toRead);
     return utf8.decode(bytes, allowMalformed: true);
   } catch (_) {
@@ -40,10 +45,63 @@ String _readBoundedHead(File file, {int maxBytes = 64 * 1024}) {
   }
 }
 
-String _cleanSnippet(String raw) {
-  final singleLine = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (singleLine.length <= 100) return singleLine;
-  return '${singleLine.substring(0, 99)}…';
+final _idOnly = RegExp(
+  r'^(?:rollout-.*-)?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$|^ses_[a-z0-9]+$',
+  caseSensitive: false,
+);
+final _context = RegExp(
+  r'<(environment_context|permissions instructions|app-context|system-reminder|local-command-caveat|local-command-stdout|turn_aborted|user_shell_command|ide_opened_file|ide_selection)\b[^>]*>[\s\S]*?</\1>',
+  caseSensitive: false,
+);
+String _cleanSnippet(Object? raw) {
+  if (raw is! String) return '';
+  var s = raw.trim();
+  if (s.startsWith('# AGENTS.md instructions') ||
+      s.startsWith('<INSTRUCTIONS>')) {
+    return '';
+  }
+  s = s.replaceAll(_context, ' ').trim();
+  final marker = RegExp(
+    r'^#{1,4}\s*My request(?: for Codex)?\s*:\s*',
+    multiLine: true,
+    caseSensitive: false,
+  ).firstMatch(s);
+  if (marker != null) s = s.substring(marker.end).trim();
+  if (s.startsWith('<') ||
+      s.startsWith('# Files mentioned') ||
+      s.startsWith('# Context from my IDE') ||
+      _idOnly.hasMatch(s)) {
+    return '';
+  }
+  final line = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return line.length <= 100
+      ? line
+      : '${String.fromCharCodes(line.runes.take(99))}…';
+}
+
+// Codex appends renames to this file. Follow the last usable name per ID.
+// Reference: yetone/magpie internal/sessions/codex_titles.go @ 3b79fa0 (MIT).
+Map<String, String> _codexTitles(Directory dir) {
+  final file = File('${dir.path}${Platform.pathSeparator}session_index.jsonl');
+  final titles = <String, String>{};
+  if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
+      FileSystemEntityType.file) {
+    return titles;
+  }
+  final raw = _readBoundedHead(file, maxBytes: 8 << 20, tail: true);
+  for (final line in const LineSplitter().convert(raw)) {
+    try {
+      final row = jsonDecode(line);
+      if (row is! Map || row['id'] is! String) continue;
+      final title = _cleanSnippet(row['thread_name']);
+      if (title.isNotEmpty && title != row['id']) {
+        titles[(row['id'] as String).toLowerCase()] = title;
+      }
+    } on FormatException {
+      continue;
+    }
+  }
+  return titles;
 }
 
 String _baseName(String path) {
@@ -58,7 +116,10 @@ String _extractText(Object? content) {
   if (content is List) {
     final buf = StringBuffer();
     for (final item in content) {
-      if (item is Map) {
+      if (item is Map &&
+          (item['type'] == null ||
+              item['type'] == 'text' ||
+              item['type'] == 'input_text')) {
         final t = item['text'];
         if (t is String && t.trim().isNotEmpty) {
           if (buf.isNotEmpty) buf.write(' ');
@@ -77,8 +138,10 @@ List<AiLocalSessionEntry> scanLocalNativeSessions({
   Directory? homeDirectoryOverride,
   String query = '',
   int maxFiles = 200,
+  String untitled = 'Untitled session',
 }) {
-  final home = homeDirectoryOverride?.path ??
+  final home =
+      homeDirectoryOverride?.path ??
       Platform.environment['USERPROFILE'] ??
       Platform.environment['HOME'] ??
       '';
@@ -89,121 +152,149 @@ List<AiLocalSessionEntry> scanLocalNativeSessions({
       : home;
 
   final results = <AiLocalSessionEntry>[];
-  var scanned = 0;
-
-  void collectJsonl(Directory dir, String client) {
-    if (!dir.existsSync() || scanned >= maxFiles) return;
+  if (maxFiles <= 0) return const [];
+  final codex = Directory('$root$sep.codex');
+  final names = _codexTitles(codex);
+  final seen = <(String, String)>{};
+  final candidates = <({File file, String client, int time})>[];
+  void add(Directory dir, String client, String ext) {
+    if (!dir.existsSync()) return;
     try {
-      for (final entity in dir.listSync(recursive: true, followLinks: false)) {
-        if (scanned >= maxFiles) break;
-        if (entity is! File || !entity.path.endsWith('.jsonl')) continue;
-        scanned++;
-        final head = _readBoundedHead(entity);
-        if (head.isEmpty) continue;
-        final mtime = entity.statSync().modified.millisecondsSinceEpoch;
-        var sessionId = _baseName(entity.path).replaceFirst('.jsonl', '');
-        var cwd = '';
-        var title = '';
-        for (final line in const LineSplitter().convert(head)) {
-          if (line.trim().isEmpty) continue;
-          try {
-            final obj = jsonDecode(line);
-            if (obj is! Map) continue;
-            if (obj['type'] == 'session_meta' && obj['payload'] is Map) {
-              final p = obj['payload'] as Map;
-              if (p['id'] is String && (p['id'] as String).isNotEmpty) {
-                sessionId = p['id'] as String;
-              }
-              if (p['cwd'] is String && cwd.isEmpty) cwd = p['cwd'] as String;
-            }
-            if (obj['cwd'] is String && cwd.isEmpty) {
-              cwd = obj['cwd'] as String;
-            }
-            if (obj['sessionId'] is String &&
-                (obj['sessionId'] as String).isNotEmpty) {
-              sessionId = obj['sessionId'] as String;
-            }
-            if (title.isEmpty) {
-              // Codex response_item or Claude user message
-              if (obj['type'] == 'user' && obj['message'] is Map) {
-                final txt = _extractText((obj['message'] as Map)['content']);
-                if (txt.isNotEmpty) title = _cleanSnippet(txt);
-              } else if (obj['type'] == 'response_item' &&
-                  obj['payload'] is Map) {
-                final p = obj['payload'] as Map;
-                if (p['role'] == 'user') {
-                  final txt = _extractText(p['content']);
-                  if (txt.isNotEmpty) title = _cleanSnippet(txt);
-                }
-              } else if (obj['role'] == 'user') {
-                final txt = _extractText(obj['content']);
-                if (txt.isNotEmpty) title = _cleanSnippet(txt);
-              }
-            }
-            if (title.isNotEmpty && cwd.isNotEmpty) break;
-          } catch (_) {
-            continue;
-          }
-        }
-        results.add(
-          AiLocalSessionEntry(
+      for (final entry in dir.listSync(recursive: true, followLinks: false)) {
+        if (entry is! File || !entry.path.endsWith(ext)) continue;
+        final stat = entry.statSync();
+        if (stat.size > 0) {
+          candidates.add((
+            file: entry,
             client: client,
-            sessionId: sessionId,
-            title: title.isEmpty ? sessionId : title,
-            projectName: _baseName(cwd),
-            updatedAtMs: mtime,
-            filePath: entity.path,
-          ),
-        );
+            time: stat.modified.millisecondsSinceEpoch,
+          ));
+        }
       }
-    } catch (_) {}
+    } on FileSystemException {
+      return;
+    }
   }
 
-  void collectOpenCode(Directory dir) {
-    if (!dir.existsSync() || scanned >= maxFiles) return;
-    try {
-      for (final entity in dir.listSync(recursive: true, followLinks: false)) {
-        if (scanned >= maxFiles) break;
-        if (entity is! File || !entity.path.endsWith('.json')) continue;
-        scanned++;
-        final raw = _readBoundedHead(entity, maxBytes: 32 * 1024);
-        if (raw.isEmpty) continue;
-        try {
-          final obj = jsonDecode(raw);
-          if (obj is! Map) continue;
-          final id = (obj['id'] as String? ?? '').trim();
-          if (id.isEmpty) continue;
-          final title = _cleanSnippet((obj['title'] as String? ?? '').trim());
-          final dirPath = (obj['directory'] as String? ?? '').trim();
-          final timeMap = obj['time'] is Map ? obj['time'] as Map : const {};
-          final updated = (timeMap['updated'] as num?)?.toInt() ??
-              entity.statSync().modified.millisecondsSinceEpoch;
-          results.add(
-            AiLocalSessionEntry(
-              client: 'opencode',
-              sessionId: id,
-              title: title.isEmpty ? id : title,
-              projectName: _baseName(dirPath),
-              updatedAtMs: updated,
-              filePath: entity.path,
-            ),
-          );
-        } catch (_) {}
-      }
-    } catch (_) {}
-  }
-
-  collectJsonl(Directory('$root$sep.codex${sep}sessions'), 'codex');
-  collectJsonl(Directory('$root$sep.claude${sep}projects'), 'claude-code');
-  collectOpenCode(
+  add(Directory('${codex.path}${sep}sessions'), 'codex', '.jsonl');
+  add(Directory('$root$sep.claude${sep}projects'), 'claude-code', '.jsonl');
+  add(
     Directory(
       '$root$sep.local${sep}share${sep}opencode${sep}storage${sep}session',
     ),
+    'opencode',
+    '.json',
   );
-  collectOpenCode(Directory('$root$sep.config${sep}opencode${sep}sessions'));
+  add(
+    Directory('$root$sep.config${sep}opencode${sep}sessions'),
+    'opencode',
+    '.json',
+  );
+  candidates.sort((a, b) => b.time.compareTo(a.time));
+  for (final entry in candidates.take(maxFiles)) {
+    final entity = entry.file;
+    final client = entry.client;
+    var updated = entry.time;
+    var cwd = '';
+    var id = _baseName(entity.path).replaceFirst(RegExp(r'\.jsonl?$'), '');
+    if (id.length >= 36 && _idOnly.hasMatch(id)) {
+      id = id.substring(id.length - 36);
+    }
+    var title = '';
+    var first = '';
+    if (client == 'opencode') {
+      try {
+        final obj = jsonDecode(_readBoundedHead(entity));
+        if (obj is! Map || obj['id'] is! String) continue;
+        id = obj['id'];
+        title = _cleanSnippet(obj['title']);
+        if (obj['directory'] is String) cwd = obj['directory'];
+        if (obj['time'] case {'updated': num t}) updated = t.toInt();
+      } on FormatException {
+        continue;
+      }
+    } else {
+      final codexClient = client == 'codex';
+      void scan(String raw) {
+        for (final line in const LineSplitter().convert(raw)) {
+          if (line.isEmpty) continue;
+          try {
+            final row = jsonDecode(line);
+            if (row is! Map) continue;
+            final payload = row['payload'];
+            if (row['type'] == 'session_meta' && payload is Map) {
+              if (payload['id'] is String && payload['id'] != '') {
+                id = payload['id'];
+              }
+              if (payload['cwd'] is String) cwd = payload['cwd'];
+            }
+            if (row['sessionId'] is String && row['sessionId'] != '') {
+              id = row['sessionId'];
+            }
+            if (cwd.isEmpty && row['cwd'] is String) cwd = row['cwd'];
+            if (codexClient) {
+              title = names[id.toLowerCase()] ?? '';
+              if (title.isNotEmpty && cwd.isNotEmpty) break;
+            } else if (row['type'] == 'custom-title') {
+              final name = _cleanSnippet(row['customTitle']);
+              if (name.isNotEmpty) title = name;
+            }
+            if (first.isNotEmpty || row['isMeta'] == true) continue;
+            final value = switch (row) {
+              {
+                'type': 'event_msg',
+                'payload': {'type': 'user_message', 'message': final message},
+              } =>
+                message,
+              {
+                'type': 'response_item',
+                'payload': {'role': 'user', 'content': final content},
+              } =>
+                content,
+              {'type': 'user', 'message': {'content': final content}} =>
+                content,
+              {'role': 'user', 'content': final content} => content,
+              _ => null,
+            };
+            if (value != null) first = _cleanSnippet(_extractText(value));
+            if (codexClient && first.isNotEmpty && cwd.isNotEmpty) break;
+          } on FormatException {
+            continue;
+          }
+        }
+      }
 
+      final head = _readBoundedHead(entity, maxBytes: 256 << 10);
+      if (head.isEmpty) continue;
+      scan(head);
+      if ((!codexClient || title.isEmpty && first.isEmpty) &&
+          entity.statSync().size > 256 << 10) {
+        scan(_readBoundedHead(entity, maxBytes: 64 << 10, tail: true));
+      }
+    }
+    if (id.isEmpty || !seen.add((client, id))) continue;
+    if (title.isEmpty || title == id) title = first;
+    if (title.isEmpty || title == id) title = untitled;
+    results.add(
+      AiLocalSessionEntry(
+        client: client,
+        sessionId: id,
+        title: title,
+        projectName: _baseName(cwd),
+        updatedAtMs: updated,
+        filePath: entity.path,
+      ),
+    );
+  }
   results.sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
 
+  return filterLocalSessions(results, query);
+}
+
+List<AiLocalSessionEntry> filterLocalSessions(
+  List<AiLocalSessionEntry> results,
+  String query,
+) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return results;
   return results

@@ -59,6 +59,6 @@ func (*AIGateway) Authorize(context.Context, model.AIAuthorization) (map[string]
 func (*AIGateway) Quotas(context.Context) (model.AIQuotas, string) {
 	return model.AIQuotas{}, "AI_UNAVAILABLE"
 }
-func (*AIGateway) TestProvider(context.Context, string) (model.AIProviderTestResult, string) {
+func (*AIGateway) TestProvider(context.Context, string, ...bool) (model.AIProviderTestResult, string) {
 	return model.AIProviderTestResult{}, "AI_UNAVAILABLE"
 }

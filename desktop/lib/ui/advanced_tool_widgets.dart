@@ -91,6 +91,7 @@ class AdvancedEditDialog<T> extends StatefulWidget {
     this.canSubmit = true,
     this.variant = AckwrapButtonVariant.primary,
     this.size = AckwrapDialogSize.medium,
+    this.actionSize = AckwrapButtonSize.action,
   });
 
   final String title;
@@ -101,6 +102,7 @@ class AdvancedEditDialog<T> extends StatefulWidget {
   final bool canSubmit;
   final AckwrapButtonVariant variant;
   final AckwrapDialogSize size;
+  final AckwrapButtonSize actionSize;
 
   @override
   State<AdvancedEditDialog<T>> createState() => _AdvancedEditDialogState<T>();
@@ -150,10 +152,12 @@ class _AdvancedEditDialogState<T> extends State<AdvancedEditDialog<T>> {
       ),
       actions: [
         AckwrapActionButton(
+          size: widget.actionSize,
           label: strings.cancel,
           onPressed: _saving ? null : () => Navigator.pop(context),
         ),
         AckwrapActionButton(
+          size: widget.actionSize,
           label: _saving ? strings.working : (widget.label ?? strings.save),
           variant: widget.variant,
           onPressed: _saving || !widget.canSubmit ? null : _submit,

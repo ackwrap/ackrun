@@ -22,7 +22,7 @@ func TestAISessionReportSnapshot(t *testing.T) {
 	}
 	record(model.AIRequest{Path: "/internal/intent", Status: 200, Client: "intent-classifier"})
 	record(model.AIRequest{Client: "codex", Status: 200})
-	record(model.AIRequest{Client: "gemini-cli", SessionKey: "other", Status: 502})
+	record(model.AIRequest{Client: "agy", SessionKey: "other", Status: 502})
 	for i := 0; i < 3; i++ {
 		record(model.AIRequest{Client: "codex", ProjectID: "p", SessionKey: fmt.Sprint(i), Status: 200})
 	}

@@ -5,6 +5,72 @@ import 'package:ackwrap_desktop/ai_workbench/ai_local_sessions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Codex renames, context wrappers, large records and missing titles', () {
+    final home = Directory.systemTemp.createTempSync('title_index_');
+    addTearDown(() => home.deleteSync(recursive: true));
+    final dir = Directory('${home.path}/.codex/sessions')
+      ..createSync(recursive: true);
+    const id = '00000000-abcd-1234-5678-0123456789ab';
+    File('${home.path}/.codex/session_index.jsonl').writeAsStringSync(
+      [
+        jsonEncode({'id': id, 'thread_name': 'old'}),
+        jsonEncode({'id': id, 'thread_name': '设置页面排版'}),
+        '{"id":',
+      ].join('\n'),
+    );
+    void write(String name, List<Object> rows) {
+      File('${dir.path}/rollout-2026-11-14T15-35-34-$name.jsonl')
+          .writeAsStringSync(
+            [
+              {
+                'type': 'session_meta',
+                'payload': {'id': name, 'cwd': '/example/demo'},
+              },
+              ...rows,
+            ].map(jsonEncode).join('\n'),
+          );
+    }
+
+    write(id, [
+      {
+        'type': 'event_msg',
+        'payload': {'type': 'user_message', 'message': 'ignore'},
+      },
+    ]);
+    write('two', [
+      {
+        'role': 'user',
+        'content': '<environment_context>not a title</environment_context>',
+      },
+      {
+        'role': 'user',
+        'content': '# AGENTS.md instructions for demo\n<INSTRUCTIONS>not a title</INSTRUCTIONS>',
+      },
+      {'role': 'developer', 'content': 'x' * 76000},
+      {
+        'type': 'event_msg',
+        'payload': {
+          'type': 'user_message',
+          'message':
+              '# Files mentioned by the user:\nabc.png\n## My request:\n修复标题显示',
+        },
+      },
+    ]);
+    write('three', [
+      {'role': 'user', 'content': id},
+    ]);
+    final sessions = scanLocalNativeSessions(
+      homeDirectoryOverride: home,
+      untitled: '未命名会话',
+    );
+    expect(
+      sessions.map((e) => e.title),
+      unorderedEquals(['设置页面排版', '修复标题显示', '未命名会话']),
+    );
+    expect(filterLocalSessions(sessions, '排版').single.sessionId, id);
+    expect(filterLocalSessions(sessions, 'environment_context'), isEmpty);
+  });
+
   test('Phase 17: opt-in local native session indexer scans Codex, Claude, and OpenCode with keyword filter', () {
     final home = Directory.systemTemp.createTempSync('ackwrap_p17_sess_');
     addTearDown(() => home.deleteSync(recursive: true));

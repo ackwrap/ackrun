@@ -263,7 +263,7 @@ void _desktopOperationsTests() {
       expect(alerts['system'], isNull);
       await tap('ai-backup-export');
       bool selected(String kind) => tester
-          .widget<FilterChip>(find.byKey(ValueKey('ai-export-$kind')))
+          .widget<AckwrapChoice>(find.byKey(ValueKey('ai-export-$kind')))
           .selected;
       expect(find.text('${strings.aiBackupProvider} · 2'), findsOneWidget);
       await tap('ai-export-provider');

@@ -1,8 +1,4 @@
-import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
-
-import '../../l10n/desktop_language.dart';
-import '../advanced_tool_widgets.dart';
+part of 'ai_workbench_page.dart';
 
 class AiModelCatalog extends StatefulWidget {
   const AiModelCatalog({
@@ -79,7 +75,7 @@ class _AiModelCatalogState extends State<AiModelCatalog> {
       title: strings.aiModels,
       description: ids == null ? strings.aiModelsHint : strings.aiModelsNote,
       actions: [
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-load-models'),
           label: ids == null ? strings.aiLoadModels : strings.aiReloadModels,
           icon: ids == null ? Icons.cloud_download_outlined : Icons.refresh,

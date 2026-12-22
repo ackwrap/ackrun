@@ -135,8 +135,8 @@ func normalizeClientID(raw string) string {
 		return "claude"
 	case v == "codex" || strings.Contains(v, "codex"):
 		return "codex"
-	case v == "gemini" || strings.Contains(v, "gemini"):
-		return "gemini"
+	case v == "agy" || strings.Contains(v, "antigravity"):
+		return "agy"
 	case v == "opencode" || strings.Contains(v, "opencode"):
 		return "opencode"
 	case v == "cursor" || strings.Contains(v, "cursor"):

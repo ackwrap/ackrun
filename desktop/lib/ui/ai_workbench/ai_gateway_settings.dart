@@ -28,7 +28,7 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
                 ),
                 if (running) _tag(context, endpoint),
                 if (running && _key != null)
-                  AckwrapActionButton(
+                  _aiAction(
                     label: strings.aiAccess,
                     icon: Icons.key_rounded,
                     variant: AckwrapButtonVariant.primary,
@@ -49,7 +49,7 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
         title: strings.aiKeysTitle,
         description: strings.aiKeysHint,
         actions: [
-          AckwrapActionButton(
+          _aiAction(
             key: const ValueKey('ai-gateway-key-create'),
             label: strings.aiKeyCreate,
             icon: Icons.add,
@@ -90,9 +90,7 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
             ) as Map,
           );
           _refresh();
-          return res['warmup'] is Map
-              ? _Row.from(res['warmup'] as Map)
-              : res;
+          return res['warmup'] is Map ? _Row.from(res['warmup'] as Map) : res;
         },
       ),
       _backupSettings(),
@@ -177,7 +175,8 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
             actions: [
               _tag(context, k['prefix'] as String? ?? '—'),
               const SizedBox(width: 8),
-              Switch(
+              _aiSwitch(
+                context,
                 key: ValueKey('ai-gateway-key-toggle-$id'),
                 value: enabled,
                 onChanged: _busy
@@ -262,7 +261,7 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
 
   Future<void> _confirmKeyAction(_Row k, {required bool rotate}) async {
     final title = rotate ? strings.aiKeyRotate : strings.aiRemove;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await _showAiDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text('$title · ${k['name']}'),
@@ -293,7 +292,7 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
   }
 
   Future<void> _openCreateGatewayKey([_Row? existing]) async {
-    final payload = await showDialog<Map<String, Object?>>(
+    final payload = await _showAiDialog<Map<String, Object?>>(
       context: context,
       builder: (_) => _CreateGatewayKeyDialog(existing),
     );
@@ -313,7 +312,7 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
   Future<void> _showCreatedKey(_Row? res) async {
     final created = res?['created_key'] as String?;
     if (mounted && created != null && created.isNotEmpty) {
-      await showDialog<void>(
+      await _showAiDialog<void>(
         context: context,
         builder: (d) => AlertDialog(
           title: Text(strings.aiKeyCreatedTitle),
@@ -430,7 +429,7 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
 
   Future<void> _editRule([int? index]) async {
     final current = index == null ? null : _custom[index];
-    final rule = await showDialog<_Row>(
+    final rule = await _showAiDialog<_Row>(
       context: context,
       builder: (_) => _PrivacyRuleDialog(current),
     );
@@ -467,7 +466,7 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
       title: strings.aiPrivacyTitle,
       description: strings.aiPrivacyHint,
       actions: [
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-privacy-save'),
           label: strings.aiSaveSettings,
           icon: Icons.shield_outlined,
@@ -479,9 +478,9 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          SwitchListTile(
+          _aiSwitch(
+            context,
             key: const ValueKey('ai-privacy-enable'),
-            contentPadding: EdgeInsets.zero,
             value: _enabled,
             onChanged: disabled ? null : (v) => _change(() => _enabled = v),
             title: Text(strings.aiPrivacyEnable),
@@ -544,7 +543,8 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              leading: Switch(
+              leading: _aiSwitch(
+                context,
                 value: rule['enabled'] == true,
                 onChanged: disabled
                     ? null
@@ -569,7 +569,7 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
             ),
           Align(
             alignment: Alignment.centerLeft,
-            child: AckwrapActionButton(
+            child: _aiAction(
               key: const ValueKey('ai-privacy-custom-add'),
               label: strings.aiPrivacyAdd,
               icon: Icons.add,
@@ -616,7 +616,7 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
           ),
           Align(
             alignment: Alignment.centerLeft,
-            child: AckwrapActionButton(
+            child: _aiAction(
               key: const ValueKey('ai-privacy-preview'),
               label: strings.aiPrivacyPreview,
               icon: Icons.visibility_outlined,
@@ -934,7 +934,7 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
         .where((p) => p['enabled'] == true)
         .toList();
     if (enabledProviders.isEmpty) return;
-    final created = await showDialog<_Row>(
+    final created = await _showAiDialog<_Row>(
       context: context,
       builder: (_) => _WarmupRuleDialog(providers: enabledProviders),
     );
@@ -997,7 +997,7 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
       title: strings.aiWarmupTitle,
       description: strings.aiWarmupHint,
       actions: [
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-warmup-add'),
           label: strings.aiWarmupAdd,
           icon: Icons.add,
@@ -1005,7 +1005,7 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
               ? null
               : _addRule,
         ),
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-warmup-save'),
           label: strings.aiSaveSettings,
           icon: Icons.schedule_rounded,
@@ -1017,9 +1017,9 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          SwitchListTile(
+          _aiSwitch(
+            context,
             key: const ValueKey('ai-warmup-enable'),
-            contentPadding: EdgeInsets.zero,
             value: _enabled,
             onChanged: disabled ? null : (v) => setState(() => _enabled = v),
             title: Text(strings.aiWarmupEnable),
@@ -1073,7 +1073,7 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
                   ],
                   actions: [
                     if ((r['id'] as String? ?? '').isNotEmpty)
-                      AckwrapActionButton(
+                      _aiAction(
                         key: ValueKey('ai-warmup-run-${r['id']}'),
                         label: strings.aiWarmupRunNow,
                         icon: Icons.play_arrow_rounded,
@@ -1110,7 +1110,8 @@ class _WarmupRuleDialogState extends State<_WarmupRuleDialog> {
   final _name = TextEditingController();
   late String _providerId = widget.providers.first['id'] as String? ?? '';
   late final _model = TextEditingController(
-    text: List<String>.from(widget.providers.first['models'] ?? []).firstOrNull ??
+    text:
+        List<String>.from(widget.providers.first['models'] ?? []).firstOrNull ??
         '',
   );
   final _schedule = TextEditingController(text: '07:30');

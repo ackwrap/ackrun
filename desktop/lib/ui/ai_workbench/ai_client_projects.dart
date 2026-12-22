@@ -32,14 +32,14 @@ extension _AiClientProjects on _AiWorkbenchPageState {
     final link = switch (client) {
       AiCliClient.codex => 'https://developers.openai.com/codex/cli/',
       AiCliClient.claudeCode => 'https://code.claude.com/docs/en/setup',
-      AiCliClient.geminiCli =>
-        'https://geminicli.com/docs/get-started/installation/',
+      AiCliClient.antigravity =>
+        'https://antigravity.google/docs/getting-started/?tab=cli',
       AiCliClient.openCode => 'https://opencode.ai/docs/',
       AiCliClient.claudeDesktop => 'https://claude.ai/download',
       AiCliClient.cursorCli => 'https://docs.cursor.com/en/cli/overview',
       AiCliClient.copilotCli => 'https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli',
     };
-    return showDialog<void>(
+    return _showAiDialog<void>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text('${client.displayName} · $_environmentLabel'),
@@ -123,8 +123,9 @@ extension _AiClientProjects on _AiWorkbenchPageState {
         _allProjects
             .where(
               (item) =>
-                  item['environment'] == _environment ||
-                  item['pending'] == true,
+                  (item['environment'] == _environment ||
+                      item['pending'] == true) &&
+                  _installedClients.any((c) => c.id == item['client']),
             )
             .toList()
           ..sort((a, b) {
@@ -143,12 +144,14 @@ extension _AiClientProjects on _AiWorkbenchPageState {
       title: strings.aiProjects,
       description: strings.aiProjectsHint,
       actions: [
-        AckwrapActionButton(
+        _aiAction(
           key: const ValueKey('ai-project-add'),
           label: strings.aiProjectAdd,
           icon: Icons.create_new_folder_outlined,
           variant: AckwrapButtonVariant.primary,
-          onPressed: disabled ? null : () => _editProject(),
+          onPressed: disabled || _installedClients.isEmpty
+              ? null
+              : () => _editProject(),
         ),
       ],
       child: Column(
@@ -170,18 +173,17 @@ extension _AiClientProjects on _AiWorkbenchPageState {
                   ..._distributions.map((name) => 'wsl:$name'),
                   _environment,
                 })
-                  ChoiceChip(
+                  AckwrapChoice(
                     key: ValueKey('ai-env-$env'),
                     selected: env == _environment,
-                    label: Text(
-                      env == 'native' ? 'Windows' : 'WSL · ${env.substring(4)}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onSelected: disabled
+                    label: env == 'native'
+                        ? 'Windows'
+                        : 'WSL · ${env.substring(4)}',
+                    onPressed: disabled
                         ? null
-                        : (_) => _changeEnvironment(destination: env),
+                        : () => _changeEnvironment(destination: env),
                   ),
-                AckwrapActionButton(
+                _aiAction(
                   key: const ValueKey('ai-env-refresh'),
                   label: strings.aiWslRefresh,
                   icon: Icons.refresh,
@@ -275,7 +277,7 @@ extension _AiClientProjects on _AiWorkbenchPageState {
                 '${strings.aiProjectLast} · ${_localStamp(last)}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-            AckwrapActionButton(
+            _aiAction(
               key: ValueKey('ai-project-resources-$id'),
               label: strings.aiResources,
               icon: Icons.inventory_2_outlined,
@@ -289,13 +291,13 @@ extension _AiClientProjects on _AiWorkbenchPageState {
                       _go(_Tab.resources);
                     },
             ),
-            AckwrapActionButton(
+            _aiAction(
               key: ValueKey('ai-project-sessions-$id'),
               label: strings.aiSessions,
               icon: Icons.forum_outlined,
               onPressed: disabled ? null : () => _openProjectSessions(id),
             ),
-            AckwrapActionButton(
+            _aiAction(
               key: ValueKey('ai-project-launch-$id'),
               label: _launching == id
                   ? strings.aiProjectLaunching
@@ -314,7 +316,7 @@ extension _AiClientProjects on _AiWorkbenchPageState {
 
   Future<void> _saveProjectChange(_Row project, {bool remove = false}) async {
     if (remove) {
-      final yes = await showDialog<bool>(
+      final yes = await _showAiDialog<bool>(
         context: context,
         builder: (d) => AlertDialog(
           title: Text('${strings.aiProjectRemove} · ${project['name']}'),
@@ -352,10 +354,11 @@ extension _AiClientProjects on _AiWorkbenchPageState {
 
   Future<void> _editProject([_Row? project]) async {
     final env = _environment;
-    final saved = await showDialog<bool>(
+    final saved = await _showAiDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _ProjectEditor(
+        clients: _installedClients,
         project: project,
         environment: env,
         label: _environmentLabel,
@@ -435,6 +438,19 @@ extension _AiClientProjects on _AiWorkbenchPageState {
               ))) {
         throw ApiException(strings.aiProjectConnect);
       }
+      final useAgy =
+          client == AiCliClient.antigravity && status.managedByAckwrap;
+      if (useAgy &&
+          (integrator.matchesManagedFiles(client) != true ||
+              (status.detectedMode == AiClientDetectedMode.gateway &&
+                  (!running ||
+                      !status.dependsOnGateway(_runningPort) ||
+                      !integrator.matchesGateway(
+                        client,
+                        _status['instance'] as String?,
+                      ))))) {
+        throw ApiException(strings.aiProjectConnect);
+      }
       final resumeID = result['resume_id'] as String? ?? '';
       if (resumeSession != null && (!bound || resumeID.isEmpty)) {
         throw ApiException(strings.aiSessionUnavailable);
@@ -445,6 +461,7 @@ extension _AiClientProjects on _AiWorkbenchPageState {
           directory: fresh['directory'],
           client: client,
           executable: status.executablePath,
+          agyModel: useAgy ? status.activeModel : null,
           model: bound ? fresh['launch_model'] : '',
           effort: fresh['reasoning_effort'] ?? '',
           resumeID: resumeSession == null ? '' : resumeID,
@@ -477,7 +494,9 @@ extension _AiClientProjects on _AiWorkbenchPageState {
 }
 
 class _ProjectEditor extends StatefulWidget {
+  final List<AiCliClient> clients;
   const _ProjectEditor({
+    required this.clients,
     required this.project,
     required this.environment,
     required this.label,
@@ -502,7 +521,12 @@ class _ProjectEditorState extends State<_ProjectEditor> {
   late final _directory = TextEditingController(
     text: widget.project?['directory'],
   );
-  late String _client = widget.project?['client'] ?? 'codex';
+  late String _client =
+      widget.clients
+          .where((c) => c.id == widget.project?['client'])
+          .firstOrNull
+          ?.id ??
+      widget.clients.first.id;
   late String _source = widget.project?['source'] ?? '';
   late String _model = widget.project?['model'] ?? '';
   late String _effort = widget.project?['reasoning_effort'] ?? '';
@@ -629,14 +653,14 @@ class _ProjectEditorState extends State<_ProjectEditor> {
               spacing: 8,
               runSpacing: 6,
               children: [
-                for (final c in AiCliClient.values)
-                  ChoiceChip(
+                for (final c in widget.clients)
+                  AckwrapChoice(
                     key: ValueKey('ai-project-client-${c.id}'),
-                    label: Text(c.displayName),
+                    label: c.displayName,
                     selected: _client == c.id,
-                    onSelected: _busy
+                    onPressed: _busy
                         ? null
-                        : (_) => setState(() {
+                        : () => setState(() {
                             if (_client != c.id) _effort = '';
                             _client = c.id;
                           }),
@@ -648,7 +672,7 @@ class _ProjectEditorState extends State<_ProjectEditor> {
               spacing: 8,
               runSpacing: 6,
               children: [
-                AckwrapActionButton(
+                _aiAction(
                   key: const ValueKey('ai-project-target'),
                   label: strings.aiPickerSelectModel,
                   onPressed: _busy ? null : _pick,

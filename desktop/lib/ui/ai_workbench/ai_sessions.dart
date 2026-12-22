@@ -5,9 +5,12 @@ String _shortSession(String key) =>
 
 String _sessionClientLabel(String id) => switch (id) {
   'codex' => 'Codex CLI',
-  'claude-code' => 'Claude Code',
+  'claude-code' || 'claude' => 'Claude Code',
+  'claude-desktop' => 'Claude Desktop',
+  'cursor' => 'Cursor CLI',
+  'copilot' => 'GitHub Copilot CLI',
   'opencode' => 'OpenCode',
-  'gemini-cli' => 'Gemini CLI',
+  'agy' => 'Antigravity CLI',
   'openai-client' => 'OpenAI',
   'responses-client' => 'Responses',
   'anthropic-client' => 'Anthropic',
@@ -78,6 +81,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
     scan: (query) => scanLocalNativeSessions(
       homeDirectoryOverride: _integrator.resolveHomeDirectory(),
       query: query,
+      untitled: strings.aiSessionUntitled,
     ),
   );
 
@@ -107,7 +111,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
     AiCliClient client,
     String key,
   ) async {
-    final ok = await showDialog<bool>(
+    final ok = await _showAiDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(strings.aiSessionResume),
@@ -190,7 +194,10 @@ extension _ConversationReports on _AiWorkbenchPageState {
                 for (final id in [
                   'codex',
                   'claude-code',
-                  'gemini-cli',
+                  'claude-desktop',
+                  'cursor',
+                  'copilot',
+                  'agy',
                   'opencode',
                   'responses-client',
                   'openai-client',
@@ -330,14 +337,14 @@ extension _ConversationReports on _AiWorkbenchPageState {
             spacing: 8,
             runSpacing: 6,
             children: [
-              AckwrapActionButton(
+              _aiAction(
                 key: ValueKey('ai-session-details-$id'),
                 label: strings.aiSessionDetails,
                 onPressed: () => _openHistoryFiltered('session', id),
               ),
               if ((item['compactions'] ?? 0) > 0 ||
                   (item['compact_requests'] ?? 0) > 0)
-                AckwrapActionButton(
+                _aiAction(
                   key: ValueKey('ai-session-events-$id'),
                   label: strings.aiSessionEvents,
                   onPressed: () => _openHistoryFiltered(
@@ -347,7 +354,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
                   ),
                 ),
               if (canResume && project['environment'] == _environment)
-                AckwrapActionButton(
+                _aiAction(
                   key: ValueKey('ai-session-resume-$id'),
                   label: strings.aiSessionResume,
                   icon: Icons.terminal_rounded,
@@ -356,7 +363,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
                       : () => _resumeConversation(project, client, id),
                 ),
               if (canResume && project['environment'] != _environment)
-                AckwrapActionButton(
+                _aiAction(
                   label: strings.aiClients,
                   onPressed: () => _go(_Tab.clients),
                 ),
@@ -617,20 +624,22 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
   void _refresh() {
     if (!_enabled) return;
     setState(() {
-      _items = widget.scan(_query.text);
+      _items = widget.scan('');
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final visible = filterLocalSessions(_items, _query.text);
+    final shown = visible.take(20).toList();
     return AdvancedToolSection(
       key: const ValueKey('ai-local-sessions-card'),
       title: strings.aiLocalSessionsTitle,
       description: strings.aiLocalSessionsHint,
       actions: [
         if (_enabled)
-          AckwrapActionButton(
+          _aiAction(
             key: const ValueKey('ai-local-sessions-scan'),
             label: strings.aiLocalSessionsScan,
             icon: Icons.refresh_rounded,
@@ -641,14 +650,15 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          SwitchListTile(
+          _aiSwitch(
+            context,
             key: const ValueKey('ai-local-sessions-enable'),
-            contentPadding: EdgeInsets.zero,
             value: _enabled,
             onChanged: (v) {
               setState(() {
                 _enabled = v;
-                _items = v ? widget.scan(_query.text) : const [];
+                _items = v ? widget.scan('') : const [];
+                if (!v) _query.clear();
               });
             },
             title: Text(strings.aiLocalSessionsEnable),
@@ -657,16 +667,16 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
             TextField(
               key: const ValueKey('ai-local-sessions-search'),
               controller: _query,
-              onChanged: (_) => _refresh(),
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
                 hintText: strings.aiLocalSessionsSearch,
               ),
             ),
-            if (_items.isEmpty)
+            if (visible.isEmpty)
               Text(strings.aiLocalSessionsEmpty)
             else
-              for (final item in _items.take(20))
+              for (final item in shown)
                 Container(
                   key: ValueKey('ai-local-session-${item.sessionId}'),
                   padding: const EdgeInsets.all(10),
@@ -691,7 +701,14 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                           _tag(context, _sessionClientLabel(item.client)),
                           if (item.projectName.isNotEmpty)
                             _tag(context, item.projectName),
-                          _tag(context, _shortSession(item.sessionId)),
+                          Text(
+                            MaterialLocalizations.of(context).formatShortDate(
+                              DateTime.fromMillisecondsSinceEpoch(
+                                item.updatedAtMs,
+                              ),
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                         ],
                       ),
                     ],

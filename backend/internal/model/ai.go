@@ -135,7 +135,8 @@ type AIRouteTelemetry struct {
 }
 
 type AIProviderTestRequest struct {
-	ID string `json:"id"`
+	SyncModels bool   `json:"sync_models,omitempty"`
+	ID         string `json:"id"`
 }
 
 // AINetworkTrace contains display metadata only. Never persist a proxy URL,
@@ -153,6 +154,9 @@ type AINetworkTrace struct {
 }
 
 type AIProviderTestResult struct {
+	Models     []string        `json:"models,omitempty"`
+	Added      int             `json:"added,omitempty"`
+	More       bool            `json:"more,omitempty"`
 	Network    *AINetworkTrace `json:"network,omitempty"`
 	OK         bool            `json:"ok"`
 	Kind       string          `json:"kind"`

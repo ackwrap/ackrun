@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -51,6 +52,8 @@ func (a *AIGateway) workspace() (*model.AIWorkspace, error) {
 	}
 	w, err := a.db.AIWorkspace()
 	if err == nil {
+		// Carry project choices forward without activating old client files.
+		upgradeCLISettings(&w.Settings)
 		// A legacy editor allowed proxy selections for loopback addresses.
 		// Do not carry those dormant overrides over to a later remote URL.
 		for i := range w.Providers {
@@ -62,6 +65,29 @@ func (a *AIGateway) workspace() (*model.AIWorkspace, error) {
 		a.network.publish(w)
 	}
 	return w, err
+}
+
+func upgradeCLISettings(s *model.AISettings) {
+	upgrade := func(client *string) {
+		if *client == "gemini" {
+			*client = "agy"
+		}
+	}
+	for i := range s.Projects {
+		upgrade(&s.Projects[i].Client)
+	}
+	for i := range s.ClientBindings {
+		upgrade(&s.ClientBindings[i].Client)
+	}
+	for i := range s.Profiles {
+		p := &s.Profiles[i]
+		for j := range p.Clients {
+			upgrade(&p.Clients[j].Client)
+		}
+		for j := range p.Bindings {
+			upgrade(&p.Bindings[j].Client)
+		}
+	}
 }
 
 func (a *AIGateway) recorder() func(model.AIRequest) {
@@ -242,7 +268,7 @@ func validatePrivacy(pv model.AIPrivacyConfig) bool {
 	return true
 }
 
-var supportedAIClients = []string{"codex", "claude", "gemini", "opencode", "claude-desktop", "cursor", "copilot"}
+var supportedAIClients = []string{"codex", "claude", "agy", "opencode", "claude-desktop", "cursor", "copilot"}
 
 func validClientSnapshots(items []model.AIClientSnapshot) bool {
 	seen := map[string]bool{}
@@ -1235,7 +1261,7 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 	return "", ""
 }
 
-func (a *AIGateway) TestProvider(ctx context.Context, id string) (model.AIProviderTestResult, string) {
+func (a *AIGateway) TestProvider(ctx context.Context, id string, syncModels ...bool) (model.AIProviderTestResult, string) {
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
@@ -1265,6 +1291,42 @@ func (a *AIGateway) TestProvider(ctx context.Context, id string) (model.AIProvid
 		return model.AIProviderTestResult{}, "AI_ACCOUNT_UNAVAILABLE"
 	}
 	result := gateway.ProbeProvider(ctx, selected)
+	if len(syncModels) == 0 || !syncModels[0] {
+		result.Models = nil
+	} else if result.OK && len(result.Models) > 0 {
+		// Never hold the workspace lock across I/O or replace concurrent edits.
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.closed {
+			return model.AIProviderTestResult{}, "AI_UNAVAILABLE"
+		}
+		current, err := a.workspace()
+		if err != nil {
+			return model.AIProviderTestResult{}, "AI_STORE"
+		}
+		next := aiProvider(current, id)
+		if next == nil || !next.Enabled || !reflect.DeepEqual(next, p) || !reflect.DeepEqual(current.Settings.NetworkExit, w.Settings.NetworkExit) {
+			return model.AIProviderTestResult{}, "AI_CHANGED"
+		}
+		for _, name := range result.Models {
+			if !aiName(name, 256) || slices.Contains(next.Models, name) {
+				continue
+			}
+			if len(next.Models) >= 128 {
+				result.More = true
+				break
+			}
+			next.Models = append(next.Models, name)
+			result.Added++
+		}
+		if result.Added > 0 {
+			if a.db.SaveAIProvider(*next, nil, nil) != nil {
+				return model.AIProviderTestResult{}, "AI_STORE"
+			}
+			a.emit("ai.provider", map[string]any{"action": "models_synced", "id": id, "count": result.Added})
+		}
+		result.Models = next.Models
+	}
 	logging.Info("ai.provider.test", "Provider directory check finished (ok=%t, status=%d, latency=%dms)", result.OK, result.StatusCode, result.LatencyMs)
 	a.emit("ai.provider", map[string]any{
 		"action":     "test",

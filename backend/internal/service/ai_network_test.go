@@ -504,3 +504,37 @@ func TestAINetworkFailureCategories(t *testing.T) {
 		}
 	}
 }
+
+func TestAutomaticModelSyncIsAdditive(t *testing.T) {
+	a, db := newWorkbenchFixture(t)
+	response := `{"data":[{"id":"custom"},{"id":"new-a"},{"id":"new-a"},{"id":"new-b"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		fmt.Fprint(w, response)
+	}))
+	defer srv.Close()
+	p := model.AIProvider{ID: "first", Name: "first", Enabled: true, Protocol: "openai", BaseURL: srv.URL + "/v1", Models: []string{"custom"}, ModelCatalog: []model.AIModelSpec{{ID: "custom", Alias: "keep-me"}}}
+	if err := db.SaveAIProvider(p, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		got, code := a.TestProvider(t.Context(), "first", true)
+		if code != "" || !got.OK || len(got.Models) != 3 || got.Models[0] != "custom" || got.Added != 2-i*2 {
+			t.Fatal(code, got)
+		}
+	}
+	response = `{"data":[]}`
+	if got, code := a.TestProvider(t.Context(), "first", true); code != "" || got.Added != 0 {
+		t.Fatal(code, got)
+	}
+	response = "invalid"
+	if got, code := a.TestProvider(t.Context(), "first", true); code != "" || got.OK {
+		t.Fatal(code, got)
+	}
+	got := a.Status().Workspace.Providers[0]
+	if len(got.Models) != 3 || len(got.ModelCatalog) != 1 || got.ModelCatalog[0].Alias != "keep-me" {
+		t.Fatal(got.Models)
+	}
+}
