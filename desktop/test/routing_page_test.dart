@@ -37,6 +37,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final narrow in [false, true]) {
+    testWidgets('deletes a proxy rule after confirmation (narrow: $narrow)', (
+      tester,
+    ) async {
+      _setSize(tester, narrow ? const Size(355, 650) : const Size(1500, 900));
+      final backend = _TestBackend([
+        {
+          ..._rule(
+            1,
+            'Sample proxy',
+            type: narrow ? 'source_ip_cidr' : 'geosite',
+            directDomains: narrow ? ['allowed.example'] : null,
+          ),
+          'outbound': 'proxy',
+        },
+        _rule(2, 'Protected', systemKey: 'ad_block'),
+      ]);
+      await tester.pumpWidget(_host(backend.api));
+      await tester.pumpAndSettle();
+      if (narrow) await _tap(tester, find.text('Sample proxy'));
+      expect(_key('routing-delete:2'), findsNothing);
+      await _tap(tester, _key('routing-delete:1'));
+      expect(find.textContaining('如有专属代理策略，也会一并删除'), findsOneWidget);
+      await _tap(tester, find.text('取消'));
+      expect(backend.writes, isEmpty);
+      await _tap(tester, _key('routing-delete:1'));
+      await _tap(tester, find.text('确认删除'));
+      expect(backend.writes.single.method, 'DELETE');
+      expect(backend.writes.single.path, ['rules', '1']);
+      expect(find.text('Sample proxy'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('creates, edits, toggles and confirms deletion of drafts', (
     tester,
   ) async {
@@ -253,10 +287,10 @@ void main() {
       120,
       scrollable: scroller,
     );
-    expect(find.byTooltip('设备保护 · 只读'), findsWidgets);
+    expect(find.byTooltip('请在 WebUI 中编辑设备规则'), findsWidgets);
     await _tap(tester, find.text('Device policy'));
     expect(_key('routing-edit:3'), findsNothing);
-    expect(_key('routing-delete:3'), findsNothing);
+    expect(_key('routing-delete:3'), findsOneWidget);
     expect(_key('routing-toggle:3'), findsNothing);
     await _tap(tester, _key('routing-details:3'));
     expect(find.text('规则详情：Device policy'), findsOneWidget);

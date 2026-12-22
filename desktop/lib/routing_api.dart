@@ -90,11 +90,10 @@ class DesktopRouteRule {
       ruleType == 'final' ||
       (isSystem && _legacyFinalNames.contains(name));
 
+  bool get isProtected => isSystem || (systemKey?.isNotEmpty ?? false);
+
   bool get isSystemRule =>
-      isSystem ||
-      (systemKey?.isNotEmpty ?? false) ||
-      isFinal ||
-      _systemNames.contains(name.trim());
+      isProtected || isFinal || _systemNames.contains(name.trim());
 
   bool get isDeviceRule => ruleType == 'source_ip_cidr';
 
@@ -125,12 +124,12 @@ class DesktopRouteRule {
             values.every((value) => parseMixedRouteCondition(value) != null));
   }
 
-  // Matching conditions can be edited without changing the proxy binding.
-  bool get canDelete => canEdit && manualAction != ManualRouteAction.proxy;
+  // Deletion uses backend protection, independent of editor support and legacy labels.
+  bool get canDelete => !isProtected;
 
-  bool _sameEditableSnapshot(DesktopRouteRule other) =>
-      canEdit &&
-      other.canEdit &&
+  bool _sameSnapshot(DesktopRouteRule other) =>
+      isSystem == other.isSystem &&
+      systemKey == other.systemKey &&
       id == other.id &&
       name == other.name &&
       enabled == other.enabled &&
@@ -138,6 +137,10 @@ class DesktopRouteRule {
       ruleType == other.ruleType &&
       outbound == other.outbound &&
       invert == other.invert &&
+      directDomains.length == other.directDomains.length &&
+      directDomains.indexed.every(
+        (entry) => entry.$2 == other.directDomains[entry.$1],
+      ) &&
       values.length == other.values.length &&
       values.indexed.every((entry) => entry.$2 == other.values[entry.$1]);
 }
@@ -348,6 +351,7 @@ class RoutingApi {
             draft.name == existing.name)) {
       throw UnsupportedError(strings.changeProxyPolicyBindingInWebui);
     }
+    _requireEditable(existing);
     await _requireCurrent(existing);
     final result = _parseRule(
       await _request('PUT', ['rules', '${existing.id}'], body: body),
@@ -392,14 +396,13 @@ class RoutingApi {
   }
 
   Future<void> _requireCurrent(DesktopRouteRule rule) async {
-    _requireEditable(rule);
     // PUT replaces the rule and DELETE also removes any bound strategy.
     // The API has no version precondition; re-read before writing so we don't
     // overwrite an observed change made in another client while editing.
     final latest = (await listRules())
         .where((candidate) => candidate.id == rule.id)
         .firstOrNull;
-    if (latest == null || !rule._sameEditableSnapshot(latest)) {
+    if (latest == null || !rule._sameSnapshot(latest)) {
       throw const RouteRuleChanged();
     }
   }

@@ -45,7 +45,7 @@ String _ruleOutboundLabel(DesktopRouteRule rule) =>
     rule.isFinal ? rule.outbound : _ruleActionLabel(rule.outbound);
 
 String _readOnlyLabel(DesktopRouteRule rule) {
-  if (rule.isSystemRule) return strings.systemReadOnly;
+  if (rule.isProtected) return strings.systemReadOnly;
   if (rule.isDeviceRule) return strings.deviceProtectionReadOnly;
   return strings.advancedReadOnly;
 }
@@ -161,7 +161,7 @@ class _RoutingTable extends StatelessWidget {
               style: TextStyle(color: t.text, fontWeight: FontWeight.w500),
             ),
           ),
-        if (rule.isSystemRule)
+        if (rule.isProtected)
           DecoratedBox(
             decoration: ShapeDecoration(
               color: t.buttonPrimary,
@@ -358,10 +358,10 @@ class _RoutingTable extends StatelessWidget {
               title: _ruleName(rule),
               dimmed: !rule.enabled,
               badge: AckwrapMobilePill(
-                rule.isSystemRule ? strings.systemDefault : ruleType,
-                highlight: rule.isSystemRule,
+                rule.isProtected ? strings.systemDefault : ruleType,
+                highlight: rule.isProtected,
               ),
-              subtitle: rule.isSystemRule ? '$ruleType · $match' : match,
+              subtitle: rule.isProtected ? '$ruleType · $match' : match,
             ),
             AckwrapFlagText(
               _ruleOutboundLabel(rule),

@@ -453,7 +453,7 @@
       }
     }
   },
-  "advancedReadOnly": "Advanced · Read-only",
+  "advancedReadOnly": "Edit this rule in the WebUI",
   "advancedTools": "Advanced Tools",
   "afterWritingHostAckwrapMayAutomatically": "After writing, the host Ackwrap may automatically coordinate the core configuration. Saving success does not mean that the running core is applied.",
   "agentDnsFinancial": "Agent DNS Financial",
@@ -1194,7 +1194,7 @@
   "deleteSubscriptions": "Delete Subscriptions",
   "deleteSubscriptions2": "Delete Subscriptions?",
   "deleteSupportingEvidence": "Delete credential",
-  "deleteThisWillOnlyRemoveRules": "Delete “{arg0}”? Changes will be validated and applied automatically.",
+  "deleteThisWillOnlyRemoveRules": "Delete “{arg0}”? Any proxy policy owned by this rule will also be deleted. Changes will be validated and applied automatically.",
   "@deleteThisWillOnlyRemoveRules": {
     "placeholders": {
       "arg0": {
@@ -1266,7 +1266,7 @@
     }
   },
   "devicePolicyMustFixEnabledProxy": "The device policy must fix an enabled proxy node.",
-  "deviceProtectionReadOnly": "Device Protection • Read-only",
+  "deviceProtectionReadOnly": "Edit device rules in the WebUI",
   "deviceRulesDnsFollow": "Device rules (DNS follow)",
   "direct": "Direct",
   "direct2": "Direct",
