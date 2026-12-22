@@ -3289,6 +3289,8 @@ void main() {
   testWidgets('Catalog sync preset sources and backup source fallback retry', (
     tester,
   ) async {
+    final home = Directory.systemTemp.createTempSync('ackwrap_catalog_sync_');
+    addTearDown(() => home.deleteSync(recursive: true));
     final seenUrls = <String>[];
     final status = <String, dynamic>{
       'available': true,
@@ -3373,7 +3375,12 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: ackwrapTheme(Brightness.dark),
-        home: Scaffold(body: AiWorkbenchPage(call: call)),
+        home: Scaffold(
+          body: AiWorkbenchPage(
+            call: call,
+            clientIntegrator: AiClientIntegrator(homeDirectoryOverride: home),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
