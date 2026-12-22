@@ -3285,4 +3285,125 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Catalog sync preset sources and backup source fallback retry', (
+    tester,
+  ) async {
+    final seenUrls = <String>[];
+    final status = <String, dynamic>{
+      'available': true,
+      'running': false,
+      'workspace': {
+        'providers': [
+          {
+            'id': 'p1',
+            'name': 'DeepSeek',
+            'protocol': 'openai',
+            'base_url': 'https://api.deepseek.com/v1',
+            'enabled': true,
+            'has_key': true,
+            'models': ['deepseek-chat'],
+            'model_catalog': [],
+          },
+        ],
+        'routes': [],
+        'settings': {'retention_days': 30},
+      },
+    };
+
+    Future<Object?> call(
+      ManagementRoute route, {
+      Object? body,
+      Map<String, String>? query,
+    }) async {
+      if (route == ManagementRoute.getAiStatus) return status;
+      if (route == ManagementRoute.postAiHistory ||
+          route == ManagementRoute.getAiHistory) {
+        return {'days': [], 'recent': []};
+      }
+      if (route == ManagementRoute.postAiPreview) {
+        final b = Map<String, dynamic>.from(body as Map);
+        if (b['action'] == 'catalog_sync_preview') {
+          final url = b['sample'] as String? ?? '';
+          seenUrls.add(url);
+          if (seenUrls.length == 1) {
+            throw const ApiException(
+              'Catalog unreachable',
+              code: 'AI_CATALOG_FAILED',
+              statusCode: 502,
+            );
+          }
+          return {
+            'catalog_sync': {
+              'catalog_revision': 'rev-fallback',
+              'source': url,
+              'provider_id': 'p1',
+              'provider_name': 'DeepSeek',
+              'fetched_count': 10,
+              'matched_count': 1,
+              'changed_count': 1,
+              'items': [
+                {
+                  'model_id': 'deepseek-chat',
+                  'remote_id': 'deepseek-chat',
+                  'changed': true,
+                  'current': {'id': 'deepseek-chat'},
+                  'proposed': {
+                    'id': 'deepseek-chat',
+                    'context_window': 128000,
+                    'input_price': 0.27,
+                    'output_price': 1.1,
+                  },
+                },
+              ],
+            },
+          };
+        }
+      }
+      return status;
+    }
+
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ackwrapTheme(Brightness.dark),
+        home: Scaffold(body: AiWorkbenchPage(call: call)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('ai-tab-models')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-btn')));
+    await tester.pumpAndSettle();
+
+    // All 4 built-in preset chips exist; select LiteLLM CDN then trigger failure -> fallback to LiteLLM GitHub.
+    expect(find.byKey(const ValueKey('ai-catalog-source-models_dev')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai-catalog-source-openrouter')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai-catalog-source-litellm_cdn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai-catalog-source-litellm_github')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('ai-catalog-source-litellm_cdn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-fetch')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai-catalog-sync-fallback')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-fallback')));
+    await tester.pumpAndSettle();
+    expect(seenUrls.length, 2);
+    expect(seenUrls[0], contains('cdn.jsdelivr.net'));
+    expect(seenUrls[1], contains('raw.githubusercontent.com'));
+    expect(
+      find.byKey(const ValueKey('ai-catalog-sync-item-deepseek-chat')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -19,7 +19,12 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
-const DefaultOpenCatalogURL = "https://openrouter.ai/api/v1/models"
+const (
+	DefaultOpenCatalogURL   = "https://models.dev/api.json"
+	OpenRouterCatalogURL    = "https://openrouter.ai/api/v1/models"
+	LiteLLMCdnCatalogURL    = "https://cdn.jsdelivr.net/gh/BerriAI/litellm@main/model_prices_and_context_window.json"
+	LiteLLMGitHubCatalogURL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+)
 
 func validModelAPIFormat(v string) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
@@ -53,6 +58,7 @@ func validCatalogSourceURL(raw string) (string, bool) {
 
 type openCatalogEntry struct {
 	ID            string
+	Provider      string
 	ContextWindow int
 	Tools         bool
 	Vision        bool
@@ -64,6 +70,19 @@ type openCatalogEntry struct {
 }
 
 func parseOpenCatalogPayload(raw []byte) ([]openCatalogEntry, bool) {
+	if entries, ok := parseOpenRouterCatalog(raw); ok {
+		return entries, true
+	}
+	if entries, ok := parseModelsDevCatalog(raw); ok {
+		return entries, true
+	}
+	if entries, ok := parseLiteLLMCatalog(raw); ok {
+		return entries, true
+	}
+	return nil, false
+}
+
+func parseOpenRouterCatalog(raw []byte) ([]openCatalogEntry, bool) {
 	var doc struct {
 		Data []struct {
 			ID                  string   `json:"id"`
@@ -89,8 +108,13 @@ func parseOpenCatalogPayload(raw []byte) ([]openCatalogEntry, bool) {
 		if id == "" {
 			continue
 		}
+		prov := ""
+		if idx := strings.Index(id, "/"); idx > 0 {
+			prov = strings.ToLower(strings.TrimSpace(id[:idx]))
+		}
 		entry := openCatalogEntry{
 			ID:            id,
+			Provider:      prov,
 			ContextWindow: max(0, item.ContextLength),
 		}
 		for _, p := range item.SupportedParameters {
@@ -121,10 +145,165 @@ func parseOpenCatalogPayload(raw []byte) ([]openCatalogEntry, bool) {
 	return out, true
 }
 
-func parsePerTokenToPer1M(raw json.RawMessage) *float64 {
+func parseModelsDevCatalog(raw []byte) ([]openCatalogEntry, bool) {
+	var top map[string]struct {
+		ID     string `json:"id"`
+		Models map[string]struct {
+			ID         string `json:"id"`
+			ToolCall   bool   `json:"tool_call"`
+			Reasoning  bool   `json:"reasoning"`
+			Modalities *struct {
+				Input []string `json:"input"`
+			} `json:"modalities"`
+			Limit *struct {
+				Context int `json:"context"`
+			} `json:"limit"`
+			Cost *struct {
+				Input      json.RawMessage `json:"input"`
+				Output     json.RawMessage `json:"output"`
+				CacheRead  json.RawMessage `json:"cache_read"`
+				CacheWrite json.RawMessage `json:"cache_write"`
+			} `json:"cost"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil || len(top) == 0 {
+		return nil, false
+	}
+	providerKeys := make([]string, 0, len(top))
+	hasModelsMap := false
+	for k, v := range top {
+		if v.Models != nil {
+			hasModelsMap = true
+			providerKeys = append(providerKeys, k)
+		}
+	}
+	if !hasModelsMap {
+		return nil, false
+	}
+	slices.Sort(providerKeys)
+	var out []openCatalogEntry
+	for _, pk := range providerKeys {
+		prov := top[pk]
+		provID := strings.ToLower(strings.TrimSpace(prov.ID))
+		if provID == "" {
+			provID = strings.ToLower(strings.TrimSpace(pk))
+		}
+		modelKeys := make([]string, 0, len(prov.Models))
+		for mk := range prov.Models {
+			modelKeys = append(modelKeys, mk)
+		}
+		slices.Sort(modelKeys)
+		for _, mk := range modelKeys {
+			item := prov.Models[mk]
+			id := strings.TrimSpace(item.ID)
+			if id == "" {
+				id = strings.TrimSpace(mk)
+			}
+			if id == "" {
+				continue
+			}
+			entry := openCatalogEntry{
+				ID:        id,
+				Provider:  provID,
+				Tools:     item.ToolCall,
+				Reasoning: item.Reasoning,
+			}
+			if item.Limit != nil {
+				entry.ContextWindow = max(0, item.Limit.Context)
+			}
+			if item.Modalities != nil {
+				for _, m := range item.Modalities.Input {
+					if strings.EqualFold(strings.TrimSpace(m), "image") {
+						entry.Vision = true
+						break
+					}
+				}
+			}
+			if item.Cost != nil {
+				entry.InputPrice = parsePer1MPrice(item.Cost.Input)
+				entry.OutputPrice = parsePer1MPrice(item.Cost.Output)
+				entry.CacheRead = parsePer1MPrice(item.Cost.CacheRead)
+				entry.CacheWrite = parsePer1MPrice(item.Cost.CacheWrite)
+			}
+			out = append(out, entry)
+		}
+	}
+	return out, true
+}
+
+func parseLiteLLMCatalog(raw []byte) ([]openCatalogEntry, bool) {
+	var top map[string]struct {
+		MaxInputTokens                  int             `json:"max_input_tokens"`
+		MaxTokens                       int             `json:"max_tokens"`
+		InputCostPerToken               json.RawMessage `json:"input_cost_per_token"`
+		OutputCostPerToken              json.RawMessage `json:"output_cost_per_token"`
+		CacheReadInputTokenCost         json.RawMessage `json:"cache_read_input_token_cost"`
+		CacheCreationInputTokenCost     json.RawMessage `json:"cache_creation_input_token_cost"`
+		LiteLLMProvider                 string          `json:"litellm_provider"`
+		SupportsFunctionCalling         bool            `json:"supports_function_calling"`
+		SupportsParallelFunctionCalling bool            `json:"supports_parallel_function_calling"`
+		SupportsVision                  bool            `json:"supports_vision"`
+		SupportsReasoning               bool            `json:"supports_reasoning"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil || len(top) == 0 {
+		return nil, false
+	}
+	keys := make([]string, 0, len(top))
+	recognized := 0
+	for k, v := range top {
+		if k == "sample_spec" {
+			continue
+		}
+		if strings.TrimSpace(v.LiteLLMProvider) != "" ||
+			len(v.InputCostPerToken) > 0 ||
+			len(v.OutputCostPerToken) > 0 ||
+			v.MaxInputTokens > 0 ||
+			v.MaxTokens > 0 {
+			recognized++
+			keys = append(keys, k)
+		}
+	}
+	if recognized == 0 {
+		return nil, false
+	}
+	slices.Sort(keys)
+	out := make([]openCatalogEntry, 0, len(keys))
+	for _, k := range keys {
+		id := strings.TrimSpace(k)
+		if id == "" {
+			continue
+		}
+		item := top[k]
+		prov := strings.ToLower(strings.TrimSpace(item.LiteLLMProvider))
+		if prov == "" {
+			if idx := strings.Index(id, "/"); idx > 0 {
+				prov = strings.ToLower(strings.TrimSpace(id[:idx]))
+			}
+		}
+		ctxWindow := item.MaxInputTokens
+		if ctxWindow <= 0 {
+			ctxWindow = item.MaxTokens
+		}
+		out = append(out, openCatalogEntry{
+			ID:            id,
+			Provider:      prov,
+			ContextWindow: max(0, ctxWindow),
+			Tools:         item.SupportsFunctionCalling || item.SupportsParallelFunctionCalling,
+			Vision:        item.SupportsVision,
+			Reasoning:     item.SupportsReasoning,
+			InputPrice:    parsePerTokenToPer1M(item.InputCostPerToken),
+			OutputPrice:   parsePerTokenToPer1M(item.OutputCostPerToken),
+			CacheRead:     parsePerTokenToPer1M(item.CacheReadInputTokenCost),
+			CacheWrite:    parsePerTokenToPer1M(item.CacheCreationInputTokenCost),
+		})
+	}
+	return out, true
+}
+
+func parseJSONFloat(raw json.RawMessage) (float64, bool) {
 	s := strings.TrimSpace(string(raw))
 	if s == "" || s == "null" {
-		return nil
+		return 0, false
 	}
 	var strVal string
 	var f float64
@@ -132,16 +311,33 @@ func parsePerTokenToPer1M(raw json.RawMessage) *float64 {
 	if json.Unmarshal(raw, &strVal) == nil {
 		strVal = strings.TrimSpace(strVal)
 		if strVal == "" {
-			return nil
+			return 0, false
 		}
 		f, err = strconv.ParseFloat(strVal, 64)
 	} else {
 		err = json.Unmarshal(raw, &f)
 	}
 	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
+		return 0, false
+	}
+	return f, true
+}
+
+func parsePer1MPrice(raw json.RawMessage) *float64 {
+	f, ok := parseJSONFloat(raw)
+	if !ok || f > 1e6 {
 		return nil
 	}
-	// OpenRouter reports USD per token (e.g. "0.000003" = $3 / 1M tokens).
+	rounded := math.Round(f*1e6) / 1e6
+	return &rounded
+}
+
+func parsePerTokenToPer1M(raw json.RawMessage) *float64 {
+	f, ok := parseJSONFloat(raw)
+	if !ok {
+		return nil
+	}
+	// OpenRouter & LiteLLM report USD per token (e.g. "0.000003" = $3 / 1M tokens).
 	per1M := math.Round(f*1e6*1e6) / 1e6
 	if per1M > 1e6 {
 		return nil
@@ -161,18 +357,151 @@ func normalizeCatalogMatchKey(id string) string {
 	return strings.ReplaceAll(s, ".", "-")
 }
 
-func matchOpenCatalogEntry(localID string, exact map[string]openCatalogEntry, lower map[string]openCatalogEntry, norm map[string]openCatalogEntry) (openCatalogEntry, bool) {
-	if e, ok := exact[localID]; ok {
+func stripCatalogDateSuffix(normKey string) string {
+	// Strip trailing -YYYYMMDD (8 digits) or -YYYY-MM-DD.
+	if len(normKey) > 9 && normKey[len(normKey)-9] == '-' {
+		tail := normKey[len(normKey)-8:]
+		allDigits := true
+		for i := 0; i < len(tail); i++ {
+			if tail[i] < '0' || tail[i] > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if allDigits && (strings.HasPrefix(tail, "202") || strings.HasPrefix(tail, "203")) {
+			return normKey[:len(normKey)-9]
+		}
+	}
+	if len(normKey) > 11 && normKey[len(normKey)-11] == '-' && normKey[len(normKey)-6] == '-' && normKey[len(normKey)-3] == '-' {
+		y, m, d := normKey[len(normKey)-10:len(normKey)-6], normKey[len(normKey)-5:len(normKey)-3], normKey[len(normKey)-2:]
+		if (strings.HasPrefix(y, "202") || strings.HasPrefix(y, "203")) && isDigits(y) && isDigits(m) && isDigits(d) {
+			return normKey[:len(normKey)-11]
+		}
+	}
+	return normKey
+}
+
+func isDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+func inferCatalogProviderHints(p model.AIProvider) []string {
+	host := ""
+	if u, err := url.Parse(strings.TrimSpace(p.BaseURL)); err == nil {
+		host = strings.ToLower(u.Hostname())
+	}
+	name := strings.ToLower(strings.TrimSpace(p.Name))
+	switch {
+	case strings.Contains(host, "openrouter.ai"):
+		return []string{"openrouter"}
+	case strings.Contains(host, "deepseek.com") || strings.Contains(name, "deepseek"):
+		return []string{"deepseek"}
+	case strings.Contains(host, "anthropic.com") || strings.Contains(name, "anthropic"):
+		return []string{"anthropic"}
+	case strings.Contains(host, "api.openai.com"):
+		return []string{"openai"}
+	case strings.Contains(host, "generativelanguage.googleapis.com") || strings.Contains(name, "gemini"):
+		return []string{"google", "gemini"}
+	case strings.Contains(host, "aiplatform.googleapis.com") || strings.Contains(name, "vertex"):
+		return []string{"google-vertex", "vertex_ai", "google"}
+	case strings.Contains(host, "amazonaws.com") || strings.Contains(name, "bedrock"):
+		return []string{"amazon-bedrock", "bedrock"}
+	case strings.Contains(host, "bigmodel.cn") || strings.Contains(host, "z.ai") || strings.Contains(name, "zhipu") || strings.Contains(name, "智谱"):
+		return []string{"zhipuai", "zhipu", "zai"}
+	case strings.Contains(host, "moonshot.cn") || strings.Contains(host, "moonshot.ai") || strings.Contains(name, "kimi") || strings.Contains(name, "moonshot"):
+		return []string{"moonshotai", "moonshotai-cn", "moonshot"}
+	case strings.Contains(host, "dashscope") || strings.Contains(name, "qwen") || strings.Contains(name, "通义"):
+		return []string{"alibaba", "alibaba-cn", "dashscope"}
+	case strings.Contains(host, "minimax") || strings.Contains(name, "minimax"):
+		return []string{"minimax", "minimax-cn"}
+	case strings.Contains(host, "volces.com") || strings.Contains(name, "火山") || strings.Contains(name, "volc"):
+		return []string{"volcengine", "doubao"}
+	case strings.Contains(host, "x.ai") || strings.Contains(name, "xai"):
+		return []string{"xai"}
+	case strings.Contains(host, "mistral.ai") || strings.Contains(name, "mistral"):
+		return []string{"mistral"}
+	case strings.Contains(host, "siliconflow") || strings.Contains(name, "硅基"):
+		return []string{"siliconflow"}
+	case strings.Contains(host, "githubcopilot") || strings.Contains(name, "copilot"):
+		return []string{"github-copilot"}
+	}
+	switch strings.ToLower(strings.TrimSpace(p.Protocol)) {
+	case "anthropic":
+		return []string{"anthropic"}
+	case "gemini":
+		return []string{"google", "gemini"}
+	default:
+		return nil
+	}
+}
+
+type catalogLookupIndex struct {
+	exact     map[string]openCatalogEntry
+	lower     map[string]openCatalogEntry
+	norm      map[string]openCatalogEntry
+	datedNorm map[string]openCatalogEntry
+}
+
+func buildCatalogLookupIndex(entries []openCatalogEntry) catalogLookupIndex {
+	idx := catalogLookupIndex{
+		exact:     make(map[string]openCatalogEntry, len(entries)),
+		lower:     make(map[string]openCatalogEntry, len(entries)),
+		norm:      make(map[string]openCatalogEntry, len(entries)),
+		datedNorm: make(map[string]openCatalogEntry, len(entries)),
+	}
+	for _, e := range entries {
+		if _, exists := idx.exact[e.ID]; !exists {
+			idx.exact[e.ID] = e
+		}
+		low := strings.ToLower(e.ID)
+		if _, exists := idx.lower[low]; !exists {
+			idx.lower[low] = e
+		}
+		nk := normalizeCatalogMatchKey(e.ID)
+		if _, exists := idx.norm[nk]; !exists {
+			idx.norm[nk] = e
+		}
+		dk := stripCatalogDateSuffix(nk)
+		if dk != "" {
+			if _, exists := idx.datedNorm[dk]; !exists {
+				idx.datedNorm[dk] = e
+			}
+		}
+	}
+	return idx
+}
+
+func (idx catalogLookupIndex) match(localID string) (openCatalogEntry, bool) {
+	if e, ok := idx.exact[localID]; ok {
 		return e, true
 	}
 	low := strings.ToLower(strings.TrimSpace(localID))
-	if e, ok := lower[low]; ok {
+	if e, ok := idx.lower[low]; ok {
 		return e, true
 	}
-	if e, ok := norm[normalizeCatalogMatchKey(localID)]; ok {
+	nk := normalizeCatalogMatchKey(localID)
+	if e, ok := idx.norm[nk]; ok {
+		return e, true
+	}
+	dk := stripCatalogDateSuffix(nk)
+	if e, ok := idx.datedNorm[dk]; ok {
 		return e, true
 	}
 	return openCatalogEntry{}, false
+}
+
+func matchOpenCatalogEntry(localID string, preferred *catalogLookupIndex, global catalogLookupIndex) (openCatalogEntry, bool) {
+	if preferred != nil {
+		if e, ok := preferred.match(localID); ok {
+			return e, true
+		}
+	}
+	return global.match(localID)
 }
 
 func catalogSpecChanged(a, b model.AIModelSpec) bool {
@@ -304,18 +633,18 @@ func (a *AIGateway) PreviewCatalogSync(ctx context.Context, providerID, sourceUR
 		return nil, "AI_CATALOG_FORMAT"
 	}
 
-	exact := make(map[string]openCatalogEntry, len(entries))
-	lower := make(map[string]openCatalogEntry, len(entries))
-	norm := make(map[string]openCatalogEntry, len(entries))
-	for _, e := range entries {
-		exact[e.ID] = e
-		low := strings.ToLower(e.ID)
-		if _, exists := lower[low]; !exists {
-			lower[low] = e
+	globalIndex := buildCatalogLookupIndex(entries)
+	var preferredIndex *catalogLookupIndex
+	if hints := inferCatalogProviderHints(providerCopy); len(hints) > 0 {
+		var preferredEntries []openCatalogEntry
+		for _, e := range entries {
+			if e.Provider != "" && slices.Contains(hints, e.Provider) {
+				preferredEntries = append(preferredEntries, e)
+			}
 		}
-		nk := normalizeCatalogMatchKey(e.ID)
-		if _, exists := norm[nk]; !exists {
-			norm[nk] = e
+		if len(preferredEntries) > 0 {
+			idx := buildCatalogLookupIndex(preferredEntries)
+			preferredIndex = &idx
 		}
 	}
 
@@ -339,7 +668,7 @@ func (a *AIGateway) PreviewCatalogSync(ctx context.Context, providerID, sourceUR
 		Items:        []model.AICatalogSyncItem{},
 	}
 	for _, mid := range modelIDs {
-		remote, matched := matchOpenCatalogEntry(mid, exact, lower, norm)
+		remote, matched := matchOpenCatalogEntry(mid, preferredIndex, globalIndex)
 		if !matched {
 			continue
 		}

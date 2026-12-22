@@ -947,6 +947,36 @@ class _CatalogSyncDialog extends StatefulWidget {
   State<_CatalogSyncDialog> createState() => _CatalogSyncDialogState();
 }
 
+class _CatalogSyncSourcePreset {
+  const _CatalogSyncSourcePreset(this.id, this.label, this.url);
+  final String id;
+  final String label;
+  final String url;
+}
+
+const List<_CatalogSyncSourcePreset> _kCatalogSyncSources = [
+  _CatalogSyncSourcePreset(
+    'models_dev',
+    'models.dev',
+    'https://models.dev/api.json',
+  ),
+  _CatalogSyncSourcePreset(
+    'openrouter',
+    'OpenRouter',
+    'https://openrouter.ai/api/v1/models',
+  ),
+  _CatalogSyncSourcePreset(
+    'litellm_cdn',
+    'LiteLLM (CDN)',
+    'https://cdn.jsdelivr.net/gh/BerriAI/litellm@main/model_prices_and_context_window.json',
+  ),
+  _CatalogSyncSourcePreset(
+    'litellm_github',
+    'LiteLLM (GitHub)',
+    'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json',
+  ),
+];
+
 class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
   late String _providerId = widget.providers.first['id'] as String? ?? '';
   final _url = TextEditingController();
@@ -956,12 +986,43 @@ class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
   final Set<String> _selected = {};
   String _previewUrl = '';
 
+  String _activePresetId() {
+    final current = _url.text.trim();
+    if (current.isEmpty) return _kCatalogSyncSources.first.id;
+    for (final src in _kCatalogSyncSources) {
+      if (src.url == current) return src.id;
+    }
+    return 'custom';
+  }
+
+  void _selectPreset(_CatalogSyncSourcePreset preset) {
+    if (_busy) return;
+    setState(() {
+      _url.text = preset.url;
+      _clearPreview();
+    });
+  }
+
+  Future<void> _tryNextFallback() async {
+    if (_busy) return;
+    final activeId = _activePresetId();
+    final idx = _kCatalogSyncSources.indexWhere((s) => s.id == activeId);
+    final next = _kCatalogSyncSources[(idx + 1) % _kCatalogSyncSources.length];
+    setState(() {
+      _url.text = next.url;
+      _clearPreview();
+    });
+    await _fetch();
+  }
+
   @override
   void initState() {
     super.initState();
     _url.addListener(() {
       if (_preview != null && _url.text.trim() != _previewUrl) {
         setState(_clearPreview);
+      } else {
+        setState(() {});
       }
     });
   }
@@ -1110,21 +1171,46 @@ class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
                         }
                       },
               ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final src in _kCatalogSyncSources)
+                    AckwrapChoice(
+                      key: ValueKey('ai-catalog-source-${src.id}'),
+                      label: src.label,
+                      selected: _activePresetId() == src.id,
+                      onPressed: () => _selectPreset(src),
+                    ),
+                ],
+              ),
               advancedTextField(
                 strings.aiCatalogSyncUrl,
                 _url,
                 key: const ValueKey('ai-catalog-sync-url'),
-                hint: 'https://openrouter.ai/api/v1/models',
+                hint: _kCatalogSyncSources.first.url,
                 enabled: !_busy,
               ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _aiAction(
-                  key: const ValueKey('ai-catalog-sync-fetch'),
-                  label: strings.aiCatalogSyncPreview,
-                  icon: Icons.cloud_download_outlined,
-                  onPressed: _busy || _providerId.isEmpty ? null : _fetch,
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _aiAction(
+                    key: const ValueKey('ai-catalog-sync-fetch'),
+                    label: strings.aiCatalogSyncPreview,
+                    icon: Icons.cloud_download_outlined,
+                    onPressed: _busy || _providerId.isEmpty ? null : _fetch,
+                  ),
+                  if (_error != null && _error != strings.aiCatalogSyncChanged)
+                    _aiAction(
+                      key: const ValueKey('ai-catalog-sync-fallback'),
+                      label: strings.aiCatalogSyncTryFallback,
+                      icon: Icons.swap_horiz_rounded,
+                      onPressed: _busy || _providerId.isEmpty
+                          ? null
+                          : _tryNextFallback,
+                    ),
+                ],
               ),
               if (_preview != null) ...[
                 const Divider(height: 1),

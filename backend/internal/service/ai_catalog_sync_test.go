@@ -249,3 +249,104 @@ func TestPhase14CatalogSyncPreviewAndApply(t *testing.T) {
 		t.Fatalf("expected candidate api_format=responses, got %+v", sim.Candidates)
 	}
 }
+
+func TestCatalogSyncMultiFormatAndProviderAffinity(t *testing.T) {
+	gw := newPhase9AIGateway(t)
+	defer gw.Close()
+
+	// DeepSeek official provider: should prefer "deepseek" entry over third-party resellers in models.dev.
+	if _, code := gw.EditWithResult(model.AIEdit{
+		Action: "provider",
+		APIKey: "sk-ds-test",
+		Provider: model.AIProvider{
+			Name:     "DeepSeek Official",
+			Protocol: "openai",
+			BaseURL:  "https://api.deepseek.com/v1",
+			Enabled:  true,
+			Models:   []string{"deepseek-chat", "claude-sonnet-4-5-20250929"},
+		},
+	}); code != "" {
+		t.Fatalf("save provider failed: %s", code)
+	}
+	provID := gw.Status().Workspace.Providers[0].ID
+
+	// 1. models.dev payload (prices already in USD / 1M tokens)
+	modelsDevSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"reseller": {
+				"id": "reseller",
+				"models": {
+					"deepseek-chat": {
+						"id": "deepseek-chat",
+						"tool_call": true,
+						"limit": {"context": 64000},
+						"cost": {"input": 9.99, "output": 19.99}
+					}
+				}
+			},
+			"deepseek": {
+				"id": "deepseek",
+				"models": {
+					"deepseek-chat": {
+						"id": "deepseek-chat",
+						"tool_call": true,
+						"reasoning": true,
+						"modalities": {"input": ["text", "image"]},
+						"limit": {"context": 128000},
+						"cost": {"input": 0.27, "output": 1.1, "cache_read": 0.07}
+					}
+				}
+			}
+		}`)
+	}))
+	defer modelsDevSrv.Close()
+
+	res, code := gw.PreviewCatalogSync(context.Background(), provID, modelsDevSrv.URL)
+	if code != "" {
+		t.Fatalf("models.dev preview failed: %s", code)
+	}
+	preview := res["catalog_sync"].(model.AICatalogSyncPreview)
+	if preview.MatchedCount != 1 || len(preview.Items) != 1 {
+		t.Fatalf("expected 1 models.dev match, got %+v", preview)
+	}
+	prop := preview.Items[0].Proposed
+	if prop.InputPrice != 0.27 || prop.OutputPrice != 1.1 || prop.CacheReadPrice != 0.07 ||
+		prop.ContextWindow != 128000 || !prop.SupportsTools || !prop.SupportsVision || !prop.SupportsReasoning {
+		t.Fatalf("expected official deepseek affinity pricing & caps, got %+v", prop)
+	}
+
+	// 2. LiteLLM payload (USD per token + sample_spec + dated model normalization)
+	litellmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"sample_spec": {"max_input_tokens": 1},
+			"claude-sonnet-4-5": {
+				"litellm_provider": "anthropic",
+				"max_input_tokens": 200000,
+				"input_cost_per_token": 0.000003,
+				"output_cost_per_token": 0.000015,
+				"cache_read_input_token_cost": 0.0000003,
+				"cache_creation_input_token_cost": 0.00000375,
+				"supports_function_calling": true,
+				"supports_vision": true,
+				"supports_reasoning": true
+			}
+		}`)
+	}))
+	defer litellmSrv.Close()
+
+	res2, code2 := gw.PreviewCatalogSync(context.Background(), provID, litellmSrv.URL)
+	if code2 != "" {
+		t.Fatalf("LiteLLM preview failed: %s", code2)
+	}
+	preview2 := res2["catalog_sync"].(model.AICatalogSyncPreview)
+	if preview2.MatchedCount != 1 || len(preview2.Items) != 1 || preview2.Items[0].ModelID != "claude-sonnet-4-5-20250929" {
+		t.Fatalf("expected dated LiteLLM match, got %+v", preview2)
+	}
+	prop2 := preview2.Items[0].Proposed
+	if prop2.ContextWindow != 200000 || prop2.InputPrice != 3.0 || prop2.OutputPrice != 15.0 ||
+		prop2.CacheReadPrice != 0.3 || prop2.CacheWritePrice != 3.75 || !prop2.SupportsVision || !prop2.SupportsReasoning {
+		t.Fatalf("unexpected LiteLLM parsed spec: %+v", prop2)
+	}
+}
