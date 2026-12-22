@@ -57,6 +57,17 @@ func preparePrices(p, old *model.AIProvider) bool {
 	return true
 }
 
+func supportsDeferredAccountSetup(p model.AIProvider) bool {
+	base := strings.ToLower(strings.TrimSpace(p.BaseURL))
+	return strings.Contains(base, ".amazonaws.com") ||
+		strings.Contains(base, ".api.aws") ||
+		strings.Contains(base, "aiplatform.googleapis.com") ||
+		strings.Contains(base, "api.githubcopilot.com") ||
+		base == "https://api.openai.com/v1" ||
+		base == "https://api.anthropic.com/v1" ||
+		base == "https://generativelanguage.googleapis.com/v1beta"
+}
+
 func (a *AIGateway) saveProvider(w *model.AIWorkspace, p model.AIProvider, old *model.AIProvider, edit model.AIEdit) string {
 	// A provider edit must never replace the list sent back by account management.
 	p.Accounts = nil
@@ -112,7 +123,7 @@ func (a *AIGateway) saveProvider(w *model.AIWorkspace, p model.AIProvider, old *
 			p.RequiresAccount = true
 		}
 	}
-	if isOpenRouter(p) {
+	if isOpenRouter(p) || supportsDeferredAccountSetup(p) {
 		p.RequiresAccount = true
 	}
 	if !gateway.ValidProviderConfig(p, 0) {
@@ -175,10 +186,10 @@ func (a *AIGateway) accountsFor(w *model.AIWorkspace, p model.AIProvider, newID,
 				return nil, code
 			}
 		}
-		if !gateway.ValidProvider(p.BaseURL, p.Protocol, key, 0) {
+		if !gateway.ValidProviderAccount(p.BaseURL, p.Protocol, account.Kind, key, 0) {
 			return nil, "AI_INVALID"
 		}
-		c := gateway.Account{ID: account.ID, Name: account.Name, Key: key, ExpiresAt: account.ExpiresAt, Revision: account.Revision}
+		c := gateway.Account{ID: account.ID, Name: account.Name, Kind: account.Kind, Key: key, ExpiresAt: account.ExpiresAt, Revision: account.Revision}
 		if account.ID == p.PreferredAccount {
 			accounts = slices.Insert(accounts, 0, c)
 		} else {
@@ -281,18 +292,27 @@ func (a *AIGateway) editAccount(w *model.AIWorkspace, edit model.AIEdit, kind st
 			c.Enabled = in.Enabled
 		}
 		if edit.APIKey != "" {
-			if c.Kind != kind || !aiName(edit.APIKey, 8192) || !gateway.ValidProvider(p.BaseURL, p.Protocol, edit.APIKey, 0) {
+			if c.Kind != kind {
 				return "AI_INVALID"
 			}
+			normalized, ok := gateway.NormalizeAccountCredential(c.Kind, edit.APIKey)
+			if !ok || !gateway.ValidProviderAccount(p.BaseURL, p.Protocol, c.Kind, normalized, 0) {
+				return "AI_INVALID"
+			}
+			edit.APIKey = normalized
 			cipher, err := a.cipherForAI(w)
 			if err != nil {
 				return "AI_SECRET"
 			}
-			encrypted, nonce, err = cipher.encrypt(c.ID, accountField(p, c.ID), []byte(edit.APIKey))
+			encrypted, nonce, err = cipher.encrypt(c.ID, accountField(p, c.ID), []byte(normalized))
 			if err != nil {
 				return "AI_SECRET"
 			}
-			c.ExpiresAt = 0
+			if in.ExpiresAt > 0 {
+				c.ExpiresAt = in.ExpiresAt
+			} else {
+				c.ExpiresAt = 0
+			}
 		}
 		c.Revision++
 		write = &c

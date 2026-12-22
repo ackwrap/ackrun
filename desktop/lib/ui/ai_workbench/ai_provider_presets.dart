@@ -246,6 +246,172 @@ const List<AiProviderPreset> kAiProviderPresets = [
       ),
     ],
   ),
+  AiProviderPreset(
+    id: 'groq',
+    name: 'Groq',
+    category: AiPresetCategory.international,
+    protocol: 'openai',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    defaultInputPrice: 0.59,
+    defaultOutputPrice: 0.79,
+    models: [
+      AiModelPreset(
+        id: 'llama-3.3-70b-versatile',
+        contextWindow: 131072,
+        supportsTools: true,
+        inputPrice: 0.59,
+        outputPrice: 0.79,
+      ),
+      AiModelPreset(
+        id: 'qwen/qwen3-32b',
+        contextWindow: 131072,
+        supportsTools: true,
+        supportsReasoning: true,
+        inputPrice: 0.29,
+        outputPrice: 0.59,
+      ),
+    ],
+  ),
+  AiProviderPreset(
+    id: 'together',
+    name: 'Together AI',
+    category: AiPresetCategory.international,
+    protocol: 'openai',
+    baseUrl: 'https://api.together.xyz/v1',
+    defaultInputPrice: 0.88,
+    defaultOutputPrice: 0.88,
+    models: [
+      AiModelPreset(
+        id: 'deepseek-ai/DeepSeek-R1',
+        contextWindow: 163840,
+        supportsTools: true,
+        supportsReasoning: true,
+        inputPrice: 3.0,
+        outputPrice: 7.0,
+      ),
+      AiModelPreset(
+        id: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+        contextWindow: 131072,
+        supportsTools: true,
+        inputPrice: 0.88,
+        outputPrice: 0.88,
+      ),
+    ],
+  ),
+  AiProviderPreset(
+    id: 'fireworks',
+    name: 'Fireworks AI',
+    category: AiPresetCategory.international,
+    protocol: 'openai',
+    baseUrl: 'https://api.fireworks.ai/inference/v1',
+    defaultInputPrice: 0.9,
+    defaultOutputPrice: 0.9,
+    models: [
+      AiModelPreset(
+        id: 'accounts/fireworks/models/deepseek-v3p1',
+        contextWindow: 163840,
+        supportsTools: true,
+        supportsReasoning: true,
+        inputPrice: 0.56,
+        outputPrice: 1.68,
+      ),
+    ],
+  ),
+  AiProviderPreset(
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    category: AiPresetCategory.international,
+    protocol: 'openai',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    models: [
+      AiModelPreset(
+        id: 'meta/llama-3.3-70b-instruct',
+        contextWindow: 131072,
+        supportsTools: true,
+      ),
+      AiModelPreset(
+        id: 'deepseek-ai/deepseek-r1',
+        contextWindow: 128000,
+        supportsReasoning: true,
+      ),
+    ],
+  ),
+  AiProviderPreset(
+    id: 'aws_bedrock_mantle',
+    name: 'AWS Bedrock (Mantle)',
+    category: AiPresetCategory.international,
+    protocol: 'openai',
+    baseUrl: 'https://bedrock-mantle.us-east-1.api.aws/v1',
+    requiresKey: false,
+    models: [
+      AiModelPreset(
+        id: 'anthropic.claude-sonnet-4-5-20250929-v1:0',
+        contextWindow: 200000,
+        supportsTools: true,
+        supportsVision: true,
+        supportsReasoning: true,
+      ),
+    ],
+  ),
+  AiProviderPreset(
+    id: 'aws_bedrock_runtime',
+    name: 'AWS Bedrock Runtime (SigV4)',
+    category: AiPresetCategory.international,
+    protocol: 'anthropic',
+    baseUrl: 'https://bedrock-runtime.us-east-1.amazonaws.com',
+    requiresKey: false,
+    models: [
+      AiModelPreset(
+        id: 'anthropic.claude-sonnet-4-5-20250929-v1:0',
+        contextWindow: 200000,
+        supportsTools: true,
+        supportsVision: true,
+        supportsReasoning: true,
+      ),
+    ],
+  ),
+  AiProviderPreset(
+    id: 'gcp_vertex',
+    name: 'Google Vertex AI',
+    category: AiPresetCategory.international,
+    protocol: 'gemini',
+    baseUrl:
+        'https://us-central1-aiplatform.googleapis.com/v1/projects/PROJECT_ID/locations/us-central1/publishers/google',
+    requiresKey: false,
+    models: [
+      AiModelPreset(
+        id: 'gemini-2.5-pro',
+        contextWindow: 1048576,
+        supportsTools: true,
+        supportsVision: true,
+        supportsReasoning: true,
+      ),
+    ],
+  ),
+  AiProviderPreset(
+    id: 'github_copilot',
+    name: 'GitHub Copilot',
+    category: AiPresetCategory.international,
+    protocol: 'openai',
+    baseUrl: 'https://api.githubcopilot.com',
+    requiresKey: false,
+    models: [
+      AiModelPreset(
+        id: 'gpt-5',
+        contextWindow: 400000,
+        supportsTools: true,
+        supportsVision: true,
+        supportsReasoning: true,
+      ),
+      AiModelPreset(
+        id: 'claude-sonnet-4.5',
+        contextWindow: 200000,
+        supportsTools: true,
+        supportsVision: true,
+        supportsReasoning: true,
+      ),
+    ],
+  ),
   // 国内厂商
   AiProviderPreset(
     id: 'deepseek',
@@ -386,6 +552,21 @@ const List<AiProviderPreset> kAiProviderPresets = [
       ),
     ],
   ),
+  AiProviderPreset(
+    id: 'xiaomi_mimo',
+    name: '小米 MiMo (Token Plan)',
+    category: AiPresetCategory.domestic,
+    protocol: 'openai',
+    baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
+    models: [
+      AiModelPreset(
+        id: 'mimo-v2-flash',
+        contextWindow: 256000,
+        supportsTools: true,
+        supportsReasoning: true,
+      ),
+    ],
+  ),
   // 聚合平台
   AiProviderPreset(
     id: 'openrouter',
@@ -425,6 +606,43 @@ const List<AiProviderPreset> kAiProviderPresets = [
       AiModelPreset(
         id: 'Qwen/Qwen3-Coder-480B-A35B-Instruct',
         contextWindow: 262144,
+        supportsTools: true,
+      ),
+    ],
+  ),
+  AiProviderPreset(
+    id: 'vercel',
+    name: 'Vercel AI Gateway',
+    category: AiPresetCategory.aggregator,
+    protocol: 'openai',
+    baseUrl: 'https://ai-gateway.vercel.sh/v1',
+    models: [
+      AiModelPreset(
+        id: 'anthropic/claude-sonnet-4.5',
+        contextWindow: 200000,
+        supportsTools: true,
+        supportsVision: true,
+        supportsReasoning: true,
+      ),
+      AiModelPreset(
+        id: 'openai/gpt-5',
+        contextWindow: 400000,
+        supportsTools: true,
+        supportsVision: true,
+        supportsReasoning: true,
+      ),
+    ],
+  ),
+  AiProviderPreset(
+    id: 'synthetic',
+    name: 'Synthetic',
+    category: AiPresetCategory.aggregator,
+    protocol: 'openai',
+    baseUrl: 'https://api.synthetic.new/openai/v1',
+    models: [
+      AiModelPreset(
+        id: 'hf:deepseek-ai/DeepSeek-V3',
+        contextWindow: 128000,
         supportsTools: true,
       ),
     ],

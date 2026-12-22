@@ -437,7 +437,7 @@ func (p *aiImportPlan) planProfiles(s *model.AISettings, b aiBundle) string {
 
 func (a *AIGateway) planProjects(p *aiImportPlan, s *model.AISettings, b aiBundle) string {
 	for _, v := range b.Projects {
-		if !aiName(v.Name, 128) || !slices.Contains([]string{"codex", "claude", "gemini", "opencode"}, v.Client) || len(v.Directory) > 4096 || len(v.Environment) > 256 || len(v.Model) > 256 {
+		if !aiName(v.Name, 128) || !slices.Contains(supportedAIClients, v.Client) || len(v.Directory) > 4096 || len(v.Environment) > 256 || len(v.Model) > 256 {
 			return "AI_INVALID"
 		}
 		v = portableProject(v, p.Private)

@@ -61,6 +61,15 @@ func aiError(c *gin.Context, code string) {
 	case "AI_EXIT_UNAVAILABLE":
 		status = http.StatusServiceUnavailable
 		message = "The selected AI network exit is unavailable"
+	case "AI_EXIT_LOCAL":
+		status = http.StatusBadRequest
+		message = "Loopback providers always connect locally"
+	case "AI_NETWORK_TIMEOUT":
+		status = http.StatusGatewayTimeout
+		message = "The AI network request timed out"
+	case "AI_NETWORK_CERTIFICATE", "AI_NETWORK_TLS", "AI_NETWORK_CLOSED", "AI_NETWORK_CONNECT", "AI_NETWORK_DNS", "AI_NETWORK_CANCELLED", "AI_NETWORK_FAILED":
+		status = http.StatusBadGateway
+		message = "AI network request failed"
 	case "AI_ARCHIVE":
 		status = http.StatusBadRequest
 		message = "Check the AI backup, format version and passphrase"
@@ -119,6 +128,12 @@ func aiError(c *gin.Context, code string) {
 	case "AI_MODELS_LIMIT":
 		status = 429
 		message = "The provider is rate limiting requests. Try again later"
+	case "AI_CATALOG_FAILED":
+		status = 502
+		message = "Cannot fetch the open model catalog. Check network exit and try again"
+	case "AI_CATALOG_FORMAT":
+		status = 502
+		message = "Open model catalog returned an unrecognized format"
 	case "AI_ACCOUNT_UNAVAILABLE":
 		message = "Enable an unexpired provider account first"
 	case "AI_ACCOUNT_CHANGED":
@@ -194,7 +209,18 @@ func (h *AIHandler) Preview(c *gin.Context) {
 		aiError(c, "AI_INVALID")
 		return
 	}
-	res, code := h.Gateway.Preview(edit)
+	var res map[string]any
+	var code string
+	switch edit.Action {
+	case "network_probe":
+		res, code = h.Gateway.ProbeNetwork(c.Request.Context(), edit.ID)
+	case "catalog_sync_preview":
+		res, code = h.Gateway.PreviewCatalogSync(c.Request.Context(), edit.ID, edit.Sample)
+	case "warmup_run":
+		res, code = h.Gateway.RunWarmup(c.Request.Context(), edit.ID)
+	default:
+		res, code = h.Gateway.Preview(edit)
+	}
 	if code != "" {
 		aiError(c, code)
 		return

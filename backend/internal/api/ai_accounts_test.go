@@ -38,6 +38,11 @@ func (f *accountExchangeFixture) RoundTrip(r *http.Request) (*http.Response, err
 		return &http.Response{Request: r, StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(data))}
 	}
 	switch r.Method + " " + r.URL.String() {
+	case "GET https://1.1.1.1/cdn-cgi/trace":
+		if len(r.Header.Values("Authorization")) != 0 || r.Header.Get("Proxy-Authorization") != "" {
+			return nil, errors.New("unexpected authorization")
+		}
+		return result(200, "ip=192.0.2.9\nloc=XX\n"), nil
 	case "POST https://openrouter.ai/api/v1/auth/keys":
 		f.exchanges++
 		var in map[string]string
@@ -146,6 +151,11 @@ func TestAIAccountAuthorizationAndQuotaAPI(t *testing.T) {
 		}
 	}
 	var options map[string]any
+	var probe map[string]any
+	call("/preview", model.AIEdit{Action: "network_probe"}, 200, &probe)
+	if probe["ok"] != true || probe["ip"] != "192.0.2.9" || probe["network"].(map[string]any)["actual"] != "direct" {
+		t.Fatal("network probe did not use fixture transport")
+	}
 	call("/preview", model.AIEdit{Action: "network_options"}, 200, &options)
 	if options["running"] != false || options["mixed"] != false {
 		t.Fatal("unavailable core advertised")

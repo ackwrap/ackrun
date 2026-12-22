@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -114,8 +113,8 @@ func (a *AIGateway) Authorize(ctx context.Context, in model.AIAuthorization) (ma
 			return nil, "AI_AUTH_EXPIRED"
 		}
 		f.cancel = nil
-		if errors.Is(exchangeErr, gateway.ErrExitUnavailable) {
-			return nil, "AI_EXIT_UNAVAILABLE"
+		if code := gateway.NetworkErrorCode(exchangeErr); code != "" {
+			return nil, code
 		}
 		if key == "" || ctx.Err() != nil {
 			return nil, "AI_AUTH_FAILED"
@@ -162,10 +161,13 @@ func exchangeOpenRouter(ctx context.Context, verifier, code string, transport ht
 	const limit = 64 << 10
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	defer clearBytes(body)
+	if err != nil {
+		return "", err
+	}
 	var result struct {
 		Key string `json:"key"`
 	}
-	if err != nil || len(body) > limit || json.Unmarshal(body, &result) != nil || !aiName(result.Key, 8192) {
+	if len(body) > limit || json.Unmarshal(body, &result) != nil || !aiName(result.Key, 8192) {
 		return "", nil
 	}
 	return result.Key, nil

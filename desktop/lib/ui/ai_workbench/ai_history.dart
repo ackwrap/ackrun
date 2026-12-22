@@ -438,6 +438,17 @@ class _AiRequestsState extends State<_AiRequests> {
                 if ((r['route'] as String? ?? '').isNotEmpty)
                   _detailRow(strings.aiRouting, r['route'] as String),
                 _detailRow(strings.aiProviders, '${r['provider'] ?? ''}'),
+                if (r['network'] case final Map trace) ...[
+                  _detailRow(strings.aiExitTitle, _exitLabel(_Row.from(trace))),
+                  _detailRow(strings.aiExitActual, _actualExit(trace)),
+                  if (trace['connect_ms'] != null)
+                    _detailRow(
+                      strings.aiExitConnection,
+                      _connectionLabel(trace),
+                    ),
+                  if (_networkError(trace['error']) case final message?)
+                    _detailRow(strings.aiExitFailure, message),
+                ],
                 _detailRow(
                   strings.aiAccounts,
                   r['account_name'] as String? ?? strings.aiAccountUnassigned,
@@ -799,7 +810,7 @@ String _quotaState(_Row p) {
   if (_expiredAccount(p) || p['error'] == 'AI_ACCOUNT_EXPIRED') {
     return strings.aiAccountExpired;
   }
-  if (p['error'] == 'AI_EXIT_UNAVAILABLE') return strings.aiExitUnavailable;
+  if (_networkError(p['error']) case final message?) return message;
   if (p['error'] == 'AI_QUOTA_AUTH') return strings.aiQuotaDenied;
   if (p['error'] == 'AI_QUOTA_LIMIT') return strings.aiQuotaLimited;
   if (p['error'] == 'AI_ACCOUNT_CHANGED') return strings.aiAccountChanged;

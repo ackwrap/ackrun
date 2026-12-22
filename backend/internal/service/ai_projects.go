@@ -128,7 +128,7 @@ func (a *AIGateway) editProject(w *model.AIWorkspace, edit model.AIEdit) string 
 		p.Pending = false
 		p.Name = strings.TrimSpace(p.Name)
 		p.Directory = strings.TrimSpace(p.Directory)
-		if strings.ContainsAny(p.Directory, `;"`) || !aiName(p.Name, 128) || !aiName(p.Directory, 4096) || !slices.Contains([]string{"codex", "claude", "gemini", "opencode"}, p.Client) {
+		if strings.ContainsAny(p.Directory, `;"`) || !aiName(p.Name, 128) || !aiName(p.Directory, 4096) || !slices.Contains(supportedAIClients, p.Client) {
 			return "AI_INVALID"
 		}
 		if p.ReasoningEffort != "" && ((p.Client != "codex" && p.Client != "claude") || !slices.Contains([]string{"low", "medium", "high", "xhigh"}, p.ReasoningEffort)) {

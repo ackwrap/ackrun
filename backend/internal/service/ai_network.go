@@ -5,12 +5,11 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -19,8 +18,6 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/store"
 	"github.com/sagernet/sing-box/adapter"
-	M "github.com/sagernet/sing/common/metadata"
-	N "github.com/sagernet/sing/common/network"
 )
 
 // Providers in a running plan keep this handle. Resolve the current policy at
@@ -31,6 +28,7 @@ type aiNetwork struct {
 	policy         atomic.Pointer[map[string]model.AIExit]
 	direct         http.Transport
 	directOverride http.RoundTripper
+	pool           aiTransportPool
 }
 
 // ConfigureNetwork supplies local egress dependencies before serving requests.
@@ -48,10 +46,28 @@ func (n *aiNetwork) publish(w *model.AIWorkspace) {
 			p[provider.ID] = provider.NetworkExit
 		}
 	}
+	if old := n.policy.Load(); old != nil && maps.Equal(*old, p) {
+		return
+	}
 	n.policy.Store(&p)
+	n.closeIdle()
+}
+
+func (n *aiNetwork) closeIdle() {
+	n.direct.CloseIdleConnections()
+	n.pool.clear()
 }
 
 func (a *AIGateway) saveNetworkExit(w *model.AIWorkspace, edit model.AIEdit) string {
+	if edit.ID != "" {
+		provider := aiProvider(w, edit.ID)
+		if provider == nil {
+			return "AI_CHANGED"
+		}
+		if localAIProvider(provider.BaseURL) && edit.NetworkExit.Mode != "inherit" && edit.NetworkExit.Mode != "direct" {
+			return "AI_EXIT_LOCAL"
+		}
+	}
 	next, code := a.network.validate(edit.NetworkExit, edit.ID != "")
 	if code != "" {
 		return code
@@ -72,7 +88,6 @@ func (a *AIGateway) saveNetworkExit(w *model.AIWorkspace, edit model.AIEdit) str
 		}
 	}
 	a.network.publish(w)
-	a.network.direct.CloseIdleConnections()
 	logging.Info("ai.network.update", "AI network exit changed (mode=%s, provider=%t)", edit.NetworkExit.Mode, edit.ID != "")
 	a.emit("ai.gateway", map[string]any{"action": "network_exit"})
 	return ""
@@ -87,10 +102,30 @@ type aiExitRuntime struct {
 	release func()
 }
 
-func (n *aiNetwork) runtime() *aiExitRuntime {
+func localAIProvider(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && gateway.IsLocalProvider(u.Hostname())
+}
+
+func (n *aiNetwork) runtime(ctx context.Context) *aiExitRuntime {
 	svc := n.core
-	if svc == nil || !svc.lifecycleMu.TryLock() {
+	if svc == nil || ctx.Err() != nil {
 		return nil
+	}
+	// Pin only a stable generation. Contention with a reader or a transition
+	// is not evidence of a stopped core. A cancelled request must stop waiting.
+	if ctx.Done() == nil {
+		svc.lifecycleMu.Lock()
+	} else if !svc.lifecycleMu.TryLock() {
+		retry := time.NewTicker(2 * time.Millisecond)
+		defer retry.Stop()
+		for !svc.lifecycleMu.TryLock() {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-retry.C:
+			}
+		}
 	}
 	defer svc.lifecycleMu.Unlock()
 	svc.mu.Lock()
@@ -187,7 +222,7 @@ func (r *aiExitRuntime) resolve(db *store.Store, exit model.AIExit) (adapter.Out
 
 func (n *aiNetwork) options() map[string]any {
 	out := map[string]any{"running": false, "mixed": false}
-	r := n.runtime()
+	r := n.runtime(context.Background())
 	if r == nil {
 		return out
 	}
@@ -237,7 +272,7 @@ func (n *aiNetwork) validate(exit model.AIExit, provider bool) (model.AIExit, st
 	default:
 		return empty, "AI_INVALID"
 	}
-	r := n.runtime()
+	r := n.runtime(context.Background())
 	if r != nil {
 		defer r.release()
 	}
@@ -261,78 +296,26 @@ func (n *aiNetwork) validate(exit model.AIExit, provider bool) (model.AIExit, st
 type aiProviderTransport struct {
 	network *aiNetwork
 	id      string
+	fixed   *model.AIExit
 }
 
-func (n *aiNetwork) provider(id string) http.RoundTripper { return aiProviderTransport{n, id} }
-
-type aiExitBody struct {
-	io.ReadCloser
-	release func()
+func (n *aiNetwork) provider(id string) http.RoundTripper {
+	return aiProviderTransport{network: n, id: id}
 }
 
-func (b *aiExitBody) Close() error {
-	defer b.release()
-	return b.ReadCloser.Close()
-}
-
-func (t aiProviderTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	n := t.network
-	p := n.policy.Load()
+func (t aiProviderTransport) exit() (model.AIExit, bool) {
+	if t.fixed != nil {
+		return *t.fixed, true
+	}
+	p := t.network.policy.Load()
 	if p == nil {
-		return rejectAIExit(req)
+		return model.AIExit{}, false
 	}
-	exit, ok := (*p)[t.id]
-	if !ok {
-		exit = (*p)[""]
+	if exit, ok := (*p)[t.id]; ok {
+		return exit, true
 	}
-	if exit.Mode == "" || exit.Mode == "direct" || gateway.IsLocalProvider(req.URL.Hostname()) {
-		if n.directOverride != nil {
-			return n.directOverride.RoundTrip(req)
-		}
-		return n.direct.RoundTrip(req)
-	}
-	r := n.runtime()
-	if r == nil {
-		return rejectAIExit(req)
-	}
-	// Each proxied request pins its own generation. No idle connection can
-	// silently keep using an earlier selector member, port or credential.
-	transport := n.direct.Clone()
-	transport.DisableKeepAlives = true
-	ctx, cancel := mergeProbeContext(req.Context(), r.core.ctx)
-	release := sync.OnceFunc(func() { cancel(); transport.CloseIdleConnections(); r.release() })
-	if exit.Mode == "mixed" {
-		proxy := r.mixed(n.db)
-		if proxy == nil {
-			release()
-			return rejectAIExit(req)
-		}
-		transport.Proxy = http.ProxyURL(proxy)
-	} else {
-		out, _ := r.resolve(n.db, exit)
-		if out == nil {
-			release()
-			return rejectAIExit(req)
-		}
-		transport.DialContext = func(dialCtx context.Context, _ string, address string) (net.Conn, error) {
-			dialCtx, stop := mergeProbeContext(dialCtx, ctx)
-			defer stop()
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			return out.DialContext(dialCtx, N.NetworkTCP, M.ParseSocksaddr(address))
-		}
-	}
-	res, err := transport.RoundTrip(req.WithContext(ctx))
-	if err != nil {
-		release()
-		if req.Context().Err() != nil {
-			return nil, req.Context().Err()
-		}
-		return nil, gateway.ErrExitUnavailable
-	}
-	res.Body = &aiExitBody{res.Body, release}
-	return res, nil
+	exit, ok := (*p)[""]
+	return exit, ok
 }
 
 func rejectAIExit(req *http.Request) (*http.Response, error) {

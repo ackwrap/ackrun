@@ -18,8 +18,9 @@ const maxTranslateEventBytes = 4 << 20
 var errSSEEventTooLarge = errors.New("SSE event exceeds size limit")
 
 type sseReader struct {
-	r    *bufio.Reader
-	data bytes.Buffer
+	r     *bufio.Reader
+	data  bytes.Buffer
+	event string
 }
 
 func newSSEReader(r io.Reader) *sseReader {
@@ -30,6 +31,7 @@ func newSSEReader(r io.Reader) *sseReader {
 // Returns io.EOF when the stream completes normally or receives [DONE].
 func (s *sseReader) next() ([]byte, error) {
 	s.data.Reset()
+	s.event = ""
 	for {
 		line, err := s.readLine()
 		if err != nil && !errors.Is(err, io.EOF) {
@@ -47,7 +49,11 @@ func (s *sseReader) next() ([]byte, error) {
 			if errors.Is(err, io.EOF) {
 				return nil, io.EOF
 			}
+			s.event = ""
 			continue
+		}
+		if bytes.HasPrefix(trimmed, []byte("event:")) {
+			s.event = string(bytes.TrimSpace(trimmed[len("event:"):]))
 		}
 		if bytes.HasPrefix(trimmed, []byte("data:")) {
 			payload := bytes.TrimPrefix(trimmed[5:], []byte(" "))

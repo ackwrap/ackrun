@@ -1395,11 +1395,14 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
                   strings.aiCliDirectUrl,
                   _baseUrl,
                   hint: switch (widget.status.client) {
-                    AiCliClient.codex => 'https://api.openai.com/v1',
-                    AiCliClient.claudeCode => 'https://api.anthropic.com',
+                    AiCliClient.codex ||
+                    AiCliClient.openCode ||
+                    AiCliClient.cursorCli ||
+                    AiCliClient.copilotCli => 'https://api.openai.com/v1',
+                    AiCliClient.claudeCode ||
+                    AiCliClient.claudeDesktop => 'https://api.anthropic.com',
                     AiCliClient.geminiCli =>
                       'https://generativelanguage.googleapis.com/v1beta',
-                    AiCliClient.openCode => 'https://api.openai.com/v1',
                   },
                   enabled: !_busy,
                 ),

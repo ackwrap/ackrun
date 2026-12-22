@@ -14,6 +14,8 @@ import '../../ai_workbench/ai_tray.dart';
 import '../window_title_bar.dart';
 import '../../ai_workbench/ai_client_environment.dart';
 import '../../ai_workbench/ai_client_integrator.dart';
+import '../../ai_workbench/ai_local_sessions.dart';
+import '../../ai_workbench/ai_subscription_scanner.dart';
 import '../../l10n/desktop_language.dart';
 import '../advanced_tool_widgets.dart';
 import 'ai_model_catalog.dart';
@@ -113,6 +115,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   bool _quotaBusy = false;
   String? _quotaError;
   final Map<String, _Row> _providerTests = {};
+  int _exitRevision = 0;
+  String? _coreStatus;
+  String? _networkSignature;
   String? _testingProviderId;
   List<AiClientStatus> _cliStatuses = const [];
   String? _error, _key, _historyError;
@@ -490,6 +495,12 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   void _subscribeRealtime() {
     _realtimeSub?.cancel();
     _realtimeSub = widget.realtimeEvents?.listen((event) {
+      if (_exitChanged(event)) {
+        _updateState(() {
+          _coreStatus = event.runtimeStatus;
+          _invalidateExitTests();
+        });
+      }
       if (!event.type.startsWith('ai.') &&
           event.type != 'local.realtime.connected') {
         return;
@@ -562,7 +573,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             next['instance'] != _status['instance']) {
           _key = null;
         }
-        setState(() => _status = next);
+        setState(() => _setWorkbenchStatus(next));
         _scheduleRecovery();
         _scheduleHistory();
       } catch (e) {
@@ -620,7 +631,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       _prefsLoaded = false;
       _favoriteModels.clear();
       _recentModels.clear();
-      _providerTests.clear();
+      _invalidateExitTests();
+      _coreStatus = null;
+      _networkSignature = null;
       _quotaGeneration++;
       _quotaTicker?.cancel();
       _quotaSnapshot = null;
@@ -688,7 +701,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       if (route == ManagementRoute.postAiStart) {
         _key = result.remove('access_key') as String?;
       }
-      _status = result;
+      _setWorkbenchStatus(result);
       _scheduleRecovery();
       if (!_prefsLoaded && result['workspace'] != null) {
         _prefsLoaded = true;
@@ -756,6 +769,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         result['workspace_error'] == true ||
         result['workspace'] == null) {
       throw ApiException(strings.aiStoreFailed);
+    }
+    if (body['action'] == 'provider' || body['action'] == 'network_exit') {
+      _updateState(_invalidateExitTests);
     }
     return true;
   }
@@ -1091,6 +1107,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             if (_partialRetention)
               AckwrapNotice(message: strings.aiRetentionPartial),
             _sessionsSection(),
+            _localSessionsSection(),
           ],
           if (_tab == _Tab.history) ...[
             if (_partialRetention)
@@ -1232,6 +1249,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             onPressed: () => setState(() => _modelOnlyFav = !_modelOnlyFav),
           ),
           AckwrapActionButton(
+            key: const ValueKey('ai-catalog-sync-btn'),
+            label: strings.aiCatalogSync,
+            icon: Icons.sync_rounded,
+            onPressed: _busy || providers.isEmpty
+                ? null
+                : _openCatalogSyncDialog,
+          ),
+          AckwrapActionButton(
             key: const ValueKey('ai-models-quick-switch'),
             label: strings.aiQuickSwitch,
             icon: Icons.search_rounded,
@@ -1304,6 +1329,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                                   "${p['name']}  ·  ${p['protocol']}",
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
+                                if ((spec?['api_format'] as String? ?? '')
+                                    .isNotEmpty)
+                                  _tag(context, 'api:${spec!['api_format']}'),
                                 if (ctxWindow > 0)
                                   _tag(context, '${_count(ctxWindow)} ctx'),
                                 if (spec?['supports_tools'] == true)

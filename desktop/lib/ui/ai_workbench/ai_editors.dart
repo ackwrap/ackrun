@@ -155,7 +155,8 @@ class _ProviderEditorState extends State<_ProviderEditor> {
     }
     return widget.save({
       'action': 'provider',
-      if (_newExit != null) 'network_exit': _newExit,
+      if (_newExit != null && !_localProviderAddress(address.text))
+        'network_exit': _newExit,
       if ((!_hasAccounts ||
               uri.toString().replaceFirst(RegExp(r'/+$'), '') !=
                   old?['base_url'] ||
@@ -220,22 +221,29 @@ class _ProviderEditorState extends State<_ProviderEditor> {
                 ),
             ],
           ),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final preset in kAiProviderPresets.where(
-                (p) => _presetCategory == null || p.category == _presetCategory,
-              ))
-                AckwrapChoice(
-                  key: ValueKey('ai-preset-${preset.id}'),
-                  label: preset.name,
-                  selected: _selectedPresetId == preset.id,
-                  onPressed: () {
-                    if (!saving) _applyPreset(preset);
-                  },
-                ),
-            ],
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 140),
+            child: SingleChildScrollView(
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final preset in kAiProviderPresets.where(
+                    (p) =>
+                        _presetCategory == null ||
+                        p.category == _presetCategory,
+                  ))
+                    AckwrapChoice(
+                      key: ValueKey('ai-preset-${preset.id}'),
+                      label: preset.name,
+                      selected: _selectedPresetId == preset.id,
+                      onPressed: () {
+                        if (!saving) _applyPreset(preset);
+                      },
+                    ),
+                ],
+              ),
+            ),
           ),
           const Divider(height: 1),
         ],
@@ -275,30 +283,38 @@ class _ProviderEditorState extends State<_ProviderEditor> {
           },
           enabled: !saving && _canChangeEndpoint,
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              '${strings.aiExitTitle} · ${_exitLabel(_newExit ?? old?['network_exit'], inherit: true)}',
-            ),
-            AckwrapActionButton(
-              key: const ValueKey('ai-editor-exit'),
-              label: strings.aiExitChange,
-              icon: Icons.alt_route_outlined,
-              onPressed: saving
-                  ? null
-                  : () async {
-                      final selected = await widget.chooseExit(
-                        _newExit ?? old?['network_exit'],
-                      );
-                      if (mounted && selected != null) {
-                        setState(() => _newExit = selected);
-                      }
-                    },
-            ),
-          ],
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: address,
+          builder: (context, value, _) => _localProviderAddress(value.text)
+              ? Text(
+                  strings.aiExitLocal,
+                  key: const ValueKey('ai-editor-local'),
+                )
+              : Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '${strings.aiExitTitle} · ${_exitLabel(_newExit ?? old?['network_exit'], inherit: true)}',
+                    ),
+                    AckwrapActionButton(
+                      key: const ValueKey('ai-editor-exit'),
+                      label: strings.aiExitChange,
+                      icon: Icons.alt_route_outlined,
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              final selected = await widget.chooseExit(
+                                _newExit ?? old?['network_exit'],
+                              );
+                              if (mounted && selected != null) {
+                                setState(() => _newExit = selected);
+                              }
+                            },
+                    ),
+                  ],
+                ),
         ),
         if (_hasAccounts)
           Text(
@@ -397,6 +413,7 @@ class _ModelSpecEditor extends StatefulWidget {
 class _ModelSpecEditorState extends State<_ModelSpecEditor> {
   _Row? get s => widget.spec;
   late final alias = TextEditingController(text: s?['alias'] as String? ?? '');
+  late String apiFormat = (s?['api_format'] as String? ?? '').trim();
   late final contextWindow = TextEditingController(
     text: (s?['context_window'] as num? ?? 0) > 0
         ? '${s!['context_window']}'
@@ -452,6 +469,7 @@ class _ModelSpecEditorState extends State<_ModelSpecEditor> {
       'model_spec': {
         'id': widget.modelId,
         'alias': alias.text.trim(),
+        if (apiFormat.isNotEmpty) 'api_format': apiFormat,
         'context_window': ctxVal,
         'supports_tools': supportsTools,
         'supports_vision': supportsVision,
@@ -476,6 +494,33 @@ class _ModelSpecEditorState extends State<_ModelSpecEditor> {
       spacing: 10,
       children: [
         advancedTextField(strings.aiModelAlias, alias, enabled: !saving),
+        Text(
+          strings.aiModelApiFormat,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final fmt in const [
+              ('', 'auto'),
+              ('chat', 'Chat'),
+              ('responses', 'Responses'),
+              ('messages', 'Messages'),
+              ('gemini', 'Gemini'),
+            ])
+              AckwrapChoice(
+                key: ValueKey(
+                  'ai-model-format-${fmt.$1.isEmpty ? 'auto' : fmt.$1}',
+                ),
+                label: fmt.$1.isEmpty ? strings.aiModelApiFormatAuto : fmt.$2,
+                selected: apiFormat == fmt.$1,
+                onPressed: () {
+                  if (!saving) setState(() => apiFormat = fmt.$1);
+                },
+              ),
+          ],
+        ),
         Text(strings.aiPriceHint, style: Theme.of(context).textTheme.bodySmall),
         advancedTextField(
           strings.aiModelContext,

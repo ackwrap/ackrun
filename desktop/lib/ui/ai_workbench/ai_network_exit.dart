@@ -1,5 +1,62 @@
 part of 'ai_workbench_page.dart';
 
+bool _localProviderAddress(String value) {
+  final host = Uri.tryParse(value.trim())?.host.toLowerCase() ?? '';
+  if (host == 'localhost') return true;
+  final ip = InternetAddress.tryParse(host);
+  if (ip == null) return false;
+  if (ip.isLoopback) return true;
+  final b = ip.rawAddress;
+  return b.length == 16 &&
+      b.take(10).every((v) => v == 0) &&
+      b[10] == 255 &&
+      b[11] == 255 &&
+      b[12] == 127;
+}
+
+bool _exitChanged(RealtimeEvent event) =>
+    event.runtimeStatus != null ||
+    event.type == 'local.realtime.connected' ||
+    event.type == 'local.proxy.changed' ||
+    event.type == 'config.reconcile';
+
+String? _networkError(Object? code) => switch (code) {
+  'AI_EXIT_UNAVAILABLE' => strings.aiExitUnavailable,
+  'AI_EXIT_LOCAL' => strings.aiExitLocal,
+  'AI_NETWORK_TIMEOUT' ||
+  'AI_MODELS_TIMEOUT' ||
+  'AI_QUOTA_TIMEOUT' => strings.aiExitTimeout,
+  'AI_NETWORK_CERTIFICATE' => strings.aiExitCertificate,
+  'AI_NETWORK_TLS' => strings.aiExitTLS,
+  'AI_NETWORK_DNS' => strings.aiExitDNS,
+  'AI_NETWORK_CLOSED' => strings.aiExitClosed,
+  'AI_NETWORK_CONNECT' => strings.aiExitConnect,
+  'AI_NETWORK_CANCELLED' => strings.aiExitCancelled,
+  'AI_NETWORK_FAILED' => strings.aiExitFailed,
+  _ => null,
+};
+
+String _actualExit(Map trace) => [
+  if (trace['actual_group'] case final String group) group,
+  switch (trace['actual']) {
+    'local' => strings.aiPresetLocal,
+    'direct' => strings.direct,
+    'node' => trace['node'] as String? ?? strings.aiExitUnknown,
+    _ => strings.aiExitUnknown,
+  },
+].join(' → ');
+
+String _connectionLabel(Map trace) => [
+  if (trace['reused'] == true) strings.aiExitReused,
+  "${trace['connect_ms']} ms",
+].join(' · ');
+
+String _exitSummary(Map trace) => [
+  strings.aiExitActual,
+  _actualExit(trace),
+  if (trace['connect_ms'] != null) _connectionLabel(trace),
+].join(' · ');
+
 String _exitLabel(_Row? value, {bool inherit = false}) {
   final mode = value?['mode'] ?? (inherit ? 'inherit' : 'direct');
   return switch (mode) {
@@ -18,6 +75,47 @@ String _exitLabel(_Row? value, {bool inherit = false}) {
 extension _AiNetworkSettings on _AiWorkbenchPageState {
   _Row? get _defaultExit => workspaceSettings['network_exit'] as _Row?;
 
+  void _invalidateExitTests() {
+    _exitRevision++;
+    _providerTests.clear();
+  }
+
+  void _setWorkbenchStatus(_Row next) {
+    _status = next;
+    // Compare the values, not map identities. Realtime refreshes also carry
+    // usage data which should not discard a completed directory test.
+    final signature = jsonEncode([
+      _defaultExit,
+      for (final p in providers)
+        [p['id'], p['protocol'], p['base_url'], p['network_exit']],
+    ]);
+    if (_networkSignature != signature) _invalidateExitTests();
+    _networkSignature = signature;
+  }
+
+  Widget _probeExit([_Row? provider]) {
+    final id = provider?['id'] as String?;
+    final call = widget.call;
+    final mode =
+        provider?['network_exit']?['mode'] ?? _defaultExit?['mode'] ?? 'direct';
+    if (mode != 'direct' &&
+        (_coreStatus == 'stopped' || _coreStatus == 'error')) {
+      return Text(strings.aiExitUnavailable);
+    }
+    return _AiExitProbe(
+      key: ValueKey('exit-$_exitRevision-$id'),
+      id: id,
+      run: _busy || call == null
+          ? null
+          : () async => _Row.from(
+              await call(
+                ManagementRoute.postAiPreview,
+                body: {'action': 'network_probe', 'id': ?id},
+              ) as Map,
+            ),
+    );
+  }
+
   Widget _networkSettings() => AdvancedToolSection(
     title: strings.aiExitTitle,
     description: strings.aiExitHint,
@@ -35,15 +133,13 @@ extension _AiNetworkSettings on _AiWorkbenchPageState {
           onPressed: _busy || widget.call == null ? null : () => _changeExit(),
         ),
         if (_defaultExit?['mode'] == 'mixed') Text(strings.aiExitMixedHint),
+        _probeExit(),
       ],
     ),
   );
 
   Widget _providerExit(_Row item) {
-    final host = Uri.tryParse(item['base_url'] as String? ?? '')?.host ?? '';
-    final local =
-        host.toLowerCase() == 'localhost' ||
-        InternetAddress.tryParse(host)?.isLoopback == true;
+    final local = _localProviderAddress(item['base_url'] as String? ?? '');
     final value = item['network_exit'] as _Row?;
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -68,6 +164,7 @@ extension _AiNetworkSettings on _AiWorkbenchPageState {
                 ? null
                 : () => _changeExit(item),
           ),
+        if (!local) _probeExit(item),
       ],
     );
   }
@@ -83,7 +180,6 @@ extension _AiNetworkSettings on _AiWorkbenchPageState {
           'id': ?id,
           'network_exit': exit,
         });
-        if (mounted) _updateState(() => _providerTests.clear());
       },
     );
     if (mounted && result != null) {
@@ -115,6 +211,79 @@ extension _AiNetworkSettings on _AiWorkbenchPageState {
         ),
         save: save,
       ),
+    );
+  }
+}
+
+// Keep the IP in this widget only. An exit, core or page change disposes it
+// and a late response from an earlier generation cannot overwrite a new one.
+class _AiExitProbe extends StatefulWidget {
+  const _AiExitProbe({super.key, required this.id, required this.run});
+  final String? id;
+  final Future<_Row> Function()? run;
+  @override
+  State<_AiExitProbe> createState() => _AiExitProbeState();
+}
+
+class _AiExitProbeState extends State<_AiExitProbe> {
+  bool _loading = false;
+  _Row? _result;
+  String? _error;
+
+  Future<void> _check() async {
+    final run = widget.run;
+    if (run == null || _loading) return;
+    setState(() {
+      _loading = true;
+      _result = null;
+      _error = null;
+    });
+    try {
+      final result = await run();
+      if (!mounted) return;
+      if (result['ok'] == true && result['ip'] is String) {
+        _result = result;
+      } else {
+        _error = _networkError(result['code']) ?? strings.aiExitFailed;
+      }
+    } catch (e) {
+      if (mounted) _error = _accountError(e) ?? strings.aiExitFailed;
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme.bodySmall;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 10,
+      runSpacing: 6,
+      children: [
+        Tooltip(
+          message: strings.aiExitProbeHint,
+          child: AckwrapActionButton(
+            key: ValueKey("ai-probe-${widget.id ?? 'default'}"),
+            label: _loading ? strings.aiTesting : strings.aiExitProbe,
+            icon: Icons.public,
+            onPressed: _loading || widget.run == null ? null : _check,
+          ),
+        ),
+        if (_error != null)
+          Text(
+            _error!,
+            style: text?.copyWith(color: AckwrapTokens.of(context).error),
+          ),
+        if (_result case final result?) ...[
+          SelectableText(
+            "${strings.aiExitIP} · ${result['ip']} · ${result['latency_ms']} ms",
+          ),
+          if (result['network'] case final Map trace)
+            Text(_exitSummary(trace), style: text),
+          Text(strings.aiExitProbeHint, style: text),
+        ],
+      ],
     );
   }
 }
@@ -155,10 +324,7 @@ class _AiExitDialogState extends State<_AiExitDialog> {
   void initState() {
     super.initState();
     _sub = widget.events?.listen((event) {
-      if (!_saving &&
-          (event.runtimeStatus != null ||
-              event.type == 'local.realtime.connected' ||
-              event.type == 'config.reconcile')) {
+      if (!_saving && _exitChanged(event)) {
         unawaited(_reload());
       }
     });

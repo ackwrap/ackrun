@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -1161,6 +1162,21 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(strings.aiProviderAdd));
       await tester.pumpAndSettle();
+      final address = find.byKey(const ValueKey('ai-url'));
+      final exit = find.byKey(const ValueKey('ai-editor-exit'));
+      for (final url in [
+        'http://localhost/v1',
+        'http://[::1]/v1',
+        'http://127.0.0.1/v1',
+      ]) {
+        await tester.enterText(address, url);
+        await tester.pumpAndSettle();
+        expect(exit, findsNothing);
+        expect(find.byKey(const ValueKey('ai-editor-local')), findsOneWidget);
+      }
+      await tester.enterText(address, 'https://fixture.invalid/v1');
+      await tester.pumpAndSettle();
+      expect(exit, findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('ai-preset-cat-domestic')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ai-preset-deepseek')));
@@ -1632,6 +1648,13 @@ void main() {
                 'priced': true,
                 'attempts': 2,
                 'failover_reason': 'rate_limited',
+                'network': {
+                  'mode': 'mixed',
+                  'actual': 'node',
+                  'node': 'Example Node',
+                  'actual_group': 'proxy',
+                  'connect_ms': 18,
+                },
                 'decision_steps': [
                   'strategy=latency',
                   'attempt 1: Backup -> 429',
@@ -1733,6 +1756,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text(strings.aiRequestDetailTitle), findsOneWidget);
+      expect(find.text('proxy → Example Node'), findsOneWidget);
+      expect(find.text('18 ms'), findsOneWidget);
       expect(find.text(strings.aiSessionParts), findsOneWidget);
       expect(find.text('0123456789'), findsOneWidget);
       expect(
@@ -2230,6 +2255,485 @@ void main() {
       await tester.pumpAndSettle();
 
       // 5. Verify narrow 380px width renders cleanly without overflow exceptions.
+      tester.view.physicalSize = const Size(380, 840);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Phase 14: mask_restore privacy, compaction condition, api_format, and open catalog sync',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final homeDir = Directory.systemTemp.createTempSync('ackwrap_ai_p14_');
+      addTearDown(() => homeDir.deleteSync(recursive: true));
+      final integrator = AiClientIntegrator(homeDirectoryOverride: homeDir);
+
+      Map<String, dynamic>? savedPrivacy;
+      Map<String, dynamic>? savedSpec;
+      List<dynamic>? syncedCatalog;
+      var catalogPreviews = 0;
+      bool sawCompactSim = false;
+
+      final workspace = {
+        'providers': [
+          {
+            'id': 'p1',
+            'name': 'OpenAI',
+            'protocol': 'openai',
+            'base_url': 'https://api.openai.com/v1',
+            'enabled': true,
+            'has_key': true,
+            'models': ['gpt-5'],
+            'model_catalog': [
+              {
+                'id': 'gpt-5',
+                'api_format': 'responses',
+                'context_window': 200000,
+              },
+            ],
+          },
+        ],
+        'routes': <Map<String, dynamic>>[],
+        'settings': {
+          'retention_days': 30,
+          'condition_rules': [
+            {
+              'id': 'c-compact',
+              'name': 'Compact Cheap',
+              'enabled': true,
+              'is_compact': true,
+              'target_source': 'p1',
+              'target_model': 'gpt-5',
+            },
+          ],
+          'privacy': {
+            'enabled': true,
+            'action': 'mask_restore',
+            'builtin_api_keys': true,
+          },
+        },
+      };
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        final b = body is Map ? Map<String, dynamic>.from(body) : const {};
+        if (route == ManagementRoute.postAiPreview) {
+          switch (b['action']) {
+            case 'privacy_preview':
+              return {
+                'blocked': false,
+                'hits': ['email_phone'],
+                'value': 'contact [[ACKM_1a2b_1]]',
+                'restored': 'contact ops@example.com',
+                'masked_count': 1,
+              };
+            case 'catalog_sync_preview':
+              catalogPreviews++;
+              return {
+                'catalog_sync': {
+                  'catalog_revision': 'preview-$catalogPreviews',
+                  'source': 'https://openrouter.ai/api/v1/models',
+                  'provider_id': 'p1',
+                  'provider_name': 'OpenAI',
+                  'fetched_count': 1,
+                  'matched_count': 1,
+                  'changed_count': 1,
+                  'items': [
+                    {
+                      'model_id': 'gpt-5',
+                      'remote_id': 'openai/gpt-5',
+                      'changed': true,
+                      'current': {'id': 'gpt-5', 'context_window': 200000},
+                      'proposed': {
+                        'id': 'gpt-5',
+                        'context_window': 400000,
+                        'supports_vision': true,
+                        'price_fields': ['input', 'output'],
+                        'input_price': 1.25,
+                        'output_price': 10.0,
+                      },
+                    },
+                  ],
+                },
+              };
+            case 'route_simulate':
+              final sim = b['simulation'] as Map? ?? const {};
+              sawCompactSim = sim['is_compact'] == true;
+              return {
+                'simulation': {
+                  'matched_rule': 'Compact Cheap',
+                  'effective_route': 'OpenAI',
+                  'strategy': 'priority',
+                  'estimated_tokens': 120,
+                  'fallback_path': ['OpenAI/gpt-5'],
+                  'candidates': [
+                    {
+                      'rank': 1,
+                      'selected': true,
+                      'eliminated': false,
+                      'provider_id': 'p1',
+                      'provider_name': 'OpenAI',
+                      'model': 'gpt-5',
+                      'api_format': 'responses',
+                      'state': 'ready',
+                      'reason': 'priority order',
+                    },
+                  ],
+                  'steps': ['condition match: Compact Cheap -> OpenAI'],
+                },
+              };
+          }
+        }
+        if (route == ManagementRoute.postAiWorkspace) {
+          switch (b['action']) {
+            case 'privacy_settings':
+              savedPrivacy = Map<String, dynamic>.from(b['privacy'] as Map);
+              break;
+            case 'model_spec':
+              savedSpec = Map<String, dynamic>.from(b['model_spec'] as Map);
+              break;
+            case 'catalog_sync_apply':
+              expect(b['catalog_revision'], 'preview-$catalogPreviews');
+              if (catalogPreviews == 1) {
+                throw const ApiException(
+                  'stale',
+                  code: 'AI_PLAN_CHANGED',
+                  statusCode: 409,
+                );
+              }
+              syncedCatalog = List<dynamic>.from(b['model_catalog'] as List);
+              break;
+          }
+        }
+        if (route == ManagementRoute.getAiHistory ||
+            route == ManagementRoute.postAiHistory) {
+          return {'days': const [], 'recent': const []};
+        }
+        return {
+          'available': true,
+          'running': true,
+          'port': 3426,
+          'source': 'p1',
+          'model': 'gpt-5',
+          'protocol': 'openai',
+          'instance': 'inst-p14',
+          'workspace': workspace,
+          'telemetry': {
+            'privacy': {'scanned': 3, 'redacted': 2, 'restored': 2, 'blocked': 0},
+          },
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(call: call, clientIntegrator: integrator),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Models tab shows api:responses tag and open catalog sync flow.
+      await tester.tap(find.byKey(const ValueKey('ai-tab-models')));
+      await tester.pumpAndSettle();
+      expect(find.text('api:responses'), findsOneWidget);
+
+      // Open model spec editor and verify api_format choice works.
+      await tester.tap(find.byIcon(Icons.tune_rounded).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-model-format-chat')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.aiSave));
+      await tester.pumpAndSettle();
+      expect(savedSpec?['api_format'], 'chat');
+
+      // Open catalog sync dialog, fetch preview, and apply selected update.
+      await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-fetch')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-catalog-sync-item-gpt-5')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-apply')));
+      await tester.pumpAndSettle();
+      expect(syncedCatalog, isNull);
+      expect(find.text(strings.aiCatalogSyncChanged), findsOneWidget);
+      expect(find.byKey(const ValueKey('ai-catalog-sync-apply')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-fetch')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-catalog-sync-url')),
+        'https://catalog.invalid/models',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-catalog-sync-apply')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-fetch')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-apply')));
+      await tester.pumpAndSettle();
+      expect(catalogPreviews, 3);
+      expect(syncedCatalog, isNotNull);
+      expect((syncedCatalog!.first as Map)['context_window'], 400000);
+
+      // 2. Routes tab shows compaction condition badge and simulator is_compact toggle + api_format badge.
+      await tester.tap(find.byKey(const ValueKey('ai-tab-routes')));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.aiCondIsCompact), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-route-simulator-btn')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-route-simulator-btn')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-sim-compact-chip')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-sim-compact-chip')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-sim-run-btn')));
+      await tester.pumpAndSettle();
+      expect(sawCompactSim, isTrue);
+      expect(find.text('api:responses'), findsOneWidget);
+      await tester.tap(find.text(strings.aiClose));
+      await tester.pumpAndSettle();
+
+      // 3. Settings tab shows mask_restore mode, restored counter, and restored preview.
+      await tester.tap(find.byKey(const ValueKey('ai-tab-settings')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-privacy-mode-mask-restore')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('ai-privacy-mode-mask-restore')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-privacy-test-input')),
+        'contact ops@example.com',
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-privacy-preview')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-privacy-preview')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ai-privacy-restored-preview')),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-privacy-save')));
+      await tester.tap(find.byKey(const ValueKey('ai-privacy-save')));
+      await tester.pumpAndSettle();
+      expect(savedPrivacy?['action'], 'mask_restore');
+
+      // 4. Verify narrow 380px width renders cleanly with 0 exceptions.
+      tester.view.physicalSize = const Size(380, 840);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Phase 15: AWS SigV4 account editor and opt-in local subscription import (wide & narrow)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final homeDir = Directory.systemTemp.createTempSync('ackwrap_ai_p15_');
+      addTearDown(() => homeDir.deleteSync(recursive: true));
+
+      // Create synthetic local CLI login files (never real user creds).
+      final sep = Platform.pathSeparator;
+      Directory('${homeDir.path}$sep.codex').createSync(recursive: true);
+      File('${homeDir.path}$sep.codex${sep}auth.json').writeAsStringSync(
+        jsonEncode({
+          'tokens': {
+            'access_token': 'synthetic-codex-secret-token',
+            'account_id': 'acct_synth_1',
+          },
+        }),
+      );
+      Directory('${homeDir.path}$sep.claude').createSync(recursive: true);
+      File('${homeDir.path}$sep.claude$sep.credentials.json').writeAsStringSync(
+        jsonEncode({
+          'claudeAiOauth': {
+            'accessToken': 'synthetic-claude-secret-token',
+            'subscriptionType': 'pro',
+            'expiresAt': DateTime.now()
+                .add(const Duration(hours: 2))
+                .millisecondsSinceEpoch,
+          },
+        }),
+      );
+      Directory(
+        '${homeDir.path}$sep.config${sep}github-copilot',
+      ).createSync(recursive: true);
+      File(
+        '${homeDir.path}$sep.config${sep}github-copilot${sep}apps.json',
+      ).writeAsStringSync(
+        jsonEncode({
+          'github.com:Iv1.test': {
+            'oauth_token': 'synthetic-copilot-secret-token',
+            'user': 'octocat',
+          },
+        }),
+      );
+
+      final integrator = AiClientIntegrator(homeDirectoryOverride: homeDir);
+      final savedAccounts = <Map<String, dynamic>>[];
+      final providersList = <Map<String, dynamic>>[
+        {
+          'id': 'p-bedrock',
+          'name': 'AWS Bedrock',
+          'protocol': 'anthropic',
+          'base_url': 'https://bedrock-runtime.us-east-1.amazonaws.com',
+          'enabled': true,
+          'has_key': false,
+          'requires_account': true,
+          'models': ['anthropic.claude-sonnet-4-5-v1:0'],
+          'accounts': <Map<String, dynamic>>[],
+        },
+      ];
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        final b = body is Map
+            ? Map<String, dynamic>.from(body)
+            : <String, dynamic>{};
+        if (route == ManagementRoute.postAiWorkspace) {
+          if (b['action'] == 'provider') {
+            final p = Map<String, dynamic>.from(b['provider'] as Map);
+            providersList.add({
+              'id': 'p-new-${providersList.length}',
+              'accounts': <Map<String, dynamic>>[],
+              ...p,
+            });
+          } else if (b['action'] == 'account_save') {
+            savedAccounts.add(b);
+          }
+        }
+        if (route == ManagementRoute.getAiHistory ||
+            route == ManagementRoute.postAiHistory) {
+          return {'days': const [], 'recent': const []};
+        }
+        return {
+          'available': true,
+          'running': false,
+          'workspace': {
+            'providers': providersList,
+            'routes': const [],
+            'settings': {'retention_days': 30},
+          },
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(call: call, clientIntegrator: integrator),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Providers tab.
+      await tester.tap(find.byKey(const ValueKey('ai-tab-providers')));
+      await tester.pumpAndSettle();
+
+      // 1. Add an AWS SigV4 account on Bedrock provider.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-add-account-p-bedrock')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-add-account-p-bedrock')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-account-name')),
+        'Bedrock Prod',
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-account-kind-aws_sigv4')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-aws-access-key')),
+        'AKIA123',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-aws-secret-key')),
+        'SECRET456',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-aws-region')),
+        'us-west-2',
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-account-save-submit')));
+      await tester.pumpAndSettle();
+      expect(savedAccounts.length, 1);
+      expect(
+        (savedAccounts.first['account'] as Map)['kind'],
+        'aws_sigv4',
+      );
+      expect(savedAccounts.first['api_key'], contains('"region":"us-west-2"'));
+
+      // 2. Opt-in subscription import: opens dialog, scans on explicit click, never shows raw secrets.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-import-subscriptions-btn')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('ai-import-subscriptions-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-sub-item-codex')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('ai-sub-scan-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-sub-item-codex')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ai-sub-item-claude')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ai-sub-item-copilot')), findsOneWidget);
+      // Verify raw secrets are NEVER rendered anywhere in UI.
+      expect(find.textContaining('synthetic-codex-secret-token'), findsNothing);
+      expect(
+        find.textContaining('synthetic-claude-secret-token'),
+        findsNothing,
+      );
+      expect(
+        find.textContaining('synthetic-copilot-secret-token'),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('ai-sub-apply-btn')));
+      await tester.pumpAndSettle();
+      // 1 Bedrock + 3 imported CLI subscriptions = 4 account_save calls.
+      expect(savedAccounts.length, 4);
+      final kinds = savedAccounts
+          .map((e) => (e['account'] as Map)['kind'])
+          .toSet();
+      expect(
+        kinds,
+        containsAll(['aws_sigv4', 'cli_codex', 'cli_claude', 'cli_copilot']),
+      );
+
+      // 3. Verify narrow 380px width renders cleanly with 0 exceptions.
       tester.view.physicalSize = const Size(380, 840);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

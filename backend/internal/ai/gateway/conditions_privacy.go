@@ -28,10 +28,11 @@ type compiledPrivacyRule struct {
 type privacyEngine struct {
 	mu       sync.Mutex
 	enabled  bool
-	action   string // "redact" or "block"
+	action   string // "redact", "mask_restore", or "block"
 	rules    []compiledPrivacyRule
 	scanned  int64
 	redacted int64
+	restored int64
 	blocked  int64
 	hits     map[string]int64
 }
@@ -58,7 +59,7 @@ func (s *Server) SetConditionPlans(items []struct {
 
 func (s *Server) SetPrivacyConfig(cfg model.AIPrivacyConfig) {
 	action := strings.ToLower(strings.TrimSpace(cfg.Action))
-	if action != "block" {
+	if action != "block" && action != "mask_restore" {
 		action = "redact"
 	}
 	var rules []compiledPrivacyRule
@@ -93,10 +94,19 @@ func (s *Server) SetPrivacyConfig(cfg model.AIPrivacyConfig) {
 	s.privacy.mu.Unlock()
 }
 
+func (s *Server) recordPrivacyRestored(count int) {
+	if count <= 0 {
+		return
+	}
+	s.privacy.mu.Lock()
+	s.privacy.restored++
+	s.privacy.mu.Unlock()
+}
+
 func (s *Server) privacyStatsSnapshot() *model.AIPrivacyStats {
 	s.privacy.mu.Lock()
 	defer s.privacy.mu.Unlock()
-	if !s.privacy.enabled && s.privacy.scanned == 0 && s.privacy.redacted == 0 && s.privacy.blocked == 0 {
+	if !s.privacy.enabled && s.privacy.scanned == 0 && s.privacy.redacted == 0 && s.privacy.restored == 0 && s.privacy.blocked == 0 {
 		return nil
 	}
 	hits := make(map[string]int64, len(s.privacy.hits))
@@ -106,6 +116,7 @@ func (s *Server) privacyStatsSnapshot() *model.AIPrivacyStats {
 	return &model.AIPrivacyStats{
 		Scanned:    s.privacy.scanned,
 		Redacted:   s.privacy.redacted,
+		Restored:   s.privacy.restored,
 		Blocked:    s.privacy.blocked,
 		HitsByRule: hits,
 	}
@@ -183,10 +194,10 @@ func inTimeWindow(window string, now time.Time) bool {
 }
 
 func (s *Server) matchConditionPlan(clientID string, payload []byte) (*Plan, string) {
-	return s.matchConditionPlanContext(clientID, payload, "", "")
+	return s.matchConditionPlanContext(clientID, payload, "", "", false)
 }
 
-func (s *Server) matchConditionPlanContext(clientID string, payload []byte, project, intent string) (*Plan, string) {
+func (s *Server) matchConditionPlanContext(clientID string, payload []byte, project, intent string, isCompact bool) (*Plan, string) {
 	listPtr := s.conditionPlans.Load()
 	if listPtr == nil || len(*listPtr) == 0 {
 		return nil, ""
@@ -195,6 +206,7 @@ func (s *Server) matchConditionPlanContext(clientID string, payload []byte, proj
 		Client:       clientID,
 		HasImage:     payloadHasImage(payload),
 		HasReasoning: payloadHasReasoning(payload),
+		IsCompact:    isCompact,
 		ContextChars: utf8.RuneCount(payload),
 		Project:      project,
 		Intent:       intent,
@@ -225,19 +237,32 @@ func PreviewPrivacy(cfg model.AIPrivacyConfig, sample string) map[string]any {
 	var preview Server
 	preview.SetPrivacyConfig(cfg)
 	data, _ := json.Marshal(sample)
-	out, blocked, hits := preview.applyPrivacy(data)
+	out, blocked, hits, restorer := preview.applyPrivacyWithMask(data)
 	var value string
 	if !blocked {
 		_ = json.Unmarshal(out, &value)
 	}
-	return map[string]any{"blocked": blocked, "hits": hits, "value": value}
+	res := map[string]any{"blocked": blocked, "hits": hits, "value": value}
+	if !blocked && restorer != nil && restorer.count() > 0 {
+		res["restored"] = restorer.RestorePlain(value)
+		res["masked_count"] = restorer.count()
+	}
+	return res
 }
 
 // applyPrivacy inspects JSON string values in payload (preserving JSON validity)
 // and either blocks or redacts sensitive content according to active rules.
 func (s *Server) applyPrivacy(payload []byte) (next []byte, blocked bool, matched []string) {
+	next, blocked, matched, _ = s.applyPrivacyWithMask(payload)
+	return next, blocked, matched
+}
+
+// applyPrivacyWithMask applies active privacy rules and, when action is
+// "mask_restore", returns an ephemeral in-memory maskRestorer so matched
+// placeholders can be restored in the upstream response.
+func (s *Server) applyPrivacyWithMask(payload []byte) (next []byte, blocked bool, matched []string, restorer *maskRestorer) {
 	if len(payload) == 0 {
-		return payload, false, nil
+		return payload, false, nil, nil
 	}
 	s.privacy.mu.Lock()
 	enabled := s.privacy.enabled
@@ -250,12 +275,16 @@ func (s *Server) applyPrivacy(payload []byte) (next []byte, blocked bool, matche
 	s.privacy.mu.Unlock()
 
 	if !enabled || len(rules) == 0 {
-		return payload, false, nil
+		return payload, false, nil, nil
 	}
 
 	var doc any
 	if err := json.Unmarshal(payload, &doc); err != nil {
-		return payload, false, nil
+		return payload, false, nil, nil
+	}
+
+	if action == "mask_restore" {
+		restorer = newMaskRestorer()
 	}
 
 	hitSet := map[string]bool{}
@@ -267,8 +296,13 @@ func (s *Server) applyPrivacy(payload []byte) (next []byte, blocked bool, matche
 			for _, rule := range rules {
 				if rule.re.MatchString(cur) {
 					hitSet[rule.name] = true
-					if action == "redact" {
+					switch action {
+					case "redact":
 						cur = rule.re.ReplaceAllLiteralString(cur, "[REDACTED:"+rule.name+"]")
+					case "mask_restore":
+						cur = rule.re.ReplaceAllStringFunc(cur, func(match string) string {
+							return restorer.tokenFor(match)
+						})
 					}
 				}
 			}
@@ -294,7 +328,7 @@ func (s *Server) applyPrivacy(payload []byte) (next []byte, blocked bool, matche
 
 	transformed := walk(doc)
 	if len(hitSet) == 0 {
-		return payload, false, nil
+		return payload, false, nil, nil
 	}
 	matched = make([]string, 0, len(hitSet))
 	s.privacy.mu.Lock()
@@ -308,14 +342,17 @@ func (s *Server) applyPrivacy(payload []byte) (next []byte, blocked bool, matche
 	if action == "block" {
 		s.privacy.blocked++
 		s.privacy.mu.Unlock()
-		return payload, true, matched
+		return payload, true, matched, nil
 	}
 	s.privacy.redacted++
 	s.privacy.mu.Unlock()
 
 	out, err := json.Marshal(transformed)
 	if err != nil {
-		return payload, false, matched
+		return payload, false, matched, nil
 	}
-	return out, false, matched
+	if restorer != nil && restorer.count() == 0 {
+		restorer = nil
+	}
+	return out, false, matched, restorer
 }

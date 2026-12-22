@@ -129,6 +129,8 @@ func (s *Server) KeyLastUsedSnapshot() map[string]int64 {
 func normalizeClientID(raw string) string {
 	v := strings.ToLower(strings.TrimSpace(raw))
 	switch {
+	case v == "claude-desktop" || strings.Contains(v, "claude-desktop") || strings.Contains(v, "claude desktop"):
+		return "claude-desktop"
 	case v == "claude" || strings.Contains(v, "claude"):
 		return "claude"
 	case v == "codex" || strings.Contains(v, "codex"):
@@ -137,6 +139,10 @@ func normalizeClientID(raw string) string {
 		return "gemini"
 	case v == "opencode" || strings.Contains(v, "opencode"):
 		return "opencode"
+	case v == "cursor" || strings.Contains(v, "cursor"):
+		return "cursor"
+	case v == "copilot" || strings.Contains(v, "copilot"):
+		return "copilot"
 	default:
 		return v
 	}

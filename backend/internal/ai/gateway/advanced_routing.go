@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -158,6 +159,7 @@ type ConditionInput struct {
 	Client       string
 	HasImage     bool
 	HasReasoning bool
+	IsCompact    bool
 	ContextChars int
 	Project      string
 	Intent       string
@@ -175,6 +177,9 @@ func MatchesConditionContext(r model.AIConditionRule, in ConditionInput) bool {
 		return false
 	}
 	if r.HasReasoning && !in.HasReasoning {
+		return false
+	}
+	if r.IsCompact && !in.IsCompact {
 		return false
 	}
 	if in.ContextChars < r.MinContextChars {
@@ -430,12 +435,17 @@ func (s *Server) callIntentClassifierLLM(ctx context.Context, e Entry, snippet s
 	if err != nil {
 		return "", err
 	}
+	upstreamPath, body, err = adaptBedrockRuntimeRequest(e.Provider.BaseURL, upstreamPath, body, modelName)
+	if err != nil {
+		return "", err
+	}
+	trace := &model.AINetworkTrace{}
+	ctx = WithNetworkTrace(ctx, trace)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.Provider.BaseURL+upstreamPath, bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	e.authorize(req, "2023-06-01")
 	// The classifier is a separate upstream call. Attribute its cost to
 	// the caller without consuming a second downstream request allowance.
 	started := time.Now()
@@ -456,8 +466,21 @@ func (s *Server) callIntentClassifierLLM(ctx context.Context, e Entry, snippet s
 			s.record(rec)
 		}
 	}()
+	rec.Network = trace
+	if err := e.authorizeRequest(ctx, req, body, "2023-06-01"); err != nil {
+		trace.Error = NetworkErrorCode(err)
+		if trace.Error == "" {
+			rec.Status = http.StatusUnauthorized
+		} else if errors.Is(err, context.Canceled) {
+			rec.Status = 499
+		}
+		return "", err
+	}
 	resp, err := e.do(&s.client, req)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			rec.Status = 499
+		}
 		return "", err
 	}
 	defer resp.Body.Close()
@@ -738,12 +761,17 @@ func (s *Server) expandLeafBranches(member Entry, path, routeIDs []string, opts 
 			coolSec = int(math.Ceil(exp.Sub(opts.now).Seconds()))
 		}
 
+		apiFmt := ""
+		if spec != nil && spec.APIFormat != "" {
+			apiFmt = spec.APIFormat
+		}
 		cand := model.AIRouteSimCandidate{
 			ProviderID:        acctEntry.Provider.ID,
 			ProviderName:      acctEntry.Provider.Name,
 			AccountID:         acctEntry.AccountID,
 			AccountName:       acctEntry.AccountName,
 			Model:             effectiveModel,
+			APIFormat:         apiFmt,
 			RoutePath:         acctEntry.RoutePath,
 			QuotaRemainingPct: qPct,
 			QuotaSummary:      q.summary,
@@ -1065,6 +1093,7 @@ func (s *Server) SimulatePlan(
 		Client:       req.Client,
 		HasImage:     req.HasImage,
 		HasReasoning: req.HasReasoning,
+		IsCompact:    req.IsCompact,
 		ContextChars: chars,
 		Project:      req.Project,
 		Intent:       detectedIntent,

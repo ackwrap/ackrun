@@ -114,8 +114,8 @@ func fetchQuotaFromEndpoint(ctx context.Context, client *http.Client, ep planQuo
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		if errors.Is(err, ErrExitUnavailable) {
-			result.Error = "AI_EXIT_UNAVAILABLE"
+		if code := NetworkErrorCode(err); code != "" {
+			result.Error = code
 			return result
 		}
 		if ctx.Err() == context.DeadlineExceeded {
@@ -140,6 +140,10 @@ func fetchQuotaFromEndpoint(ctx context.Context, client *http.Client, ep planQuo
 	}
 	const maxQuotaBody = 1 << 20
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxQuotaBody+1))
+	if code := NetworkErrorCode(err); code != "" {
+		result.Error = code
+		return result
+	}
 	if err != nil || len(body) > maxQuotaBody {
 		result.Error = "AI_QUOTA_FAILED"
 		return result

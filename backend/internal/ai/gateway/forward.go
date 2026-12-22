@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -24,10 +25,13 @@ type translateMode int
 const (
 	translateNone translateMode = iota
 	translateMessagesToChat
+	translateMessagesToResponses
 	translateResponsesToChat
+	translateChatToResponses
 	translateChatToMessages
 	translateResponsesToMessages
 	translateGeminiToChat
+	translateGeminiToResponses
 	translateGeminiToMessages
 	translateChatToGemini
 	translateResponsesToGemini
@@ -52,12 +56,18 @@ func inferClientLabel(r *http.Request) string {
 	switch {
 	case strings.Contains(ua, "codex"):
 		return "codex"
+	case strings.Contains(ua, "claude-desktop") || strings.Contains(ua, "claude desktop"):
+		return "claude-desktop"
 	case strings.Contains(ua, "claude"):
 		return "claude-code"
 	case strings.Contains(ua, "gemini"):
 		return "gemini-cli"
 	case strings.Contains(ua, "opencode"):
 		return "opencode"
+	case strings.Contains(ua, "cursor"):
+		return "cursor"
+	case strings.Contains(ua, "copilot"):
+		return "copilot"
 	}
 	switch detectClientProtocol(r.URL.Path) {
 	case "anthropic":
@@ -166,7 +176,7 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			log.Client = "claude-code"
 		case "gemini":
 			log.Client = "gemini-cli"
-		case "codex", "opencode":
+		case "codex", "opencode", "claude-desktop", "cursor", "copilot":
 			log.Client = clientID
 		}
 	}
@@ -275,7 +285,8 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			http.Error(w, msg, statusCode)
 			return
 		}
-		if nextPayload, blocked, matched := s.applyPrivacy(rawPayload); blocked {
+		var maskRestorer *maskRestorer
+		if nextPayload, blocked, matched, restorer := s.applyPrivacyWithMask(rawPayload); blocked {
 			log.Status = 400
 			log.FailoverReason = "privacy_blocked"
 			decisionSteps = append(decisionSteps, fmt.Sprintf("privacy blocked (%s)", strings.Join(matched, ", ")))
@@ -283,14 +294,32 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			return
 		} else if len(matched) > 0 {
 			rawPayload = nextPayload
+			maskRestorer = restorer
 			if fields != nil {
 				_ = json.Unmarshal(rawPayload, &fields)
 			}
-			decisionSteps = append(decisionSteps, fmt.Sprintf("privacy redacted (%s)", strings.Join(matched, ", ")))
+			if restorer != nil {
+				decisionSteps = append(decisionSteps, fmt.Sprintf("privacy masked (%s; %d token(s) restorable)", strings.Join(matched, ", "), restorer.count()))
+			} else {
+				decisionSteps = append(decisionSteps, fmt.Sprintf("privacy redacted (%s)", strings.Join(matched, ", ")))
+			}
+		}
+		if maskRestorer != nil {
+			rw := newRestoringResponseWriter(w, maskRestorer)
+			w = rw
+			defer func() {
+				if restored := rw.Finish(); restored > 0 {
+					s.recordPrivacyRestored(restored)
+				}
+			}()
 		}
 		if r.URL.Path != "/v1/messages/count_tokens" {
 			observeContext(&log, r.Header, rawPayload, p, projectAlias)
+			if r.URL.Path == "/v1/responses/compact" && log.Context != nil {
+				log.Context.CompactRequest = true
+			}
 		}
+		isCompact := r.URL.Path == "/v1/responses/compact" || (log.Context != nil && log.Context.CompactRequest)
 		if !project {
 			projectHint := extractProjectHint(r, rawPayload)
 			if r.URL.Path != "/v1/messages/count_tokens" {
@@ -299,7 +328,7 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 					decisionSteps = append(decisionSteps, step)
 				}
 			}
-			if condPlan, ruleName := s.matchConditionPlanContext(clientID, rawPayload, projectHint, detectedIntent); condPlan != nil {
+			if condPlan, ruleName := s.matchConditionPlanContext(clientID, rawPayload, projectHint, detectedIntent, isCompact); condPlan != nil {
 				p = condPlan
 				matchedRule = ruleName
 				log.Route = p.Name
@@ -384,6 +413,11 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 		}
 		log.Provider = e.Provider.Name
 		log.Attempts = attempt + 1
+		// Selection or translation may reject this target before sendAttempt.
+		log.Network = nil
+		log.AccountID, log.AccountName = "", ""
+		log.Model = requestedModel
+		selectedRoutePath = e.RoutePath
 		if e.AccountID == "" && e.Accounts != nil {
 			selected, ok := e.SelectAccount(s.currentTime())
 			if !ok {
@@ -399,7 +433,6 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			e = selected
 		}
 		log.AccountID, log.AccountName = e.AccountID, e.AccountName
-		selectedRoutePath = e.RoutePath
 
 		effectiveModel, spec, disabled := resolveEntryModel(e, requestedModel)
 		if log.Context != nil {
@@ -426,36 +459,64 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			activeSeatKey = entryTargetSeatKey(e.Provider.ID, e.AccountID, log.Model)
 		}
 
-		mode := determineTranslateMode(r.URL.Path, isGeminiReq, models, e.Provider.Protocol)
+		mode := determineTranslateMode(r.URL.Path, isGeminiReq, models, e.Provider.Protocol, spec)
 		attemptPayload, upstreamPath, err := buildAttemptPayload(
 			mode,
 			r.URL.Path,
 			rawPayload,
 			fields,
 			e,
+			spec,
 			effectiveModel,
 			geminiPathModel,
 			geminiStream,
 		)
 		if err != nil {
+			var compatErr *IncompatibleTranslationError
+			if errors.As(err, &compatErr) {
+				decisionSteps = append(decisionSteps, fmt.Sprintf("skip %s (incompatible: %s)", formatTargetLabel(e), compatErr.Feature))
+				log.FailoverReason = "protocol_incompatible"
+				if attempt+1 < len(order) {
+					continue
+				}
+				log.Status = http.StatusUnprocessableEntity
+				http.Error(w, compatErr.Error(), http.StatusUnprocessableEntity)
+				return
+			}
 			log.Status = 400
 			http.Error(w, "Invalid request", 400)
 			return
 		}
 
+		upstreamPath, attemptPayload, err = adaptBedrockRuntimeRequest(e.Provider.BaseURL, upstreamPath, attemptPayload, effectiveModel)
+		if err != nil {
+			log.Status = 400
+			http.Error(w, "Invalid request", 400)
+			return
+		}
 		resp, statusCode, done := s.sendAttempt(w, r, e, upstreamPath, attemptPayload, &log)
 		if done {
 			return
 		}
 
 		// Native same-protocol /v1/responses stays transparent when supported;
-		// fall back to Responses -> Chat only on explicit 404/405/501 before body.
-		if mode == translateNone && !models && r.URL.Path == "/v1/responses" &&
+		// fall back to Responses -> Chat only on explicit 404/405/501 before body
+		// when the model has not pinned api_format="responses".
+		pinnedResponses := spec != nil && strings.EqualFold(strings.TrimSpace(spec.APIFormat), "responses")
+		if mode == translateNone && !models && !pinnedResponses && r.URL.Path == "/v1/responses" &&
 			e.Provider.Protocol == "openai" &&
 			(statusCode == 404 || statusCode == 405 || statusCode == 501) {
 			resp.Body.Close()
+			log.Network = nil
 			body, _, modelName, err := translateResponsesToChatRequest(rawPayload, effectiveModel)
 			if err != nil {
+				var compatErr *IncompatibleTranslationError
+				if errors.As(err, &compatErr) {
+					log.FailoverReason = "protocol_incompatible"
+					log.Status = http.StatusUnprocessableEntity
+					http.Error(w, compatErr.Error(), http.StatusUnprocessableEntity)
+					return
+				}
 				log.Status = 400
 				http.Error(w, "Invalid request", 400)
 				return
@@ -499,8 +560,8 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 			resp.Body.Close()
 			continue
 		}
-		defer resp.Body.Close()
 		if statusCode >= 300 {
+			defer resp.Body.Close()
 			if statusCode < 400 {
 				statusCode = 502
 			}
@@ -514,41 +575,67 @@ func (s *Server) forwardWithAuth(w http.ResponseWriter, r *http.Request, p *Plan
 		}
 
 		if mode != translateNone {
-			s.writeTranslatedResponse(w, resp, statusCode, mode, e, spec, started, &log)
+			s.writeTranslatedResponse(r.Context(), w, resp, statusCode, mode, e, spec, started, &log)
 			return
 		}
 
+		defer resp.Body.Close()
 		s.writePassthroughResponse(w, resp, statusCode, models, e, spec, started, &log)
 		return
 	}
 }
 
-func determineTranslateMode(path string, isGeminiReq, models bool, upstreamProto string) translateMode {
-	if models {
+func effectiveUpstreamFormat(upstreamProto string, spec *model.AIModelSpec) string {
+	if spec != nil {
+		if f := strings.ToLower(strings.TrimSpace(spec.APIFormat)); f != "" {
+			return f
+		}
+	}
+	switch upstreamProto {
+	case "anthropic":
+		return "messages"
+	case "gemini":
+		return "gemini"
+	default:
+		return "openai"
+	}
+}
+
+func determineTranslateMode(path string, isGeminiReq, models bool, upstreamProto string, spec *model.AIModelSpec) translateMode {
+	if models || path == "/v1/responses/compact" {
 		return translateNone
 	}
+	target := effectiveUpstreamFormat(upstreamProto, spec)
 	if isGeminiReq {
-		switch upstreamProto {
-		case "openai":
+		switch target {
+		case "openai", "chat":
 			return translateGeminiToChat
-		case "anthropic":
+		case "responses":
+			return translateGeminiToResponses
+		case "messages":
 			return translateGeminiToMessages
 		default:
 			return translateNone
 		}
 	}
 	switch {
-	case path == "/v1/messages" && upstreamProto == "openai":
+	case path == "/v1/messages" && (target == "openai" || target == "chat"):
 		return translateMessagesToChat
-	case path == "/v1/messages" && upstreamProto == "gemini":
+	case path == "/v1/messages" && target == "responses":
+		return translateMessagesToResponses
+	case path == "/v1/messages" && target == "gemini":
 		return translateMessagesToGemini
-	case path == "/v1/chat/completions" && upstreamProto == "anthropic":
+	case path == "/v1/chat/completions" && target == "responses":
+		return translateChatToResponses
+	case path == "/v1/chat/completions" && target == "messages":
 		return translateChatToMessages
-	case path == "/v1/chat/completions" && upstreamProto == "gemini":
+	case path == "/v1/chat/completions" && target == "gemini":
 		return translateChatToGemini
-	case path == "/v1/responses" && upstreamProto == "anthropic":
+	case path == "/v1/responses" && target == "chat":
+		return translateResponsesToChat
+	case path == "/v1/responses" && target == "messages":
 		return translateResponsesToMessages
-	case path == "/v1/responses" && upstreamProto == "gemini":
+	case path == "/v1/responses" && target == "gemini":
 		return translateResponsesToGemini
 	default:
 		return translateNone
@@ -561,14 +648,37 @@ func buildAttemptPayload(
 	rawPayload []byte,
 	fields map[string]json.RawMessage,
 	e Entry,
+	spec *model.AIModelSpec,
 	effectiveModel string,
 	geminiPathModel string,
 	geminiStream bool,
 ) ([]byte, string, error) {
+	if reqPath == "/v1/responses/compact" {
+		target := effectiveUpstreamFormat(e.Provider.Protocol, spec)
+		if target != "openai" && target != "responses" {
+			return nil, "", &IncompatibleTranslationError{
+				Feature: "responses_compact",
+				Message: "Endpoint /v1/responses/compact requires an OpenAI Responses-compatible model or provider",
+			}
+		}
+	}
 	switch mode {
 	case translateMessagesToChat:
 		body, _, _, err := translateMessagesToChatRequest(rawPayload, effectiveModel)
 		return body, "/chat/completions", err
+	case translateMessagesToResponses:
+		chatBody, _, _, err := translateMessagesToChatRequest(rawPayload, effectiveModel)
+		if err != nil {
+			return nil, "", err
+		}
+		body, _, _, err := translateChatToResponsesRequest(chatBody, effectiveModel)
+		return body, "/responses", err
+	case translateResponsesToChat:
+		body, _, _, err := translateResponsesToChatRequest(rawPayload, effectiveModel)
+		return body, "/chat/completions", err
+	case translateChatToResponses:
+		body, _, _, err := translateChatToResponsesRequest(rawPayload, effectiveModel)
+		return body, "/responses", err
 	case translateChatToMessages:
 		body, _, _, err := translateChatToMessagesRequest(rawPayload, effectiveModel)
 		return body, "/messages", err
@@ -578,6 +688,13 @@ func buildAttemptPayload(
 	case translateGeminiToChat:
 		body, _, _, err := translateGeminiToChatRequest(rawPayload, geminiPathModel, geminiStream, effectiveModel)
 		return body, "/chat/completions", err
+	case translateGeminiToResponses:
+		chatBody, _, _, err := translateGeminiToChatRequest(rawPayload, geminiPathModel, geminiStream, effectiveModel)
+		if err != nil {
+			return nil, "", err
+		}
+		body, _, _, err := translateChatToResponsesRequest(chatBody, effectiveModel)
+		return body, "/responses", err
 	case translateGeminiToMessages:
 		chatBody, _, _, err := translateGeminiToChatRequest(rawPayload, geminiPathModel, geminiStream, effectiveModel)
 		if err != nil {
@@ -691,7 +808,8 @@ func (s *Server) sendAttempt(
 	payload []byte,
 	log *model.AIRequest,
 ) (*http.Response, int, bool) {
-	ctx := r.Context()
+	log.Network = &model.AINetworkTrace{}
+	ctx := WithNetworkTrace(r.Context(), log.Network)
 	var cancel context.CancelFunc
 	if e.Provider.TimeoutSec > 0 {
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(e.Provider.TimeoutSec)*time.Second)
@@ -707,21 +825,38 @@ func (s *Server) sendAttempt(
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", r.Header.Get("Accept"))
-	e.authorize(req, r.Header.Get("Anthropic-Version"))
-	resp, err := e.do(&s.client, req)
+	err = e.authorizeRequest(ctx, req, payload, r.Header.Get("Anthropic-Version"))
+	var resp *http.Response
+	if err == nil {
+		resp, err = e.do(&s.client, req)
+	} else if NetworkErrorCode(err) == "" {
+		if cancel != nil {
+			cancel()
+		}
+		log.Status = 401
+		http.Error(w, "Provider authentication failed", 401)
+		return nil, 401, true
+	}
 	if err != nil {
+		if code := NetworkErrorCode(err); code != "" {
+			log.Network.Error = code
+		}
 		if cancel != nil {
 			cancel()
 		}
 		// A transport error can occur after the provider accepted the request.
 		// Only retry a definitive rejection, never an ambiguous disconnect.
 		log.Status = 502
-		if r.Context().Err() != nil {
+		if r.Context().Err() != nil || errors.Is(err, context.Canceled) {
 			log.Status = 499
 			return nil, 499, true
 		}
 		if errors.Is(err, ErrExitUnavailable) {
 			http.Error(w, "AI network exit unavailable", http.StatusBadGateway)
+			return nil, 502, true
+		}
+		if code := NetworkErrorCode(err); code != "" {
+			http.Error(w, code, http.StatusBadGateway)
 			return nil, 502, true
 		}
 		http.Error(w, "Provider unavailable", 502)
@@ -829,6 +964,7 @@ func (s *Server) writePassthroughResponse(
 }
 
 func (s *Server) writeTranslatedResponse(
+	ctx context.Context,
 	w http.ResponseWriter,
 	resp *http.Response,
 	code int,
@@ -838,13 +974,23 @@ func (s *Server) writeTranslatedResponse(
 	started time.Time,
 	log *model.AIRequest,
 ) {
+	closeBody := sync.OnceFunc(func() { _ = resp.Body.Close() })
+	defer closeBody()
 	log.Status = 502
 	stream := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
 	if stream {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.WriteHeader(code)
+		responsesStream := mode == translateMessagesToResponses || mode == translateGeminiToResponses || mode == translateChatToResponses
+		if !responsesStream {
+			w.WriteHeader(code)
+		}
+		sent := false
 		firstByte := func() {
+			if responsesStream && !sent {
+				w.WriteHeader(code)
+			}
+			sent = true
 			log.First = time.Since(started).Milliseconds()
 		}
 		var err error
@@ -853,14 +999,26 @@ func (s *Server) writeTranslatedResponse(
 		switch mode {
 		case translateMessagesToChat:
 			_, _, _, err = streamChatToMessages(w, source, log.Model, firstByte)
+		case translateMessagesToResponses:
+			err = viaResponsesChat(source, closeBody, log.Model, func(chat io.Reader) error {
+				_, _, _, err := streamChatToMessages(w, chat, log.Model, firstByte)
+				return err
+			})
 		case translateResponsesToChat:
 			_, _, _, err = streamChatToResponses(w, source, log.Model, firstByte)
+		case translateChatToResponses:
+			err = streamResponsesToChat(w, source, log.Model, firstByte)
 		case translateChatToMessages:
 			_, _, _, err = streamMessagesToChat(w, source, log.Model, firstByte)
 		case translateResponsesToMessages:
 			_, _, _, err = streamMessagesToResponses(w, source, log.Model, firstByte)
 		case translateGeminiToChat:
 			_, err = streamChatToGemini(w, source, log.Model, firstByte)
+		case translateGeminiToResponses:
+			err = viaResponsesChat(source, closeBody, log.Model, func(chat io.Reader) error {
+				_, err := streamChatToGemini(w, chat, log.Model, firstByte)
+				return err
+			})
 		case translateGeminiToMessages:
 			_, err = streamMessagesToGemini(w, source, log.Model, firstByte)
 		case translateChatToGemini:
@@ -871,6 +1029,13 @@ func (s *Server) writeTranslatedResponse(
 			_, err = streamGeminiToMessages(w, source, log.Model, firstByte)
 		}
 		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				log.Status = 499
+			} else if responsesStream && !sent {
+				w.Header().Del("Content-Type")
+				http.Error(w, "Invalid upstream stream", http.StatusBadGateway)
+				return
+			}
 			panic(http.ErrAbortHandler)
 		}
 		upstream.finish()
@@ -892,14 +1057,30 @@ func (s *Server) writeTranslatedResponse(
 	switch mode {
 	case translateMessagesToChat:
 		out, _, _, _, err = translateChatToMessagesResponse(raw, log.Model)
+	case translateMessagesToResponses:
+		chatJSON, e1 := translateResponsesToChatResponse(raw, log.Model)
+		if e1 != nil {
+			err = e1
+		} else {
+			out, _, _, _, err = translateChatToMessagesResponse(chatJSON, log.Model)
+		}
 	case translateResponsesToChat:
 		out, _, _, _, err = translateChatToResponsesResponse(raw, log.Model)
+	case translateChatToResponses:
+		out, err = translateResponsesToChatResponse(raw, log.Model)
 	case translateChatToMessages:
 		out, _, _, _, err = translateMessagesToChatResponse(raw, log.Model)
 	case translateResponsesToMessages:
 		out, _, _, _, err = translateMessagesToResponsesResponse(raw, log.Model)
 	case translateGeminiToChat:
 		out, _, err = translateChatToGeminiResponse(raw, log.Model)
+	case translateGeminiToResponses:
+		chatJSON, e1 := translateResponsesToChatResponse(raw, log.Model)
+		if e1 != nil {
+			err = e1
+		} else {
+			out, _, err = translateChatToGeminiResponse(chatJSON, log.Model)
+		}
 	case translateGeminiToMessages:
 		chatJSON, _, _, _, e1 := translateMessagesToChatResponse(raw, log.Model)
 		if e1 != nil {

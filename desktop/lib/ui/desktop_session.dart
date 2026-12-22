@@ -1146,6 +1146,11 @@ class DesktopSession extends ChangeNotifier {
             throw const _StaleWrite();
           }
           await connection.api.selectProxy(group, member);
+          if (!_workspaceUpdates.isClosed && _current(connection)) {
+            _workspaceUpdates.add(
+              const RealtimeEvent(type: 'local.proxy.changed'),
+            );
+          }
           message = strings.groupMembersHaveBeenSwitchedAnd;
         case _ModeWrite(:final mode, :final value):
           final api = _modeApi;

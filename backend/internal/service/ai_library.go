@@ -51,6 +51,14 @@ func (a *AIGateway) workspace() (*model.AIWorkspace, error) {
 	}
 	w, err := a.db.AIWorkspace()
 	if err == nil {
+		// A legacy editor allowed proxy selections for loopback addresses.
+		// Do not carry those dormant overrides over to a later remote URL.
+		for i := range w.Providers {
+			p := &w.Providers[i]
+			if p.NetworkExit.Mode != "" && p.NetworkExit.Mode != "direct" && localAIProvider(p.BaseURL) {
+				p.NetworkExit = model.AIExit{}
+			}
+		}
 		a.network.publish(w)
 	}
 	return w, err
@@ -210,7 +218,7 @@ func (a *AIGateway) syncGatewayRuntimeLocked() {
 }
 
 func validatePrivacy(pv model.AIPrivacyConfig) bool {
-	if pv.Action != "" && pv.Action != "redact" && pv.Action != "block" {
+	if pv.Action != "" && pv.Action != "redact" && pv.Action != "mask_restore" && pv.Action != "block" {
 		return false
 	}
 	if len(pv.CustomRules) > 32 {
@@ -234,10 +242,12 @@ func validatePrivacy(pv model.AIPrivacyConfig) bool {
 	return true
 }
 
+var supportedAIClients = []string{"codex", "claude", "gemini", "opencode", "claude-desktop", "cursor", "copilot"}
+
 func validClientSnapshots(items []model.AIClientSnapshot) bool {
 	seen := map[string]bool{}
 	for _, c := range items {
-		if !slices.Contains([]string{"codex", "claude", "gemini", "opencode"}, c.Client) || seen[c.Client] || len(c.SlotModels) > 3 || len(c.ReasoningEffort) > 32 || len(c.Model) > 256 {
+		if !slices.Contains(supportedAIClients, c.Client) || seen[c.Client] || len(c.SlotModels) > 3 || len(c.ReasoningEffort) > 32 || len(c.Model) > 256 {
 			return false
 		}
 		seen[c.Client] = true
@@ -256,7 +266,7 @@ func (a *AIGateway) bindingPlans(items []model.AIClientBinding) (map[string]*gat
 		if !b.Enabled {
 			continue
 		}
-		if !slices.Contains([]string{"codex", "claude", "gemini", "opencode"}, b.Client) || plans[b.Client] != nil {
+		if !slices.Contains(supportedAIClients, b.Client) || plans[b.Client] != nil {
 			return nil, "AI_INVALID"
 		}
 		p, code := a.resolve(model.AIStart{Source: b.Source, Model: b.Model})
@@ -421,6 +431,7 @@ func (a *AIGateway) Preview(edit model.AIEdit) (map[string]any, string) {
 			Client:       in.Client,
 			HasImage:     in.HasImage,
 			HasReasoning: in.HasReasoning,
+			IsCompact:    in.IsCompact,
 			ContextChars: in.MinContextChars,
 			Project:      in.Project,
 			Intent:       in.Intent,
@@ -465,7 +476,14 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 	case "project_save", "project_remove", "project_launched":
 		return "", a.editProject(w, edit)
 	case "account_save", "account_delete", "account_prefer":
-		return "", a.editAccount(w, edit, "api_key")
+		kind := strings.ToLower(strings.TrimSpace(edit.Account.Kind))
+		if kind == "" {
+			kind = gateway.AccountKindAPIKey
+		}
+		if edit.Action == "account_save" && (edit.Account.ID == "" || edit.APIKey != "") && !gateway.ValidUserAccountKind(kind) {
+			return "", "AI_INVALID"
+		}
+		return "", a.editAccount(w, edit, kind)
 	case "model_preferences":
 		s := w.Settings
 		if len(edit.Settings.Favorites) > 4096 || len(edit.Settings.RecentModels) > 12 {
@@ -527,7 +545,7 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 		b.Source = strings.TrimSpace(b.Source)
 		b.Model = strings.TrimSpace(b.Model)
 		b.ReasoningEffort = strings.ToLower(strings.TrimSpace(b.ReasoningEffort))
-		if !slices.Contains([]string{"codex", "claude", "gemini", "opencode"}, b.Client) {
+		if !slices.Contains(supportedAIClients, b.Client) {
 			return "", "AI_INVALID"
 		}
 		if b.Source != "" && !aiName(b.Source, 128) {
@@ -967,11 +985,19 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 		logging.Info("ai.privacy.save", "Updated AI privacy protection settings")
 		a.emit("ai.gateway", map[string]any{"action": "privacy_settings"})
 		return "", ""
+	case "catalog_sync_apply":
+		return "", a.applyCatalogSyncLocked(w, edit)
+	case "warmup_settings":
+		return "", a.saveWarmupSettingsLocked(w, edit)
 	}
 	if edit.Action == "model_spec" {
 		p := aiProvider(w, id)
 		sp := edit.ModelSpec
 		sp.ID = strings.TrimSpace(sp.ID)
+		sp.APIFormat = strings.ToLower(strings.TrimSpace(sp.APIFormat))
+		if !validModelAPIFormat(sp.APIFormat) {
+			return "", "AI_INVALID"
+		}
 		if sp.Disabled {
 			for _, project := range w.Settings.Projects {
 				if project.Source == id && project.Model == sp.ID {
@@ -1128,7 +1154,13 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 		if old != nil {
 			p.NetworkExit = old.NetworkExit
 		}
-		if edit.NetworkExit.Mode != "" {
+		if localAIProvider(p.BaseURL) {
+			// Older editors may send a stale node when switching to localhost.
+			// Do not resurrect it if the endpoint is changed back later.
+			if p.NetworkExit.Mode != "direct" {
+				p.NetworkExit = model.AIExit{}
+			}
+		} else if edit.NetworkExit.Mode != "" {
 			exit, code := a.network.validate(edit.NetworkExit, true)
 			if code != "" {
 				return "", code

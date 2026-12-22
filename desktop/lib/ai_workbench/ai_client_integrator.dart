@@ -6,6 +6,7 @@ import 'package:toml/toml.dart';
 
 import '../codex_toml.dart';
 import '../mcp_client_installer.dart';
+import 'jsonc_editor.dart';
 
 part 'ai_resource_files.dart';
 
@@ -13,7 +14,10 @@ enum AiCliClient {
   codex('codex', 'Codex CLI', 'openai'),
   claudeCode('claude', 'Claude Code', 'anthropic'),
   geminiCli('gemini', 'Gemini CLI', 'gemini'),
-  openCode('opencode', 'OpenCode', 'openai');
+  openCode('opencode', 'OpenCode', 'openai'),
+  claudeDesktop('claude-desktop', 'Claude Desktop', 'anthropic'),
+  cursorCli('cursor', 'Cursor CLI', 'openai'),
+  copilotCli('copilot', 'GitHub Copilot CLI', 'openai');
 
   const AiCliClient(this.id, this.displayName, this.protocol);
   final String id;
@@ -302,6 +306,7 @@ class AiClientIntegrator {
       _resourceConflict();
     }
     final found = <AiLocalSkill>[];
+    final seenDirs = <String>{};
     final sep = Platform.pathSeparator;
     for (final client in AiCliClient.values) {
       if (projectClient != null && client.id != projectClient) continue;
@@ -322,7 +327,7 @@ class AiClientIntegrator {
           break;
         }
       }
-      if (!present) continue;
+      if (!present || !seenDirs.add(folder.path)) continue;
       await for (final entity in folder.list(followLinks: false)) {
         if (entity is! Directory) continue;
         final name = entity.path.split(sep).last;
@@ -419,6 +424,12 @@ class AiClientIntegrator {
       AiCliClient.codex => _inspectCodex(home, gatewayPort: gatewayPort),
       AiCliClient.geminiCli => _inspectGemini(home, gatewayPort: gatewayPort),
       AiCliClient.openCode => _inspectOpenCode(home, gatewayPort: gatewayPort),
+      AiCliClient.claudeDesktop => _inspectClaudeDesktop(
+        home,
+        gatewayPort: gatewayPort,
+      ),
+      AiCliClient.cursorCli => _inspectCursor(home, gatewayPort: gatewayPort),
+      AiCliClient.copilotCli => _inspectCopilot(home, gatewayPort: gatewayPort),
     };
     final bin = await _detectBinary(client);
     return status.copyWith(
@@ -682,8 +693,11 @@ class AiClientIntegrator {
       } else {
         resolvedBaseUrl = switch (request.client) {
           AiCliClient.codex ||
-          AiCliClient.openCode => 'http://127.0.0.1:${request.gatewayPort}/v1',
+          AiCliClient.openCode ||
+          AiCliClient.cursorCli ||
+          AiCliClient.copilotCli => 'http://127.0.0.1:${request.gatewayPort}/v1',
           AiCliClient.claudeCode ||
+          AiCliClient.claudeDesktop ||
           AiCliClient.geminiCli => 'http://127.0.0.1:${request.gatewayPort}',
         };
         resolvedKey = request.gatewayAccessKey!.trim();
@@ -763,6 +777,30 @@ class AiClientIntegrator {
         conflicts: conflicts,
       ),
       AiCliClient.openCode => _previewOpenCode(
+        home,
+        mode: request.mode,
+        baseUrl: resolvedBaseUrl,
+        apiKey: resolvedKey,
+        model: resolvedModel,
+        conflicts: conflicts,
+      ),
+      AiCliClient.claudeDesktop => _previewClaudeDesktop(
+        home,
+        mode: request.mode,
+        baseUrl: resolvedBaseUrl,
+        apiKey: resolvedKey,
+        model: resolvedModel,
+        conflicts: conflicts,
+      ),
+      AiCliClient.cursorCli => _previewCursor(
+        home,
+        mode: request.mode,
+        baseUrl: resolvedBaseUrl,
+        apiKey: resolvedKey,
+        model: resolvedModel,
+        conflicts: conflicts,
+      ),
+      AiCliClient.copilotCli => _previewCopilot(
         home,
         mode: request.mode,
         baseUrl: resolvedBaseUrl,
@@ -895,7 +933,13 @@ class AiClientIntegrator {
       );
     }
 
-    final nextContent = '${encoder.convert(afterMap)}\n';
+    final nextContent = existing != null && JsoncEditor.hasComments(existing)
+        ? JsoncEditor.patchTopLevel(
+            existing,
+            {if (afterMap.containsKey('env')) 'env': afterMap['env']},
+            removeKeys: {if (!afterMap.containsKey('env')) 'env'},
+          )
+        : '${encoder.convert(afterMap)}\n';
     final beforeRedacted = existing == null
         ? ''
         : '${encoder.convert(_redactJsonValue(beforeMap))}\n';
@@ -1373,6 +1417,9 @@ class AiClientIntegrator {
     AiCliClient.codex => [_codexConfigFile(home), _codexAuthFile(home)],
     AiCliClient.geminiCli => [_geminiEnvFile(home)],
     AiCliClient.openCode => [_openCodeConfigFile(home)],
+    AiCliClient.claudeDesktop => [_claudeDesktopConfigFile(home)],
+    AiCliClient.cursorCli => [_cursorConfigFile(home)],
+    AiCliClient.copilotCli => [_copilotConfigFile(home)],
   };
 
   Future<bool> restore(AiCliClient client, {bool force = false}) async {
@@ -1503,7 +1550,38 @@ class AiClientIntegrator {
 
   static File _openCodeConfigFile(Directory home) {
     final sep = Platform.pathSeparator;
+    final jsonc = File(
+      '${home.path}$sep.config${sep}opencode${sep}opencode.jsonc',
+    );
+    if (jsonc.existsSync()) return jsonc;
     return File('${home.path}$sep.config${sep}opencode${sep}opencode.json');
+  }
+
+  static File _claudeDesktopConfigFile(Directory home) {
+    final sep = Platform.pathSeparator;
+    if (Platform.isWindows) {
+      return File(
+        '${home.path}${sep}AppData${sep}Roaming${sep}Claude${sep}claude_desktop_config.json',
+      );
+    }
+    if (Platform.isMacOS) {
+      return File(
+        '${home.path}${sep}Library${sep}Application Support${sep}Claude${sep}claude_desktop_config.json',
+      );
+    }
+    return File(
+      '${home.path}$sep.config${sep}Claude${sep}claude_desktop_config.json',
+    );
+  }
+
+  static File _cursorConfigFile(Directory home) {
+    final sep = Platform.pathSeparator;
+    return File('${home.path}$sep.cursor${sep}cli-config.json');
+  }
+
+  static File _copilotConfigFile(Directory home) {
+    final sep = Platform.pathSeparator;
+    return File('${home.path}$sep.copilot${sep}config.json');
   }
 
   AiClientStatus _inspectGemini(Directory home, {int? gatewayPort}) {
@@ -1812,7 +1890,20 @@ class AiClientIntegrator {
     }
 
     const encoder = JsonEncoder.withIndent('  ');
-    final nextContent = '${encoder.convert(afterMap)}\n';
+    final nextContent = existing != null && JsoncEditor.hasComments(existing)
+        ? JsoncEditor.patchTopLevel(
+            existing,
+            {
+              if (afterMap.containsKey('provider'))
+                'provider': afterMap['provider'],
+              if (afterMap.containsKey('model')) 'model': afterMap['model'],
+            },
+            removeKeys: {
+              if (!afterMap.containsKey('provider')) 'provider',
+              if (!afterMap.containsKey('model')) 'model',
+            },
+          )
+        : '${encoder.convert(afterMap)}\n';
     final preview = AiClientFilePreview(
       filePath: cfgFile.path,
       existed: existing != null,
@@ -1833,6 +1924,428 @@ class AiClientIntegrator {
         ),
       ],
       client: AiCliClient.openCode,
+      mode: mode,
+      targetBaseUrl: baseUrl,
+      targetModel: model,
+      preservesOfficialOAuth: false,
+      conflicts: conflicts,
+      blockingIssue: null,
+      files: [preview],
+    );
+  }
+
+  AiClientStatus _inspectClaudeDesktop(Directory home, {int? gatewayPort}) {
+    final cfgFile = _claudeDesktopConfigFile(home);
+    final raw = _readRegularOrNull(cfgFile);
+    final hasBackup = _hasManagedBackup(cfgFile);
+    if (raw == null) {
+      return AiClientStatus(
+        client: AiCliClient.claudeDesktop,
+        configPath: cfgFile.path,
+        configExists: false,
+        parseError: false,
+        hasOfficialOAuth: false,
+        detectedMode: AiClientDetectedMode.unconfigured,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: false,
+      );
+    }
+    try {
+      final root = _decodeJsonObjectOrEmpty(raw);
+      final managed = root[managedCodexProvider] is Map
+          ? root[managedCodexProvider] as Map
+          : null;
+      final baseUrl = _str(managed?['baseUrl']);
+      final model = _str(managed?['model']);
+      final metaMode = _readMetaMode(cfgFile);
+      final AiClientDetectedMode mode;
+      if (managed == null || baseUrl.isEmpty) {
+        mode = AiClientDetectedMode.official;
+      } else if (_isLoopbackUrl(baseUrl, port: gatewayPort) ||
+          (metaMode == AiClientMode.gateway.id && _isLoopbackUrl(baseUrl))) {
+        mode = AiClientDetectedMode.gateway;
+      } else {
+        mode = AiClientDetectedMode.direct;
+      }
+      return AiClientStatus(
+        client: AiCliClient.claudeDesktop,
+        configPath: cfgFile.path,
+        configExists: true,
+        parseError: false,
+        hasOfficialOAuth: false,
+        detectedMode: mode,
+        activeBaseUrl: baseUrl,
+        activeModel: model,
+        managedByAckwrap: managed != null,
+        hasBackup: hasBackup,
+        hasLegacyConfig: false,
+      );
+    } catch (_) {
+      return AiClientStatus(
+        client: AiCliClient.claudeDesktop,
+        configPath: cfgFile.path,
+        configExists: true,
+        parseError: true,
+        hasOfficialOAuth: false,
+        detectedMode: AiClientDetectedMode.invalid,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: false,
+      );
+    }
+  }
+
+  AiClientApplyPlan _previewClaudeDesktop(
+    Directory home, {
+    required AiClientMode mode,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required List<AiClientConflictKind> conflicts,
+  }) => _previewJsonGatewaySection(
+    client: AiCliClient.claudeDesktop,
+    cfgFile: _claudeDesktopConfigFile(home),
+    mode: mode,
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    model: model,
+    conflicts: conflicts,
+    sectionKey: managedCodexProvider,
+  );
+
+  AiClientStatus _inspectCursor(Directory home, {int? gatewayPort}) =>
+      _inspectJsonSimpleGateway(
+        client: AiCliClient.cursorCli,
+        cfgFile: _cursorConfigFile(home),
+        gatewayPort: gatewayPort,
+        urlKey: 'apiBaseUrl',
+        keyKey: 'apiKey',
+        modelKey: 'model',
+      );
+
+  AiClientApplyPlan _previewCursor(
+    Directory home, {
+    required AiClientMode mode,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required List<AiClientConflictKind> conflicts,
+  }) => _previewJsonSimpleGateway(
+    client: AiCliClient.cursorCli,
+    cfgFile: _cursorConfigFile(home),
+    mode: mode,
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    model: model,
+    conflicts: conflicts,
+    urlKey: 'apiBaseUrl',
+    keyKey: 'apiKey',
+    modelKey: 'model',
+  );
+
+  AiClientStatus _inspectCopilot(Directory home, {int? gatewayPort}) =>
+      _inspectJsonSimpleGateway(
+        client: AiCliClient.copilotCli,
+        cfgFile: _copilotConfigFile(home),
+        gatewayPort: gatewayPort,
+        urlKey: 'baseUrl',
+        keyKey: 'apiKey',
+        modelKey: 'model',
+      );
+
+  AiClientApplyPlan _previewCopilot(
+    Directory home, {
+    required AiClientMode mode,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required List<AiClientConflictKind> conflicts,
+  }) => _previewJsonSimpleGateway(
+    client: AiCliClient.copilotCli,
+    cfgFile: _copilotConfigFile(home),
+    mode: mode,
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    model: model,
+    conflicts: conflicts,
+    urlKey: 'baseUrl',
+    keyKey: 'apiKey',
+    modelKey: 'model',
+  );
+
+  AiClientStatus _inspectJsonSimpleGateway({
+    required AiCliClient client,
+    required File cfgFile,
+    required int? gatewayPort,
+    required String urlKey,
+    required String keyKey,
+    required String modelKey,
+  }) {
+    final raw = _readRegularOrNull(cfgFile);
+    final hasBackup = _hasManagedBackup(cfgFile);
+    if (raw == null) {
+      return AiClientStatus(
+        client: client,
+        configPath: cfgFile.path,
+        configExists: false,
+        parseError: false,
+        hasOfficialOAuth: false,
+        detectedMode: AiClientDetectedMode.unconfigured,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: false,
+      );
+    }
+    try {
+      final root = _decodeJsonObjectOrEmpty(raw);
+      final baseUrl = _str(root[urlKey]);
+      final apiKey = _str(root[keyKey]);
+      final model = _str(root[modelKey]);
+      final metaMode = _readMetaMode(cfgFile);
+      final hasOverride = baseUrl.isNotEmpty || apiKey.isNotEmpty;
+      final AiClientDetectedMode mode;
+      if (!hasOverride) {
+        mode = AiClientDetectedMode.official;
+      } else if (_isLoopbackUrl(baseUrl, port: gatewayPort) ||
+          (metaMode == AiClientMode.gateway.id && _isLoopbackUrl(baseUrl))) {
+        mode = AiClientDetectedMode.gateway;
+      } else {
+        mode = AiClientDetectedMode.direct;
+      }
+      return AiClientStatus(
+        client: client,
+        configPath: cfgFile.path,
+        configExists: true,
+        parseError: false,
+        hasOfficialOAuth: false,
+        detectedMode: mode,
+        activeBaseUrl: baseUrl,
+        activeModel: model,
+        managedByAckwrap: metaMode != null && hasOverride,
+        hasBackup: hasBackup,
+        hasLegacyConfig: false,
+      );
+    } catch (_) {
+      return AiClientStatus(
+        client: client,
+        configPath: cfgFile.path,
+        configExists: true,
+        parseError: true,
+        hasOfficialOAuth: false,
+        detectedMode: AiClientDetectedMode.invalid,
+        activeBaseUrl: '',
+        activeModel: '',
+        managedByAckwrap: false,
+        hasBackup: hasBackup,
+        hasLegacyConfig: false,
+      );
+    }
+  }
+
+  AiClientApplyPlan _previewJsonSimpleGateway({
+    required AiCliClient client,
+    required File cfgFile,
+    required AiClientMode mode,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required List<AiClientConflictKind> conflicts,
+    required String urlKey,
+    required String keyKey,
+    required String modelKey,
+  }) {
+    _rejectSymlink(cfgFile);
+    final existing = _readRegularOrNull(cfgFile);
+    if (mode == AiClientMode.official && existing == null) {
+      final preview = AiClientFilePreview(
+        filePath: cfgFile.path,
+        existed: false,
+        changed: false,
+        beforeRedacted: '',
+        afterRedacted: '',
+      );
+      return AiClientApplyPlan._(
+        const [],
+        client: client,
+        mode: mode,
+        targetBaseUrl: baseUrl,
+        targetModel: model,
+        preservesOfficialOAuth: false,
+        conflicts: conflicts,
+        blockingIssue: null,
+        files: [preview],
+      );
+    }
+    final Map<String, Object?> beforeMap;
+    try {
+      beforeMap = _decodeJsonObjectOrEmpty(existing ?? '');
+    } catch (_) {
+      conflicts.add(AiClientConflictKind.invalidExistingConfig);
+      return AiClientApplyPlan._(
+        const [],
+        client: client,
+        mode: mode,
+        targetBaseUrl: baseUrl,
+        targetModel: model,
+        preservesOfficialOAuth: false,
+        conflicts: conflicts,
+        blockingIssue: AiClientConflictKind.invalidExistingConfig,
+        files: const [],
+      );
+    }
+    final updates = <String, Object?>{};
+    final remove = <String>{};
+    if (mode == AiClientMode.official) {
+      remove.addAll([urlKey, keyKey, modelKey]);
+    } else {
+      updates[urlKey] = baseUrl;
+      if (apiKey.isNotEmpty) {
+        updates[keyKey] = apiKey;
+      } else {
+        remove.add(keyKey);
+      }
+      if (model.isNotEmpty) {
+        updates[modelKey] = model;
+      } else {
+        remove.add(modelKey);
+      }
+    }
+    final afterMap = Map<String, Object?>.from(beforeMap)
+      ..removeWhere((k, _) => remove.contains(k))
+      ..addAll(updates);
+    final nextContent = JsoncEditor.patchTopLevel(
+      existing,
+      updates,
+      removeKeys: remove,
+    );
+    const encoder = JsonEncoder.withIndent('  ');
+    final preview = AiClientFilePreview(
+      filePath: cfgFile.path,
+      existed: existing != null,
+      changed: existing != nextContent,
+      beforeRedacted: existing == null
+          ? ''
+          : '${encoder.convert(_redactJsonValue(beforeMap))}\n',
+      afterRedacted: '${encoder.convert(_redactJsonValue(afterMap))}\n',
+    );
+    return AiClientApplyPlan._(
+      [
+        _PlannedWrite(
+          file: cfgFile,
+          existingContent: existing,
+          nextContent: nextContent,
+          baseFingerprint: existing == null ? null : _sha256(existing),
+          preview: preview,
+        ),
+      ],
+      client: client,
+      mode: mode,
+      targetBaseUrl: baseUrl,
+      targetModel: model,
+      preservesOfficialOAuth: false,
+      conflicts: conflicts,
+      blockingIssue: null,
+      files: [preview],
+    );
+  }
+
+  AiClientApplyPlan _previewJsonGatewaySection({
+    required AiCliClient client,
+    required File cfgFile,
+    required AiClientMode mode,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required List<AiClientConflictKind> conflicts,
+    required String sectionKey,
+  }) {
+    _rejectSymlink(cfgFile);
+    final existing = _readRegularOrNull(cfgFile);
+    if (mode == AiClientMode.official && existing == null) {
+      final preview = AiClientFilePreview(
+        filePath: cfgFile.path,
+        existed: false,
+        changed: false,
+        beforeRedacted: '',
+        afterRedacted: '',
+      );
+      return AiClientApplyPlan._(
+        const [],
+        client: client,
+        mode: mode,
+        targetBaseUrl: baseUrl,
+        targetModel: model,
+        preservesOfficialOAuth: false,
+        conflicts: conflicts,
+        blockingIssue: null,
+        files: [preview],
+      );
+    }
+    final Map<String, Object?> beforeMap;
+    try {
+      beforeMap = _decodeJsonObjectOrEmpty(existing ?? '');
+    } catch (_) {
+      conflicts.add(AiClientConflictKind.invalidExistingConfig);
+      return AiClientApplyPlan._(
+        const [],
+        client: client,
+        mode: mode,
+        targetBaseUrl: baseUrl,
+        targetModel: model,
+        preservesOfficialOAuth: false,
+        conflicts: conflicts,
+        blockingIssue: AiClientConflictKind.invalidExistingConfig,
+        files: const [],
+      );
+    }
+    final updates = <String, Object?>{};
+    final remove = <String>{};
+    if (mode == AiClientMode.official) {
+      remove.add(sectionKey);
+    } else {
+      updates[sectionKey] = {
+        'mode': mode.id,
+        'baseUrl': baseUrl,
+        if (apiKey.isNotEmpty) 'apiKey': apiKey,
+        if (model.isNotEmpty) 'model': model,
+      };
+    }
+    final afterMap = Map<String, Object?>.from(beforeMap)
+      ..removeWhere((k, _) => remove.contains(k))
+      ..addAll(updates);
+    final nextContent = JsoncEditor.patchTopLevel(
+      existing,
+      updates,
+      removeKeys: remove,
+    );
+    const encoder = JsonEncoder.withIndent('  ');
+    final preview = AiClientFilePreview(
+      filePath: cfgFile.path,
+      existed: existing != null,
+      changed: existing != nextContent,
+      beforeRedacted: existing == null
+          ? ''
+          : '${encoder.convert(_redactJsonValue(beforeMap))}\n',
+      afterRedacted: '${encoder.convert(_redactJsonValue(afterMap))}\n',
+    );
+    return AiClientApplyPlan._(
+      [
+        _PlannedWrite(
+          file: cfgFile,
+          existingContent: existing,
+          nextContent: nextContent,
+          baseFingerprint: existing == null ? null : _sha256(existing),
+          preview: preview,
+        ),
+      ],
+      client: client,
       mode: mode,
       targetBaseUrl: baseUrl,
       targetModel: model,
@@ -1970,8 +2483,11 @@ class AiClientIntegrator {
     if (trimmed.isEmpty) {
       return switch (client) {
         AiCliClient.codex ||
-        AiCliClient.openCode => 'https://api.openai.com/v1',
-        AiCliClient.claudeCode => 'https://api.anthropic.com',
+        AiCliClient.openCode ||
+        AiCliClient.cursorCli ||
+        AiCliClient.copilotCli => 'https://api.openai.com/v1',
+        AiCliClient.claudeCode ||
+        AiCliClient.claudeDesktop => 'https://api.anthropic.com',
         AiCliClient.geminiCli => 'https://generativelanguage.googleapis.com',
       };
     }
@@ -2035,15 +2551,8 @@ class AiClientIntegrator {
     }
   }
 
-  static Map<String, Object?> _decodeJsonObjectOrEmpty(String raw) {
-    final cleaned = _stripBom(raw);
-    if (cleaned.trim().isEmpty) return <String, Object?>{};
-    final decoded = jsonDecode(cleaned);
-    if (decoded is! Map) {
-      throw const FormatException('Configuration root must be a JSON object');
-    }
-    return Map<String, Object?>.from(decoded);
-  }
+  static Map<String, Object?> _decodeJsonObjectOrEmpty(String raw) =>
+      JsoncEditor.parseObjectOrEmpty(raw);
 
   static String _stripBom(String raw) =>
       raw.startsWith('\uFEFF') ? raw.substring(1) : raw;

@@ -14,10 +14,11 @@ import (
 
 type AIGateway struct {
 	aiLibrary
-	network aiNetwork
-	mu      sync.Mutex
-	active  *gateway.Server
-	closed  bool
+	network     aiNetwork
+	mu          sync.Mutex
+	active      *gateway.Server
+	warmupTimer *time.Timer
+	closed      bool
 }
 
 func (a *AIGateway) Status() model.AIStatus {
@@ -170,8 +171,11 @@ func (a *AIGateway) stop(closing bool) {
 		a.quotaTimer.Stop()
 		a.quotaTimer = nil
 	}
+	if closing {
+		a.stopWarmupLocked()
+	}
 	a.pools = nil
-	a.network.direct.CloseIdleConnections()
+	a.network.closeIdle()
 	a.cancelAuthorization()
 	if a.active != nil {
 		a.active.Close()

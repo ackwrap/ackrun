@@ -4,20 +4,22 @@ extension _Library on _AiWorkbenchPageState {
   Future<void> _testProvider(String id) async {
     final call = widget.call;
     if (call == null || _testingProviderId != null) return;
-    final revision = _revision;
+    final revision = (_revision, _exitRevision);
     _updateState(() => _testingProviderId = id);
     try {
       final result = _Row.from(
         await call(ManagementRoute.postAiTestProvider, body: {'id': id}) as Map,
       );
-      if (!mounted || revision != _revision) return;
+      if (!mounted || revision != (_revision, _exitRevision)) return;
       _updateState(() => _providerTests[id] = result);
     } catch (e) {
-      if (!mounted || revision != _revision) return;
+      if (!mounted || revision != (_revision, _exitRevision)) return;
       _updateState(
         () => _providerTests[id] = {
           'ok': false,
-          'code': advancedToolError(e),
+          'code': e is ApiException && e.code != null
+              ? e.code
+              : advancedToolError(e),
           'latency_ms': 0,
         },
       );
@@ -66,6 +68,15 @@ extension _Library on _AiWorkbenchPageState {
       description: route ? strings.aiRouteHint : strings.aiProviderHint,
       actions: [
         if (running) _stopButton(),
+        if (!route)
+          AckwrapActionButton(
+            key: const ValueKey('ai-import-subscriptions-btn'),
+            label: strings.aiSubImport,
+            icon: Icons.badge_outlined,
+            onPressed: _busy || widget.call == null
+                ? null
+                : _openSubscriptionImport,
+          ),
         if (route)
           AckwrapActionButton(
             key: const ValueKey('ai-route-simulator-btn'),
@@ -265,23 +276,28 @@ extension _Library on _AiWorkbenchPageState {
               type: MaterialType.transparency,
               child: _accountSection(item),
             ),
-            if (_providerTests[id] case final probe?)
+            if (_providerTests[id] case final probe?) ...[
               Text(
                 probe['ok'] == true
                     ? strings.aiTestDirectoryOk(
                         (probe['model_count'] as num? ?? 0).toInt(),
                         (probe['latency_ms'] as num? ?? 0).toInt(),
                       )
-                    : probe['code'] == 'AI_EXIT_UNAVAILABLE'
-                    ? strings.aiExitUnavailable
-                    : strings.aiTestDirectoryFailed(
-                        (probe['code'] as String?) ?? 'FAILED',
-                        (probe['latency_ms'] as num? ?? 0).toInt(),
-                      ),
+                    : _networkError(probe['code']) ??
+                          strings.aiTestDirectoryFailed(
+                            (probe['code'] as String?) ?? 'FAILED',
+                            (probe['latency_ms'] as num? ?? 0).toInt(),
+                          ),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: probe['ok'] == true ? t.success : t.error,
                 ),
               ),
+              if (probe['network'] case final Map trace)
+                Text(
+                  _exitSummary(trace),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
           ],
           Wrap(
             spacing: 8,
@@ -409,6 +425,42 @@ extension _Library on _AiWorkbenchPageState {
     } catch (e) {
       if (mounted) _updateState(() => _error = advancedToolError(e));
     }
+  }
+
+  Future<void> _openCatalogSyncDialog() async {
+    final call = widget.call;
+    if (call == null || providers.isEmpty) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _CatalogSyncDialog(
+        providers: providers,
+        preview: (providerId, sourceUrl) async {
+          final resp = await call(
+            ManagementRoute.postAiPreview,
+            body: {
+              'action': 'catalog_sync_preview',
+              'id': providerId,
+              if (sourceUrl.trim().isNotEmpty) 'sample': sourceUrl.trim(),
+            },
+          ) as Map;
+          return resp['catalog_sync'] is Map
+              ? _Row.from(resp['catalog_sync'] as Map)
+              : _Row.from(resp);
+        },
+        apply: (providerId, revision, specs) async {
+          final ok = await _edit({
+            'action': 'catalog_sync_apply',
+            'id': providerId,
+            'catalog_revision': revision,
+            'model_catalog': specs,
+          });
+          if (ok && mounted) {
+            AckwrapToastHost.show(context, strings.aiCatalogSyncApplied);
+          }
+          return ok;
+        },
+      ),
+    );
   }
 }
 
@@ -565,6 +617,293 @@ class _AutoGroupDialogState extends State<_AutoGroupDialog> {
             key: const ValueKey('ai-autogroup-create-all'),
             onPressed: _saving ? null : () => _run(null),
             child: Text('${strings.aiAutoGroupCreateAll} ($pendingCount)'),
+          ),
+      ],
+    );
+  }
+}
+
+class _CatalogSyncDialog extends StatefulWidget {
+  const _CatalogSyncDialog({
+    required this.providers,
+    required this.preview,
+    required this.apply,
+  });
+
+  final List<_Row> providers;
+  final Future<_Row> Function(String providerId, String sourceUrl) preview;
+  final Future<bool> Function(
+    String providerId,
+    String revision,
+    List<_Row> specs,
+  ) apply;
+
+  @override
+  State<_CatalogSyncDialog> createState() => _CatalogSyncDialogState();
+}
+
+class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
+  late String _providerId = widget.providers.first['id'] as String? ?? '';
+  final _url = TextEditingController();
+  bool _busy = false;
+  String? _error;
+  _Row? _preview;
+  final Set<String> _selected = {};
+  String _previewUrl = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _url.addListener(() {
+      if (_preview != null && _url.text.trim() != _previewUrl) {
+        setState(_clearPreview);
+      }
+    });
+  }
+
+  void _clearPreview() {
+    _preview = null;
+    _selected.clear();
+    _error = null;
+  }
+
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fetch() async {
+    if (_providerId.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _clearPreview();
+    });
+    try {
+      _previewUrl = _url.text.trim();
+      final res = await widget.preview(_providerId, _previewUrl);
+      if (!mounted) return;
+      final revision = res['catalog_revision'];
+      if (revision is! String ||
+          revision.isEmpty ||
+          res['provider_id'] != _providerId ||
+          _previewUrl != _url.text.trim()) {
+        setState(() => _error = strings.aiCatalogSyncChanged);
+        return;
+      }
+      final items = _rows(res['items']);
+      setState(() {
+        _preview = res;
+        _selected
+          ..clear()
+          ..addAll(
+            items
+                .where((it) => it['changed'] == true)
+                .map((it) => it['model_id'] as String? ?? '')
+                .where((id) => id.isNotEmpty),
+          );
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = advancedToolError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _apply() async {
+    final items = _rows(_preview?['items']);
+    final specs = [
+      for (final it in items)
+        if (_selected.contains(it['model_id']) && it['proposed'] is Map)
+          _Row.from(it['proposed'] as Map),
+    ];
+    if (specs.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final ok = await widget.apply(
+        _providerId,
+        _preview!['catalog_revision'] as String,
+        specs,
+      );
+      if (ok && mounted) Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (e is ApiException && e.code == 'AI_PLAN_CHANGED') {
+          _clearPreview();
+          _error = strings.aiCatalogSyncChanged;
+        } else {
+          _error = advancedToolError(e);
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _specSummary(_Row spec) {
+    final parts = <String>[];
+    final ctx = (spec['context_window'] as num? ?? 0).toInt();
+    if (ctx > 0) parts.add('${(ctx / 1000).round()}K ctx');
+    final inP = _effectivePrice(spec, null, 'input');
+    final outP = _effectivePrice(spec, null, 'output');
+    if (inP != null || outP != null) {
+      parts.add('${_priceLabel(inP)} / ${_priceLabel(outP)}');
+    }
+    if (spec['supports_vision'] == true) parts.add(strings.aiModelVision);
+    if (spec['supports_reasoning'] == true) parts.add(strings.aiModelReasoning);
+    return parts.isEmpty ? '—' : parts.join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final items = _rows(_preview?['items']);
+    return AlertDialog(
+      title: Text(strings.aiCatalogSync),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              Text(
+                strings.aiCatalogSyncHint,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (_error != null)
+                AckwrapNotice(message: _error!, isError: true),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('ai-catalog-sync-provider'),
+                initialValue:
+                    widget.providers.any((p) => p['id'] == _providerId)
+                    ? _providerId
+                    : null,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: strings.aiCatalogSyncProvider,
+                ),
+                items: [
+                  for (final p in widget.providers)
+                    DropdownMenuItem(
+                      value: p['id'] as String,
+                      child: Text(
+                        '${p['name']} · ${p['protocol']}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (v) {
+                        if (v != null) {
+                          setState(() {
+                            _providerId = v;
+                            _clearPreview();
+                          });
+                        }
+                      },
+              ),
+              advancedTextField(
+                strings.aiCatalogSyncUrl,
+                _url,
+                key: const ValueKey('ai-catalog-sync-url'),
+                hint: 'https://openrouter.ai/api/v1/models',
+                enabled: !_busy,
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: AckwrapActionButton(
+                  key: const ValueKey('ai-catalog-sync-fetch'),
+                  label: strings.aiCatalogSyncPreview,
+                  icon: Icons.cloud_download_outlined,
+                  onPressed: _busy || _providerId.isEmpty ? null : _fetch,
+                ),
+              ),
+              if (_preview != null) ...[
+                const Divider(height: 1),
+                if (items.isEmpty)
+                  Text(strings.aiCatalogSyncEmpty)
+                else
+                  for (final it in items)
+                    Builder(
+                      builder: (context) {
+                        final mid = it['model_id'] as String? ?? '';
+                        final remoteId = it['remote_id'] as String? ?? '';
+                        final changed = it['changed'] == true;
+                        final cur = it['current'] is Map
+                            ? _Row.from(it['current'] as Map)
+                            : const <String, dynamic>{};
+                        final prop = it['proposed'] is Map
+                            ? _Row.from(it['proposed'] as Map)
+                            : const <String, dynamic>{};
+                        return Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: changed ? t.accentBorder : t.line,
+                            ),
+                            borderRadius: BorderRadius.circular(t.radiusSmall),
+                          ),
+                          child: CheckboxListTile(
+                            key: ValueKey('ai-catalog-sync-item-$mid'),
+                            contentPadding: EdgeInsets.zero,
+                            value: _selected.contains(mid),
+                            onChanged: _busy || !changed
+                                ? null
+                                : (v) => setState(() {
+                                    if (v == true) {
+                                      _selected.add(mid);
+                                    } else {
+                                      _selected.remove(mid);
+                                    }
+                                  }),
+                            title: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  mid,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                if (remoteId.isNotEmpty && remoteId != mid)
+                                  _tag(context, remoteId),
+                                if (!changed)
+                                  _tag(context, strings.aiCatalogSyncUnchanged),
+                              ],
+                            ),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                '${_specSummary(cur)}  →  ${_specSummary(prop)}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: Text(strings.aiClose),
+        ),
+        if (_preview != null && _selected.isNotEmpty)
+          FilledButton(
+            key: const ValueKey('ai-catalog-sync-apply'),
+            onPressed: _busy ? null : _apply,
+            child: Text('${strings.aiCatalogSyncApply} (${_selected.length})'),
           ),
       ],
     );

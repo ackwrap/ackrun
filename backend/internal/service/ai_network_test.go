@@ -4,6 +4,8 @@ package service
 
 import (
 	"bytes"
+	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -48,7 +51,7 @@ func aiFixtureProxy(t *testing.T, target net.Addr, hits *atomic.Int32) int {
 		t.Fatal("fixture listener must be local")
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "CONNECT" || r.Host != "fixture.invalid:443" {
+		if r.Method != "CONNECT" || (r.Host != "fixture.invalid:443" && r.Host != "1.1.1.1:443") {
 			http.Error(w, "test target only", 403)
 			return
 		}
@@ -121,14 +124,15 @@ func TestAINetworkRuntimeSwitch(t *testing.T) {
 	mixedPort := aiFixturePort(t)
 	conf := fmt.Sprintf(`{
 		"log":{"level":"error"},
+		"experimental":{"clash_api":{}},
 		"inbounds":[{"type":"mixed","tag":"mixed-in","listen":"127.0.0.1","listen_port":%d,"users":[{"username":"sample","password":"secret-fixture"}]}],
 		"outbounds":[{"type":"direct","tag":"direct"},
 			{"type":"http","tag":"First-one","server":"127.0.0.1","server_port":%d},
 			{"type":"http","tag":"Second-two","server":"127.0.0.1","server_port":%d},
 			{"type":"selector","tag":"proxy","outbounds":["First-one","Second-two"]},
 			{"type":"selector","tag":"local","outbounds":["direct"]}],
-		"route":{"final":"proxy"}
-	}`, mixedPort, one, two)
+		"route":{"final":"proxy","rules":[{"domain":"local-fixture.invalid","action":"route","outbound":"direct","override_address":"127.0.0.1","override_port":%d}]}
+	}`, mixedPort, one, two, srv.Listener.Addr().(*net.TCPAddr).Port)
 	run, err := newEmbeddedRun(NewEmbeddedCore(), []byte(conf), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -179,11 +183,23 @@ func TestAINetworkRuntimeSwitch(t *testing.T) {
 		t.Fatal(code)
 	}
 	t.Cleanup(a.Stop)
-	if models, code := a.Models(t.Context()); code != "" || len(models.IDs) != 1 || first.Load() != 1 {
+	if result, code := a.TestProvider(t.Context(), "first"); code != "" || !result.OK || result.ModelCount != 1 || first.Load() != 1 {
 		t.Fatal("model lookup via Mixed", code, first.Load())
+	} else if trace := result.Network; trace == nil || trace.Mode != "mixed" || trace.Actual != "node" || trace.Node != "First" || trace.ActualGroup != "proxy" || trace.ConnectMS == nil {
+		t.Fatalf("mixed route not observed: %+v", trace)
 	}
 
 	client := http.Client{Transport: a.network.provider("first"), Timeout: 10 * time.Second}
+	directTrace := &model.AINetworkTrace{}
+	directReq, _ := http.NewRequestWithContext(gateway.WithNetworkTrace(t.Context(), directTrace), "GET", "https://local-fixture.invalid/v1/models", nil)
+	directRes, err := client.Do(directReq)
+	if err != nil {
+		t.Fatal("Mixed fixture direct route", err)
+	}
+	directRes.Body.Close()
+	if directTrace.Mode != "mixed" || directTrace.Actual != "direct" || directTrace.Node != "" || first.Load() != 1 || forbidden.hits.Load() != 0 {
+		t.Fatal("Mixed direct route must not be reported as a proxy", directTrace)
+	}
 	stream, err := client.Get("https://fixture.invalid/stream")
 	if err != nil {
 		t.Fatal("could not open fixture stream")
@@ -201,8 +217,12 @@ func TestAINetworkRuntimeSwitch(t *testing.T) {
 		t.Fatal("stream or provider switch", rw.Code, first.Load(), second.Load())
 	}
 	stream.Body.Close()
-	if result, code := a.TestProvider(t.Context(), "first"); code != "" || !result.OK || second.Load() != 2 {
-		t.Fatal("provider test bypassed override", code, result.Code)
+	history, code := a.History(1)
+	if code != "" || len(history.Recent) == 0 || history.Recent[0].Network == nil || history.Recent[0].Network.Node != "Second" || history.Recent[0].Network.Mode != "node" {
+		t.Fatal("selected node missing from history")
+	}
+	if result, code := a.TestProvider(t.Context(), "first"); code != "" || !result.OK || second.Load() != 1 || result.Network == nil || !result.Network.Reused {
+		t.Fatal("provider test did not reuse selected node", code, result.Code, second.Load())
 	}
 	if err := db.SetNodeEnabled("two", false); err != nil {
 		t.Fatal(err)
@@ -244,7 +264,7 @@ func TestAINetworkRuntimeSwitch(t *testing.T) {
 	core.mu.Lock()
 	core.embeddedRun = replacement
 	core.mu.Unlock()
-	if _, code := a.Models(t.Context()); code != "" || second.Load() != 3 || first.Load() != 3 {
+	if _, code := a.Models(t.Context()); code != "" || second.Load() != 2 || first.Load() != 3 {
 		t.Fatal("stale Mixed connection after restart", code)
 	}
 	core.mu.Lock()
@@ -280,6 +300,15 @@ func TestAINetworkLocalAndUnavailable(t *testing.T) {
 	if code := a.Edit(model.AIEdit{Action: "network_exit", NetworkExit: model.AIExit{Mode: "mixed"}}); code != "AI_MIXED_REQUIRED" {
 		t.Fatal(code)
 	}
+	if code := a.Edit(model.AIEdit{Action: "network_exit", ID: "first", NetworkExit: model.AIExit{Mode: "node", NodeUID: "test"}}); code != "AI_EXIT_LOCAL" {
+		t.Fatal("accepted a node for a loopback provider")
+	}
+	if _, code := a.ProbeNetwork(t.Context(), "first"); code != "AI_EXIT_LOCAL" || forbidden.hits.Load() != 3 {
+		t.Fatal("loopback provider must not trigger a public probe")
+	}
+	if result, code := a.ProbeNetwork(t.Context(), ""); code != "" || result["code"] != "AI_EXIT_UNAVAILABLE" || forbidden.hits.Load() != 3 {
+		t.Fatal("failed exit probe fell back")
+	}
 	if code := a.Edit(model.AIEdit{Action: "network_exit", ID: "first", NetworkExit: model.AIExit{Mode: "direct"}}); code != "" {
 		t.Fatal(code)
 	}
@@ -293,5 +322,185 @@ func TestAINetworkLocalAndUnavailable(t *testing.T) {
 	file, code := a.Backup(model.AIBackupRequest{Action: "export"})
 	if code != "" || bytes.Contains(file.Archive, []byte("network_exit")) {
 		t.Fatal("local policy in backup")
+	}
+}
+
+func TestAINetworkNoMixedConcurrent(t *testing.T) {
+	// The only inbound is the test TLS server. No virtual interface, routes
+	// or DNS changes are needed to exercise a TUN-only configuration.
+	a, db := newWorkbenchFixture(t)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/cdn-cgi/trace" {
+			if req.Header.Get("Authorization") != "" {
+				t.Error("probe leaked provider credentials")
+			}
+			fmt.Fprintln(w, "ip=192.0.2.12")
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"one"}]}`)
+	}))
+	defer srv.Close()
+	var hits, other atomic.Int32
+	port := aiFixtureProxy(t, srv.Listener.Addr(), &hits)
+	port2 := aiFixtureProxy(t, srv.Listener.Addr(), &other)
+	sub, err := db.CreateSubscription(&model.SubscriptionRequest{Name: "test", URL: "https://fixture.invalid/sub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReplaceSubscriptionNodes(sub.ID, []model.ParsedNode{
+		{UID: "one", Name: "First", Type: "http", Server: "127.0.0.1", ServerPort: port},
+		{UID: "two", Name: "Second", Type: "http", Server: "127.0.0.1", ServerPort: port2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetInboundMode("tun"); err != nil {
+		t.Fatal(err)
+	}
+	conf := fmt.Sprintf(`{"log":{"level":"error"},"outbounds":[
+		{"type":"http","tag":"First-one","server":"127.0.0.1","server_port":%d},
+		{"type":"http","tag":"Second-two","server":"127.0.0.1","server_port":%d},
+		{"type":"selector","tag":"proxy","outbounds":["First-one","Second-two"]}]}`, port, port2)
+	run, err := newEmbeddedRun(NewEmbeddedCore(), []byte(conf), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer run.close()
+	if err := run.instance.Start(); err != nil {
+		t.Fatal(err)
+	}
+	core := &SingboxService{embeddedRun: run, coreStartedAt: time.Now()}
+	forbidden := &countAIDirect{}
+	a.ConfigureNetwork(core, forbidden)
+	defer a.Stop()
+	a.network.direct.TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	a.network.direct.TLSClientConfig.ServerName = srv.Certificate().DNSNames[0]
+	p := model.AIProvider{ID: "first", Name: "first", Enabled: true, BaseURL: "https://fixture.invalid/v1", Protocol: "openai", Models: []string{"one"}}
+	if code := a.Edit(model.AIEdit{Action: "provider", Provider: p, APIKey: "synthetic"}); code != "" {
+		t.Fatal(code)
+	}
+	if code := a.Edit(model.AIEdit{Action: "network_exit", NetworkExit: model.AIExit{Mode: "node", NodeUID: "one"}}); code != "" {
+		t.Fatal(code)
+	}
+	if result, code := a.ProbeNetwork(t.Context(), "first"); code != "" || result["ip"] != "192.0.2.12" || hits.Load() != 1 {
+		t.Fatal("global node probe did not use the selected node", code)
+	}
+
+	core.lifecycleMu.Lock()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Millisecond)
+	defer cancel()
+	client := http.Client{Transport: a.network.provider("first")}
+	req, _ := http.NewRequestWithContext(ctx, "GET", "https://fixture.invalid/v1/models", nil)
+	_, err = client.Do(req)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		core.lifecycleMu.Unlock()
+		t.Fatal("cancellation while waiting for lifecycle lock", err)
+	}
+	started := make(chan struct{}, 10)
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Go(func() {
+			started <- struct{}{}
+			result, code := a.TestProvider(t.Context(), "first")
+			if code != "" || !result.OK || result.Network == nil || result.Network.Node != "First" {
+				t.Errorf("concurrent provider request: %s %s", code, result.Code)
+			}
+		})
+	}
+	for i := 0; i < 10; i++ {
+		<-started
+	}
+	time.Sleep(20 * time.Millisecond)
+	core.lifecycleMu.Unlock()
+	wg.Wait()
+	if forbidden.hits.Load() != 0 || other.Load() != 0 {
+		t.Fatal("wrong egress under contention")
+	}
+	if code := a.Edit(model.AIEdit{Action: "network_exit", NetworkExit: model.AIExit{Mode: "group", Group: "proxy"}}); code != "" {
+		t.Fatal(code)
+	}
+	assertGroup := func(want string) {
+		t.Helper()
+		result, code := a.TestProvider(t.Context(), "first")
+		if code != "" || !result.OK || result.Network == nil || result.Network.ActualGroup != "proxy" || result.Network.Node != want {
+			t.Fatal("wrong group member", code, result.Code)
+		}
+	}
+	assertGroup("First")
+	if err := core.SelectProxy("proxy", "Second-two"); err != nil {
+		t.Fatal(err)
+	}
+	assertGroup("Second")
+	if other.Load() != 1 {
+		t.Fatal("stale pooled connection after group change")
+	}
+	if err := core.SelectProxy("proxy", "First-one"); err != nil {
+		t.Fatal(err)
+	}
+	assertGroup("First")
+	// Replace the outbound under an unchanged tag, leaving the original
+	// proxy alive. A stale connection would still succeed on the old port.
+	previous := hits.Load()
+	next := strings.Replace(conf, fmt.Sprintf(`"server_port":%d`, port), fmt.Sprintf(`"server_port":%d`, port2), 1)
+	if err := run.instance.(*embeddedLibraryInstance).replacePolicy([]byte(next), func() error { return nil }, nil, nil); err != nil {
+		t.Fatal("live replacement", err)
+	}
+	core.mu.Lock()
+	run.config = []byte(next)
+	core.mu.Unlock()
+	assertGroup("First")
+	if other.Load() != 2 || hits.Load() != previous {
+		t.Fatal("kept stale connection across in-place reload")
+	}
+	if forbidden.hits.Load() != 0 {
+		t.Fatal("unexpected direct fallback")
+	}
+}
+
+func TestAINetworkInterruptedDirectory(t *testing.T) {
+	a, db := newWorkbenchFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Length", "200")
+		fmt.Fprint(w, `{"data":[`)
+	}))
+	defer srv.Close()
+	p := model.AIProvider{ID: "first", Name: "first", Enabled: true, BaseURL: srv.URL + "/v1", Protocol: "openai", Models: []string{"one"},
+		NetworkExit: model.AIExit{Mode: "node", NodeUID: "obsolete"}}
+	if err := db.SaveAIProvider(p, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Status().Workspace.Providers[0].NetworkExit.Mode; got != "" {
+		t.Fatal("stale loopback override", got)
+	}
+	result, code := a.TestProvider(t.Context(), "first")
+	if code != "" || result.Code != "AI_NETWORK_CLOSED" || result.Network == nil || result.Network.Error != result.Code || result.Network.Actual != "local" {
+		t.Fatal("lost mid-body failure", code, result.Code, result.Network)
+	}
+	p.BaseURL = "https://fixture.invalid/v1"
+	if code := a.Edit(model.AIEdit{Action: "provider", Provider: p, APIKey: "synthetic"}); code != "" {
+		t.Fatal(code)
+	}
+	if got := a.Status().Workspace.Providers[0].NetworkExit.Mode; got != "" {
+		t.Fatal("loopback override resurrected", got)
+	}
+}
+
+func TestAINetworkFailureCategories(t *testing.T) {
+	for _, item := range []struct {
+		err  error
+		code string
+	}{
+		{gateway.ErrExitUnavailable, "AI_EXIT_UNAVAILABLE"},
+		{context.Canceled, "AI_NETWORK_CANCELLED"},
+		{context.DeadlineExceeded, "AI_NETWORK_TIMEOUT"},
+		{&net.DNSError{Err: "fixture", Name: "private.invalid"}, "AI_NETWORK_DNS"},
+		{x509.HostnameError{Certificate: &x509.Certificate{}, Host: "private.invalid"}, "AI_NETWORK_CERTIFICATE"},
+		{errors.New("tls: handshake failure"), "AI_NETWORK_TLS"},
+		{errors.New("connection refused"), "AI_NETWORK_CONNECT"},
+		{io.ErrUnexpectedEOF, "AI_NETWORK_CLOSED"},
+		{errors.New("connection reset by peer"), "AI_NETWORK_CLOSED"},
+	} {
+		if got := aiNetworkCode(item.err); got != item.code {
+			t.Errorf("got %s, want %s", got, item.code)
+		}
 	}
 }

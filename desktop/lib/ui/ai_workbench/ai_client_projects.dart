@@ -35,6 +35,9 @@ extension _AiClientProjects on _AiWorkbenchPageState {
       AiCliClient.geminiCli =>
         'https://geminicli.com/docs/get-started/installation/',
       AiCliClient.openCode => 'https://opencode.ai/docs/',
+      AiCliClient.claudeDesktop => 'https://claude.ai/download',
+      AiCliClient.cursorCli => 'https://docs.cursor.com/en/cli/overview',
+      AiCliClient.copilotCli => 'https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli',
     };
     return showDialog<void>(
       context: context,

@@ -40,6 +40,15 @@ func (*AIGateway) Backup(model.AIBackupRequest) (model.AIBackupResult, string) {
 func (*AIGateway) SwitchChecked(model.AIStart) string            { return "AI_UNAVAILABLE" }
 func (*AIGateway) Switch(string, string) string                  { return "AI_UNAVAILABLE" }
 func (*AIGateway) Preview(model.AIEdit) (map[string]any, string) { return nil, "AI_UNAVAILABLE" }
+func (*AIGateway) ProbeNetwork(context.Context, string) (map[string]any, string) {
+	return nil, "AI_UNAVAILABLE"
+}
+func (*AIGateway) PreviewCatalogSync(context.Context, string, string) (map[string]any, string) {
+	return nil, "AI_UNAVAILABLE"
+}
+func (*AIGateway) RunWarmup(context.Context, string) (map[string]any, string) {
+	return nil, "AI_UNAVAILABLE"
+}
 func (*AIGateway) History(int, ...model.AIHistoryFilter) (model.AIHistory, string) {
 	return model.AIHistory{}, "AI_UNAVAILABLE"
 }

@@ -74,6 +74,13 @@ extension _ConversationReports on _AiWorkbenchPageState {
     _go(_Tab.sessions);
   }
 
+  Widget _localSessionsSection() => _AiLocalSessionsCard(
+    scan: (query) => scanLocalNativeSessions(
+      homeDirectoryOverride: _integrator.resolveHomeDirectory(),
+      query: query,
+    ),
+  );
+
   void _sessionPage({int step = 0, String? client, String? project}) {
     _updateState(() {
       if (client != null) _sessionClient = client;
@@ -583,6 +590,116 @@ class _SessionTrend extends StatelessWidget {
               strings.aiSessionInferredHint,
               style: Theme.of(context).textTheme.bodySmall,
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AiLocalSessionsCard extends StatefulWidget {
+  const _AiLocalSessionsCard({required this.scan});
+
+  final List<AiLocalSessionEntry> Function(String query) scan;
+
+  @override
+  State<_AiLocalSessionsCard> createState() => _AiLocalSessionsCardState();
+}
+
+class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
+  bool _enabled = false;
+  final _query = TextEditingController();
+  List<AiLocalSessionEntry> _items = const [];
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (!_enabled) return;
+    setState(() {
+      _items = widget.scan(_query.text);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return AdvancedToolSection(
+      key: const ValueKey('ai-local-sessions-card'),
+      title: strings.aiLocalSessionsTitle,
+      description: strings.aiLocalSessionsHint,
+      actions: [
+        if (_enabled)
+          AckwrapActionButton(
+            key: const ValueKey('ai-local-sessions-scan'),
+            label: strings.aiLocalSessionsScan,
+            icon: Icons.refresh_rounded,
+            onPressed: _refresh,
+          ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          SwitchListTile(
+            key: const ValueKey('ai-local-sessions-enable'),
+            contentPadding: EdgeInsets.zero,
+            value: _enabled,
+            onChanged: (v) {
+              setState(() {
+                _enabled = v;
+                _items = v ? widget.scan(_query.text) : const [];
+              });
+            },
+            title: Text(strings.aiLocalSessionsEnable),
+          ),
+          if (_enabled) ...[
+            TextField(
+              key: const ValueKey('ai-local-sessions-search'),
+              controller: _query,
+              onChanged: (_) => _refresh(),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded),
+                hintText: strings.aiLocalSessionsSearch,
+              ),
+            ),
+            if (_items.isEmpty)
+              Text(strings.aiLocalSessionsEmpty)
+            else
+              for (final item in _items.take(20))
+                Container(
+                  key: ValueKey('ai-local-session-${item.sessionId}'),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: t.line),
+                    borderRadius: BorderRadius.circular(t.radiusSmall),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
+                    children: [
+                      Text(
+                        item.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          _tag(context, _sessionClientLabel(item.client)),
+                          if (item.projectName.isNotEmpty)
+                            _tag(context, item.projectName),
+                          _tag(context, _shortSession(item.sessionId)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+          ],
         ],
       ),
     );

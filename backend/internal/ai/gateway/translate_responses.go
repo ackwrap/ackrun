@@ -12,16 +12,32 @@ import (
 	"strings"
 )
 
+// IncompatibleTranslationError reports a request feature that cannot be
+// translated losslessly across protocols and therefore requires a native
+// upstream or omitting the unsupported field.
+type IncompatibleTranslationError struct {
+	Feature string
+	Message string
+}
+
+func (e *IncompatibleTranslationError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.Message
+}
+
 type responsesRequest struct {
-	Model           string          `json:"model"`
-	Instructions    string          `json:"instructions,omitempty"`
-	Input           json.RawMessage `json:"input"`
-	Tools           []responsesTool `json:"tools,omitempty"`
-	ToolChoice      json.RawMessage `json:"tool_choice,omitempty"`
-	MaxOutputTokens int             `json:"max_output_tokens,omitempty"`
-	Temperature     *float64        `json:"temperature,omitempty"`
-	TopP            *float64        `json:"top_p,omitempty"`
-	Stream          bool            `json:"stream,omitempty"`
+	Model              string          `json:"model"`
+	PreviousResponseID string          `json:"previous_response_id,omitempty"`
+	Instructions       string          `json:"instructions,omitempty"`
+	Input              json.RawMessage `json:"input"`
+	Tools              []responsesTool `json:"tools,omitempty"`
+	ToolChoice         json.RawMessage `json:"tool_choice,omitempty"`
+	MaxOutputTokens    int             `json:"max_output_tokens,omitempty"`
+	Temperature        *float64        `json:"temperature,omitempty"`
+	TopP               *float64        `json:"top_p,omitempty"`
+	Stream             bool            `json:"stream,omitempty"`
 }
 
 type responsesTool struct {
@@ -40,6 +56,7 @@ type responsesInputItem struct {
 	Type      string          `json:"type,omitempty"`
 	Role      string          `json:"role,omitempty"`
 	Content   json.RawMessage `json:"content,omitempty"`
+	Summary   json.RawMessage `json:"summary,omitempty"`
 	CallID    string          `json:"call_id,omitempty"`
 	ID        string          `json:"id,omitempty"`
 	Name      string          `json:"name,omitempty"`
@@ -65,6 +82,21 @@ func translateResponsesToChatRequest(raw []byte, overrideModel string) ([]byte, 
 	if modelName == "" {
 		return nil, false, "", errors.New("missing model")
 	}
+	if strings.TrimSpace(req.PreviousResponseID) != "" {
+		return nil, false, "", &IncompatibleTranslationError{
+			Feature: "previous_response_id",
+			Message: "previous_response_id cannot be translated across protocols; select a native OpenAI Responses model or omit previous_response_id",
+		}
+	}
+	for _, t := range req.Tools {
+		kind := strings.TrimSpace(t.Type)
+		if kind != "" && kind != "function" {
+			return nil, false, "", &IncompatibleTranslationError{
+				Feature: "tool:" + kind,
+				Message: "Responses built-in tool '" + kind + "' cannot be translated across protocols; select a native OpenAI Responses model",
+			}
+		}
+	}
 
 	var outMsgs []map[string]any
 	if strings.TrimSpace(req.Instructions) != "" {
@@ -89,6 +121,12 @@ func translateResponsesToChatRequest(raw []byte, overrideModel string) ([]byte, 
 			for _, item := range items {
 				switch item.Type {
 				case "reasoning":
+					if summary := extractResponsesReasoningSummary(item.Summary); summary != "" {
+						outMsgs = append(outMsgs, map[string]any{
+							"role":    "assistant",
+							"content": summary,
+						})
+					}
 					continue
 				case "function_call":
 					callID := item.CallID
@@ -204,6 +242,25 @@ func translateResponsesToChatRequest(raw []byte, overrideModel string) ([]byte, 
 		return nil, false, "", err
 	}
 	return body, req.Stream, modelName, nil
+}
+
+func extractResponsesReasoningSummary(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var parts []struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) != nil || len(parts) == 0 {
+		return ""
+	}
+	var out []string
+	for _, p := range parts {
+		if t := strings.TrimSpace(p.Text); t != "" {
+			out = append(out, t)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 func convertResponsesMessageItem(item responsesInputItem) (map[string]any, bool, error) {

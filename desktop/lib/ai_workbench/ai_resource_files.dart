@@ -35,8 +35,11 @@ String _resourcePath(
   final folder = switch (client) {
     AiCliClient.codex => '.codex',
     AiCliClient.claudeCode => '.claude',
+    AiCliClient.claudeDesktop => '.config/Claude',
     AiCliClient.geminiCli => '.gemini',
     AiCliClient.openCode => project ? '.opencode' : '.config/opencode',
+    AiCliClient.cursorCli => '.cursor',
+    AiCliClient.copilotCli => '.copilot',
   };
   return switch (kind) {
     'skill' =>
@@ -51,16 +54,20 @@ String _resourcePath(
     'instruction' =>
       (project ? '' : '$folder/') +
           switch (client) {
-            AiCliClient.claudeCode => 'CLAUDE.md',
+            AiCliClient.claudeCode || AiCliClient.claudeDesktop => 'CLAUDE.md',
             AiCliClient.geminiCli => 'GEMINI.md',
             _ => 'AGENTS.md',
           },
     'mcp' => switch (client) {
       AiCliClient.claudeCode => project ? '.mcp.json' : '.claude.json',
+      AiCliClient.claudeDesktop =>
+        project ? '.mcp.json' : '.config/Claude/claude_desktop_config.json',
       AiCliClient.codex => '.codex/config.toml',
       AiCliClient.geminiCli => '.gemini/settings.json',
       AiCliClient.openCode =>
         project ? 'opencode.json' : '$folder/opencode.json',
+      AiCliClient.cursorCli => '.cursor/mcp.json',
+      AiCliClient.copilotCli => '.copilot/mcp-config.json',
     },
     _ => throw const FormatException('Unsupported resource'),
   };

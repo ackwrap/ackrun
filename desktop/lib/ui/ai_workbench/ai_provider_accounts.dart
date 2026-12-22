@@ -2,13 +2,13 @@ part of 'ai_workbench_page.dart';
 
 String? _accountError(Object error) => switch (error) {
   ApiException(code: 'AI_MIXED_REQUIRED') => strings.aiExitMixedRequired,
-  ApiException(code: 'AI_EXIT_UNAVAILABLE') => strings.aiExitUnavailable,
   ApiException(code: 'AI_ACCOUNT_UNAVAILABLE') => strings.aiAccountUnavailable,
   ApiException(code: 'AI_ACCOUNT_CHANGED') => strings.aiAccountChanged,
   ApiException(code: 'AI_ACCOUNT_LIMIT') => strings.aiAccountLimit,
   ApiException(code: 'AI_AUTH_FAILED') => strings.aiAuthFailed,
   ApiException(code: 'AI_AUTH_EXPIRED') => strings.aiAuthExpired,
   ApiException(code: 'AI_NEW_KEY') => strings.aiAccountEndpoint,
+  ApiException(:final code) => _networkError(code),
   _ => null,
 };
 
@@ -21,6 +21,18 @@ bool _openRouter(String protocol, String url) =>
     protocol == 'openai' &&
     url.trim().replaceFirst(RegExp(r'/+$'), '') ==
         'https://openrouter.ai/api/v1';
+
+String _accountKindLabel(String? kind) => switch (kind) {
+  'openrouter_oauth' => strings.aiOpenRouterAuth,
+  'bearer_oauth' => strings.aiAccountKindBearer,
+  'aws_sigv4' => strings.aiAccountKindAwsSigV4,
+  'gcp_service_account' => strings.aiAccountKindGcpSa,
+  'cli_codex' => strings.aiAccountKindCliCodex,
+  'cli_claude' => strings.aiAccountKindCliClaude,
+  'cli_gemini' => strings.aiAccountKindCliGemini,
+  'cli_copilot' => strings.aiAccountKindCliCopilot,
+  _ => strings.aiKey,
+};
 
 extension _ProviderAccounts on _AiWorkbenchPageState {
   String _accountName(String id) {
@@ -59,6 +71,96 @@ extension _ProviderAccounts on _AiWorkbenchPageState {
       _updateState(() => _providerTests.remove(p['id']));
       if (authorize) _refresh();
     }
+  }
+
+  Future<void> _openSubscriptionImport() async {
+    final call = widget.call;
+    if (call == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _SubscriptionPoolDialog(
+        scan: () => scanLocalSubscriptions(
+          homeDirectoryOverride: _integrator.resolveHomeDirectory(),
+        ),
+        importSubscriptions: (items) async {
+          for (final sub in items) {
+            final targetUrl = sub.suggestedBaseUrl.replaceFirst(
+              RegExp(r'/+$'),
+              '',
+            );
+            var existing = providers
+                .where(
+                  (p) =>
+                      p['protocol'] == sub.suggestedProtocol &&
+                      (p['base_url'] as String? ?? '').replaceFirst(
+                            RegExp(r'/+$'),
+                            '',
+                          ) ==
+                          targetUrl,
+                )
+                .firstOrNull;
+            if (existing == null) {
+              var provName = sub.suggestedProviderName;
+              var seq = 2;
+              while (providers.any(
+                (p) =>
+                    (p['name'] as String? ?? '').toLowerCase() ==
+                    provName.toLowerCase(),
+              )) {
+                provName = '${sub.suggestedProviderName} $seq';
+                seq++;
+              }
+              final created = await _edit({
+                'action': 'provider',
+                'provider': {
+                  'name': provName,
+                  'protocol': sub.suggestedProtocol,
+                  'base_url': sub.suggestedBaseUrl,
+                  'enabled': true,
+                  'models': sub.suggestedModels,
+                },
+              });
+              if (!created) return false;
+              existing = providers
+                  .where(
+                    (p) =>
+                        (p['name'] as String? ?? '').toLowerCase() ==
+                        provName.toLowerCase(),
+                  )
+                  .firstOrNull;
+            }
+            if (existing == null) return false;
+            final existingAccounts = _rows(existing['accounts']);
+            var acctName = sub.accountName;
+            var n = 2;
+            while (existingAccounts.any(
+              (a) =>
+                  (a['name'] as String? ?? '').toLowerCase() ==
+                  acctName.toLowerCase(),
+            )) {
+              acctName = '${sub.accountName} $n';
+              n++;
+            }
+            final saved = await _edit({
+              'action': 'account_save',
+              'id': existing['id'],
+              'account': {
+                'name': acctName,
+                'kind': sub.kind,
+                'enabled': true,
+                if (sub.expiresAt > 0) 'expires_at': sub.expiresAt,
+              },
+              'api_key': sub.secretPayload,
+            });
+            if (!saved) return false;
+          }
+          if (mounted) {
+            AckwrapToastHost.show(context, strings.aiSubImported);
+          }
+          return true;
+        },
+      ),
+    );
   }
 
   Future<void> _removeAccount(_Row p, _Row a) async {
@@ -137,9 +239,7 @@ extension _ProviderAccounts on _AiWorkbenchPageState {
                     Text(a['name'] as String, overflow: TextOverflow.ellipsis),
                     Text(
                       [
-                        a['kind'] == 'openrouter_oauth'
-                            ? strings.aiOpenRouterAuth
-                            : strings.aiKey,
+                        _accountKindLabel(a['kind'] as String?),
                         if (a['id'] == p['preferred_account'])
                           strings.aiAccountPreferred,
                         if (a['enabled'] != true) strings.aiDisabled,
@@ -254,10 +354,22 @@ class _AccountEditorState extends State<_AccountEditor> {
   late final _name = TextEditingController(
     text: widget.account?['name'] as String?,
   );
+  late String _kind = (widget.account?['kind'] as String? ?? 'api_key').trim();
   final _secret = TextEditingController();
+  final _awsAccessKey = TextEditingController();
+  final _awsSecretKey = TextEditingController();
+  final _awsSessionToken = TextEditingController();
+  final _awsRegion = TextEditingController();
   String? _flow, _url, _error;
   bool _busy = false;
   bool get _oauth => widget.account?['kind'] == 'openrouter_oauth';
+
+  static const _manualKinds = [
+    'api_key',
+    'bearer_oauth',
+    'aws_sigv4',
+    'gcp_service_account',
+  ];
 
   late final _call = widget.call;
   Future<_Row> _request(_Row body) async => _Row.from(
@@ -276,8 +388,32 @@ class _AccountEditorState extends State<_AccountEditor> {
   void dispose() {
     if (_flow case final id?) unawaited(_cancel(id));
     _secret.dispose();
+    _awsAccessKey.dispose();
+    _awsSecretKey.dispose();
+    _awsSessionToken.dispose();
+    _awsRegion.dispose();
     _name.dispose();
     super.dispose();
+  }
+
+  String _encodedSecret() {
+    if (_kind == 'aws_sigv4') {
+      final ak = _awsAccessKey.text.trim();
+      final sk = _awsSecretKey.text.trim();
+      final st = _awsSessionToken.text.trim();
+      final rg = _awsRegion.text.trim();
+      if (ak.isEmpty && sk.isEmpty && st.isEmpty && rg.isEmpty) return '';
+      if (ak.isEmpty || sk.isEmpty) {
+        throw ApiException(strings.aiAccountRequired);
+      }
+      return jsonEncode({
+        'access_key_id': ak,
+        'secret_access_key': sk,
+        if (st.isNotEmpty) 'session_token': st,
+        if (rg.isNotEmpty) 'region': rg,
+      });
+    }
+    return _secret.text.trim();
   }
 
   Future<void> _submit() async {
@@ -287,9 +423,10 @@ class _AccountEditorState extends State<_AccountEditor> {
       _error = null;
     });
     try {
-      final name = _name.text.trim(), secret = _secret.text.trim();
+      final name = _name.text.trim();
       if (name.isEmpty) throw ApiException(strings.aiAccountRequired);
       if (widget.authorize) {
+        final secret = _secret.text.trim();
         if (_flow == null) {
           final reply = await _request({
             'action': 'begin',
@@ -323,13 +460,14 @@ class _AccountEditorState extends State<_AccountEditor> {
         if (reply['saved'] != true) throw ApiException(strings.aiAuthFailed);
         _flow = null;
       } else {
+        final secret = _oauth ? '' : _encodedSecret();
         if (widget.account == null && secret.isEmpty) {
           throw ApiException(strings.aiAccountRequired);
         }
         await widget.save({
           'action': 'account_save',
           'id': widget.provider['id'],
-          'account': {...?widget.account, 'name': name},
+          'account': {...?widget.account, 'name': name, 'kind': _kind},
           if (!_oauth && secret.isNotEmpty) 'api_key': secret,
         });
       }
@@ -427,15 +565,87 @@ class _AccountEditorState extends State<_AccountEditor> {
                 key: const ValueKey('ai-auth-code'),
               ),
             ],
-          ] else if (!_oauth)
-            advancedTextField(
-              strings.aiKey,
-              _secret,
-              key: const ValueKey('ai-account-secret'),
-              hint: widget.account != null ? strings.aiKeyKeep : null,
-              secret: true,
-              enabled: !_busy,
-            ),
+          ] else if (!_oauth) ...[
+            if (widget.account == null) ...[
+              Text(
+                strings.aiAccountKind,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final k in _manualKinds)
+                    AckwrapChoice(
+                      key: ValueKey('ai-account-kind-$k'),
+                      label: _accountKindLabel(k),
+                      selected: _kind == k,
+                      onPressed: () {
+                        if (!_busy) setState(() => _kind = k);
+                      },
+                    ),
+                ],
+              ),
+            ] else
+              Text(
+                '${strings.aiAccountKind}: ${_accountKindLabel(_kind)}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            if (_kind == 'aws_sigv4') ...[
+              advancedTextField(
+                strings.aiAwsAccessKey,
+                _awsAccessKey,
+                key: const ValueKey('ai-aws-access-key'),
+                hint: widget.account != null ? strings.aiKeyKeep : null,
+                enabled: !_busy,
+              ),
+              advancedTextField(
+                strings.aiAwsSecretKey,
+                _awsSecretKey,
+                key: const ValueKey('ai-aws-secret-key'),
+                hint: widget.account != null ? strings.aiKeyKeep : null,
+                secret: true,
+                enabled: !_busy,
+              ),
+              AckwrapFormColumns(
+                columns: 2,
+                children: [
+                  advancedTextField(
+                    strings.aiAwsRegion,
+                    _awsRegion,
+                    key: const ValueKey('ai-aws-region'),
+                    hint: 'us-east-1',
+                    enabled: !_busy,
+                  ),
+                  advancedTextField(
+                    strings.aiAwsSessionToken,
+                    _awsSessionToken,
+                    secret: true,
+                    enabled: !_busy,
+                  ),
+                ],
+              ),
+            ] else if (_kind == 'gcp_service_account')
+              advancedTextField(
+                strings.aiGcpServiceAccountJson,
+                _secret,
+                key: const ValueKey('ai-gcp-sa-json'),
+                hint: widget.account != null ? strings.aiKeyKeep : '{ ... }',
+                lines: 4,
+                enabled: !_busy,
+              )
+            else
+              advancedTextField(
+                _kind == 'bearer_oauth'
+                    ? strings.aiAccountKindBearer
+                    : strings.aiKey,
+                _secret,
+                key: const ValueKey('ai-account-secret'),
+                hint: widget.account != null ? strings.aiKeyKeep : null,
+                secret: true,
+                enabled: !_busy,
+              ),
+          ],
         ],
       ),
       actions: [
@@ -444,6 +654,7 @@ class _AccountEditorState extends State<_AccountEditor> {
           onPressed: _busy ? null : () => Navigator.pop(context),
         ),
         AckwrapActionButton(
+          key: const ValueKey('ai-account-save-submit'),
           variant: AckwrapButtonVariant.primary,
           label: _busy
               ? strings.working
@@ -455,4 +666,154 @@ class _AccountEditorState extends State<_AccountEditor> {
       ],
     ),
   );
+}
+
+class _SubscriptionPoolDialog extends StatefulWidget {
+  const _SubscriptionPoolDialog({
+    required this.scan,
+    required this.importSubscriptions,
+  });
+
+  final List<AiDiscoveredSubscription> Function() scan;
+  final Future<bool> Function(List<AiDiscoveredSubscription> items)
+      importSubscriptions;
+
+  @override
+  State<_SubscriptionPoolDialog> createState() =>
+      _SubscriptionPoolDialogState();
+}
+
+class _SubscriptionPoolDialogState extends State<_SubscriptionPoolDialog> {
+  List<AiDiscoveredSubscription>? _found;
+  final Set<String> _selected = {};
+  bool _busy = false;
+  String? _error;
+
+  void _scan() {
+    setState(() {
+      _error = null;
+      final items = widget.scan();
+      _found = items;
+      _selected
+        ..clear()
+        ..addAll(items.map((e) => e.sourceId));
+    });
+  }
+
+  Future<void> _import() async {
+    final found = _found;
+    if (found == null || _selected.isEmpty) return;
+    final chosen = [
+      for (final item in found)
+        if (_selected.contains(item.sourceId)) item,
+    ];
+    if (chosen.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final ok = await widget.importSubscriptions(chosen);
+      if (ok && mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => _error = advancedToolError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final items = _found;
+    return AlertDialog(
+      title: Text(strings.aiSubImport),
+      content: SizedBox(
+        width: 540,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              Text(
+                strings.aiSubImportHint,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (_error != null)
+                AckwrapNotice(message: _error!, isError: true),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: AckwrapActionButton(
+                  key: const ValueKey('ai-sub-scan-btn'),
+                  label: strings.aiSubScan,
+                  icon: Icons.manage_search_rounded,
+                  onPressed: _busy ? null : _scan,
+                ),
+              ),
+              if (items != null) ...[
+                const Divider(height: 1),
+                if (items.isEmpty)
+                  Text(strings.aiSubNoneFound)
+                else
+                  for (final item in items)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: t.line),
+                        borderRadius: BorderRadius.circular(t.radiusSmall),
+                      ),
+                      child: CheckboxListTile(
+                        key: ValueKey('ai-sub-item-${item.sourceId}'),
+                        contentPadding: EdgeInsets.zero,
+                        value: _selected.contains(item.sourceId),
+                        onChanged: _busy
+                            ? null
+                            : (v) => setState(() {
+                                if (v == true) {
+                                  _selected.add(item.sourceId);
+                                } else {
+                                  _selected.remove(item.sourceId);
+                                }
+                              }),
+                        title: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              item.displayName,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            _tag(context, _accountKindLabel(item.kind)),
+                          ],
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '${item.accountHint}  ·  ${item.suggestedProviderName}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ),
+                    ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: Text(strings.aiClose),
+        ),
+        if (items != null && _selected.isNotEmpty)
+          FilledButton(
+            key: const ValueKey('ai-sub-apply-btn'),
+            onPressed: _busy ? null : _import,
+            child: Text('${strings.aiSubApply} (${_selected.length})'),
+          ),
+      ],
+    );
+  }
 }

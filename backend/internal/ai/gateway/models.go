@@ -44,11 +44,16 @@ func fetchModelsPage(ctx context.Context, client *http.Client, entry Entry, inst
 		return empty, 0, "AI_MODELS_FORMAT"
 	}
 	req.Header.Set("Accept", "application/json")
-	entry.authorize(req, "")
+	if err := entry.authorizeRequest(ctx, req, nil, ""); err != nil {
+		if code := NetworkErrorCode(err); code != "" {
+			return empty, 0, code
+		}
+		return empty, 0, "AI_MODELS_AUTH"
+	}
 	resp, err := entry.do(client, req)
 	if err != nil {
-		if errors.Is(err, ErrExitUnavailable) {
-			return empty, 0, "AI_EXIT_UNAVAILABLE"
+		if code := NetworkErrorCode(err); code != "" {
+			return empty, 0, code
 		}
 		if ctx.Err() == context.DeadlineExceeded {
 			return empty, 0, "AI_MODELS_TIMEOUT"
@@ -73,6 +78,9 @@ func fetchModelsPage(ctx context.Context, client *http.Client, entry Entry, inst
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if ctx.Err() == context.DeadlineExceeded {
 		return empty, resp.StatusCode, "AI_MODELS_TIMEOUT"
+	}
+	if code := NetworkErrorCode(err); code != "" {
+		return empty, resp.StatusCode, code
 	}
 	if err != nil {
 		return empty, resp.StatusCode, "AI_MODELS_FAILED"
@@ -122,7 +130,7 @@ func fetchModelsPage(ctx context.Context, client *http.Client, entry Entry, inst
 // prove inference billing or model permissions.
 func ProbeProvider(parent context.Context, entry Entry) model.AIProviderTestResult {
 	started := time.Now()
-	if !ValidProvider(entry.Provider.BaseURL, entry.Provider.Protocol, entry.Key, 0) {
+	if !ValidProviderAccount(entry.Provider.BaseURL, entry.Provider.Protocol, entry.AccountKind, entry.Key, 0) {
 		return model.AIProviderTestResult{
 			OK:        false,
 			Kind:      "directory",
@@ -142,8 +150,10 @@ func ProbeProvider(parent context.Context, entry Entry) model.AIProviderTestResu
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	defer client.CloseIdleConnections()
-	models, statusCode, code := fetchModelsPage(ctx, client, entry, "")
+	trace := &model.AINetworkTrace{}
+	models, statusCode, code := fetchModelsPage(WithNetworkTrace(ctx, trace), client, entry, "")
 	return model.AIProviderTestResult{
+		Network:    trace,
 		OK:         code == "",
 		Kind:       "directory",
 		LatencyMs:  time.Since(started).Milliseconds(),

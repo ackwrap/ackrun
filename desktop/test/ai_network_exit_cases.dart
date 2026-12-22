@@ -16,6 +16,9 @@ void _networkExitTests() {
         final provider = state['workspace']['providers'][0] as Map;
         final settings = state['workspace']['settings'] as Map;
         var enabled = false, running = true, reject = false;
+        var probes = 0;
+        final events = StreamController<RealtimeEvent>.broadcast();
+        addTearDown(events.close);
         final updates = <Map>[];
         Future<Object?> call(
           ManagementRoute route, {
@@ -23,7 +26,24 @@ void _networkExitTests() {
           Map<String, String>? query,
         }) async {
           if (route == ManagementRoute.postAiPreview) {
-            expect((body as Map)['action'], 'network_options');
+            if ((body as Map)['action'] == 'network_probe') {
+              probes++;
+              expect(body['id'], probes > 2 ? 'p' : null);
+              if (probes == 1) {
+                return {'ok': false, 'code': 'AI_NETWORK_CERTIFICATE'};
+              }
+              return {
+                'ok': true,
+                'ip': '192.0.2.17',
+                'latency_ms': 35,
+                'network': {
+                  'mode': 'mixed',
+                  'actual': 'direct',
+                  'connect_ms': 10,
+                },
+              };
+            }
+            expect(body['action'], 'network_options');
             return {
               'running': running,
               'mixed': enabled && running,
@@ -33,6 +53,20 @@ void _networkExitTests() {
                   {'uid': 'a', 'name': 'Alpha', 'type': 'http'},
                   {'uid': 'b', 'name': 'Beta', 'type': 'socks'},
                 ],
+            };
+          }
+          if (route == ManagementRoute.postAiTestProvider) {
+            return {
+              'ok': true,
+              'model_count': 2,
+              'latency_ms': 17,
+              'network': {
+                'mode': 'mixed',
+                'actual': 'node',
+                'node': 'Alpha',
+                'connect_ms': 1,
+                'reused': true,
+              },
             };
           }
           if (route == ManagementRoute.postAiWorkspace) {
@@ -66,6 +100,7 @@ void _networkExitTests() {
               body: AckwrapToastHost(
                 child: AiWorkbenchPage(
                   call: call,
+                  realtimeEvents: events.stream,
                   clientIntegrator: AiClientIntegrator(
                     homeDirectoryOverride: home,
                   ),
@@ -86,6 +121,12 @@ void _networkExitTests() {
         }
 
         await tap('ai-tab-settings');
+        expect(probes, 0);
+        await tap('ai-probe-default');
+        expect(find.text(strings.aiExitCertificate), findsOneWidget);
+        await tap('ai-probe-default');
+        expect(find.textContaining('192.0.2.17'), findsOneWidget);
+        expect(find.text(strings.aiExitCertificate), findsNothing);
         await tap('ai-network-exit');
         expect(
           tester.widget<AckwrapChoice>(keyed('ai-exit-mixed')).onPressed,
@@ -100,6 +141,7 @@ void _networkExitTests() {
         await tap('ai-exit-save');
         expect(updates.single.containsKey('id'), false);
         expect(updates.single['network_exit']['node_uid'], 'b');
+        expect(find.textContaining('192.0.2.17'), findsNothing);
 
         enabled = true;
         await tap('ai-network-exit');
@@ -117,12 +159,22 @@ void _networkExitTests() {
         expect(settings['network_exit']['mode'], 'mixed');
 
         await tap('ai-tab-providers');
+        await tap('ai-probe-p');
+        await tap('ai-provider-test-p');
+        expect(find.textContaining(strings.aiExitReused), findsOneWidget);
+        expect(find.textContaining('192.0.2.17'), findsOneWidget);
+        events.add(const RealtimeEvent(type: 'local.proxy.changed'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(strings.aiExitReused), findsNothing);
+        expect(find.textContaining('192.0.2.17'), findsNothing);
+        await tap('ai-provider-test-p');
         await tap('ai-provider-exit-p');
         await tap('ai-exit-group');
         await tap('ai-exit-target-proxy');
         await tap('ai-exit-save');
         expect(updates.last['id'], 'p');
         expect(provider['network_exit']['group'], 'proxy');
+        expect(find.textContaining(strings.aiExitReused), findsNothing);
         await tap('ai-provider-exit-p');
         await tap('ai-exit-inherit');
         await tap('ai-exit-save');

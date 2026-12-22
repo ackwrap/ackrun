@@ -119,6 +119,7 @@ type AIRouteTopologyNode struct {
 type AIPrivacyStats struct {
 	Scanned    int64            `json:"scanned"`
 	Redacted   int64            `json:"redacted"`
+	Restored   int64            `json:"restored,omitempty"`
 	Blocked    int64            `json:"blocked"`
 	HitsByRule map[string]int64 `json:"hits_by_rule,omitempty"`
 }
@@ -137,13 +138,28 @@ type AIProviderTestRequest struct {
 	ID string `json:"id"`
 }
 
+// AINetworkTrace contains display metadata only. Never persist a proxy URL,
+// source address, outbound tag, probe IP or an underlying transport error.
+type AINetworkTrace struct {
+	Mode        string `json:"mode"`
+	Name        string `json:"name,omitempty"`
+	Group       string `json:"group,omitempty"`
+	Actual      string `json:"actual,omitempty"`
+	Node        string `json:"node,omitempty"`
+	ActualGroup string `json:"actual_group,omitempty"`
+	ConnectMS   *int64 `json:"connect_ms,omitempty"`
+	Reused      bool   `json:"reused,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
 type AIProviderTestResult struct {
-	OK         bool   `json:"ok"`
-	Kind       string `json:"kind"`
-	LatencyMs  int64  `json:"latency_ms"`
-	StatusCode int    `json:"status_code,omitempty"`
-	ModelCount int    `json:"model_count,omitempty"`
-	Code       string `json:"code,omitempty"`
+	Network    *AINetworkTrace `json:"network,omitempty"`
+	OK         bool            `json:"ok"`
+	Kind       string          `json:"kind"`
+	LatencyMs  int64           `json:"latency_ms"`
+	StatusCode int             `json:"status_code,omitempty"`
+	ModelCount int             `json:"model_count,omitempty"`
+	Code       string          `json:"code,omitempty"`
 }
 
 // AIAccount holds display metadata only. The key is stored separately.
@@ -187,6 +203,7 @@ type AIModelSpec struct {
 	PriceUpdatedAt    int64    `json:"price_updated_at,omitempty"`
 	ID                string   `json:"id"`
 	Alias             string   `json:"alias,omitempty"`
+	APIFormat         string   `json:"api_format,omitempty"`
 	ContextWindow     int      `json:"context_window,omitempty"`
 	SupportsTools     bool     `json:"supports_tools,omitempty"`
 	SupportsVision    bool     `json:"supports_vision,omitempty"`
@@ -196,6 +213,25 @@ type AIModelSpec struct {
 	CacheReadPrice    float64  `json:"cache_read_price,omitempty"`
 	CacheWritePrice   float64  `json:"cache_write_price,omitempty"`
 	Disabled          bool     `json:"disabled,omitempty"`
+}
+
+type AICatalogSyncItem struct {
+	ModelID  string      `json:"model_id"`
+	RemoteID string      `json:"remote_id"`
+	Changed  bool        `json:"changed"`
+	Current  AIModelSpec `json:"current"`
+	Proposed AIModelSpec `json:"proposed"`
+}
+
+type AICatalogSyncPreview struct {
+	Revision     string              `json:"catalog_revision"`
+	Source       string              `json:"source"`
+	ProviderID   string              `json:"provider_id"`
+	ProviderName string              `json:"provider_name"`
+	FetchedCount int                 `json:"fetched_count"`
+	MatchedCount int                 `json:"matched_count"`
+	ChangedCount int                 `json:"changed_count"`
+	Items        []AICatalogSyncItem `json:"items"`
 }
 
 // AIExit holds only a local selection. The running core owns all connection
@@ -316,6 +352,7 @@ type AIConditionRule struct {
 	Client          string `json:"client,omitempty"`
 	HasImage        bool   `json:"has_image,omitempty"`
 	HasReasoning    bool   `json:"has_reasoning,omitempty"`
+	IsCompact       bool   `json:"is_compact,omitempty"`
 	MinContextChars int    `json:"min_context_chars,omitempty"`
 	TimeWindow      string `json:"time_window,omitempty"`
 	Weekdays        []int  `json:"weekdays,omitempty"`
@@ -342,6 +379,7 @@ type AIRouteSimulationRequest struct {
 	SampleText     string `json:"sample_text,omitempty"`
 	HasImage       bool   `json:"has_image,omitempty"`
 	HasReasoning   bool   `json:"has_reasoning,omitempty"`
+	IsCompact      bool   `json:"is_compact,omitempty"`
 	ContextChars   int    `json:"context_chars,omitempty"`
 	TimeHM         string `json:"time_hm,omitempty"`
 	Weekday        int    `json:"weekday"` // -1 or omitted: use local weekday; 0..6: Sun..Sat
@@ -356,6 +394,7 @@ type AIRouteSimCandidate struct {
 	AccountID         string   `json:"account_id,omitempty"`
 	AccountName       string   `json:"account_name,omitempty"`
 	Model             string   `json:"model"`
+	APIFormat         string   `json:"api_format,omitempty"`
 	RoutePath         []string `json:"route_path,omitempty"`
 	State             string   `json:"state"`
 	Reason            string   `json:"reason"`
@@ -392,9 +431,29 @@ type AIPrivacyConfig struct {
 	BuiltinEmailPhone  bool            `json:"builtin_email_phone,omitempty"`
 	CustomRules        []AIPrivacyRule `json:"custom_rules,omitempty"`
 }
+type AIWarmupRule struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	ProviderID      string `json:"provider_id"`
+	AccountID       string `json:"account_id,omitempty"`
+	Model           string `json:"model"`
+	ScheduleHM      string `json:"schedule_hm,omitempty"`
+	IntervalMinutes int    `json:"interval_minutes,omitempty"`
+	Enabled         bool   `json:"enabled"`
+	LastRunAt       int64  `json:"last_run_at,omitempty"`
+	LastStatus      string `json:"last_status,omitempty"`
+	LastError       string `json:"last_error,omitempty"`
+}
+
+type AIWarmupSettings struct {
+	Enabled bool           `json:"enabled"`
+	Rules   []AIWarmupRule `json:"rules,omitempty"`
+}
+
 type AISettings struct {
 	NetworkExit      AIExit            `json:"network_exit,omitzero"`
 	Alerts           AIAlertSettings   `json:"alerts"`
+	Warmup           AIWarmupSettings  `json:"warmup,omitzero"`
 	Projects         []AIProject       `json:"projects,omitempty"`
 	Favorites        []string          `json:"favorites,omitempty"`
 	RecentModels     []string          `json:"recent_models,omitempty"`
@@ -428,6 +487,8 @@ type AIEdit struct {
 	Sample          string                    `json:"sample,omitempty"`
 	Model           string                    `json:"model"`
 	ModelSpec       AIModelSpec               `json:"model_spec"`
+	ModelCatalog    []AIModelSpec             `json:"model_catalog,omitempty"`
+	CatalogRevision string                    `json:"catalog_revision,omitempty"`
 	Action          string                    `json:"action"`
 	Provider        AIProvider                `json:"provider"`
 	Route           AIRoute                   `json:"route"`
@@ -438,6 +499,7 @@ type AIEdit struct {
 	ConditionRule   AIConditionRule           `json:"condition_rule"`
 	Intent          AIIntentConfig            `json:"intent"`
 	Privacy         AIPrivacyConfig           `json:"privacy"`
+	Warmup          AIWarmupSettings          `json:"warmup,omitzero"`
 	Simulation      *AIRouteSimulationRequest `json:"simulation,omitempty"`
 	ID              string                    `json:"id"`
 	APIKey          string                    `json:"api_key"`
@@ -470,6 +532,7 @@ type AIQuotas struct {
 	Providers []AIProviderQuota `json:"providers"`
 }
 type AIRequest struct {
+	Network    *AINetworkTrace   `json:"network,omitempty"`
 	SessionKey string            `json:"session_key,omitempty"`
 	ProjectID  string            `json:"project_id,omitempty"`
 	Context    *AIRequestContext `json:"context,omitempty"`

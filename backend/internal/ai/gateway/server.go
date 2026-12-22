@@ -22,7 +22,7 @@ import (
 // Every live route for a provider shares one snapshot. Revocation applies
 // to the next attempt, without modifying requests already in flight.
 type Account struct {
-	ID, Name, Key       string
+	ID, Name, Kind, Key string
 	ExpiresAt, Revision int64
 }
 type AccountPool struct {
@@ -61,6 +61,7 @@ func (e Entry) ActiveAccounts(now time.Time) []Entry {
 		cp.Key = a.Key
 		cp.AccountID = a.ID
 		cp.AccountName = a.Name
+		cp.AccountKind = a.Kind
 		cp.AccountRevision = a.Revision
 		out = append(out, cp)
 	}
@@ -71,6 +72,7 @@ type Entry struct {
 	Transport              http.RoundTripper
 	Accounts               *AccountPool
 	AccountID, AccountName string
+	AccountKind            string
 	AccountRevision        int64
 	Provider               model.AIProvider
 	Key                    string
@@ -393,6 +395,17 @@ func IsLocalProvider(host string) bool {
 func ValidProvider(base, protocol, key string, port int) bool {
 	return !strings.ContainsAny(key, " \r\n\t") && validProviderAddress(base, protocol, key != "", port)
 }
+func ValidProviderAccount(base, protocol, kind, key string, port int) bool {
+	if kind == "" || kind == AccountKindAPIKey {
+		return ValidProvider(base, protocol, key, port)
+	}
+	if key != "" {
+		if _, ok := NormalizeAccountCredential(kind, key); !ok {
+			return false
+		}
+	}
+	return validProviderAddress(base, protocol, key != "", port)
+}
 func ValidProviderConfig(p model.AIProvider, port int) bool {
 	return validProviderAddress(p.BaseURL, p.Protocol, p.RequiresAccount, port)
 }
@@ -450,7 +463,7 @@ func (p *Plan) validDepth(port, depth int) bool {
 			if !validProviderAddress(e.Provider.BaseURL, e.Provider.Protocol, true, port) {
 				return false
 			}
-		} else if !ValidProvider(e.Provider.BaseURL, e.Provider.Protocol, e.Key, port) {
+		} else if !ValidProviderAccount(e.Provider.BaseURL, e.Provider.Protocol, e.AccountKind, e.Key, port) {
 			return false
 		}
 		hasLeaf = true
@@ -587,7 +600,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	models := (path == "/v1/models" || path == "/v1beta/models") && r.Method == http.MethodGet
 	_, _, isGeminiAction := parseGeminiAction(path)
-	allowed := path == "/v1/responses" || path == "/v1/chat/completions" || path == "/v1/messages" || isGeminiAction
+	allowed := path == "/v1/responses" || path == "/v1/responses/compact" || path == "/v1/chat/completions" || path == "/v1/messages" || isGeminiAction
 	if leaf, ok := p.FirstLeaf(); ok && leaf.Provider.Protocol == "anthropic" {
 		allowed = allowed || path == "/v1/messages/count_tokens"
 	}

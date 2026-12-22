@@ -68,6 +68,33 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
       ),
       _networkSettings(),
       _reminderSettings(),
+      _AiWarmupSettingsCard(
+        warmup: workspaceSettings['warmup'] is Map
+            ? _Row.from(workspaceSettings['warmup'] as Map)
+            : const {},
+        providers: providers,
+        busy: _busy,
+        save: (cfg) async {
+          final toast = strings.aiSettingsSaved;
+          await _edit({'action': 'warmup_settings', 'warmup': cfg});
+          if (!mounted) return;
+          AckwrapToastHost.show(context, toast);
+        },
+        runNow: (ruleId) async {
+          final call = widget.call;
+          if (call == null) throw ApiException(strings.aiUnavailable);
+          final res = _Row.from(
+            await call(
+              ManagementRoute.postAiPreview,
+              body: {'action': 'warmup_run', 'id': ruleId},
+            ) as Map,
+          );
+          _refresh();
+          return res['warmup'] is Map
+              ? _Row.from(res['warmup'] as Map)
+              : res;
+        },
+      ),
       _backupSettings(),
       _AiPrivacyProtectionCard(
         privacy: workspaceSettings['privacy'] is Map
@@ -431,6 +458,9 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
     final previewOut = _result?['blocked'] == true
         ? strings.aiPrivacyBlocked
         : _result?['value'] as String? ?? '';
+    final restoredOut = _result?['blocked'] == true
+        ? ''
+        : _result?['restored'] as String? ?? '';
     final disabled = widget.busy || _previewing;
     return AdvancedToolSection(
       key: const ValueKey('ai-privacy-card'),
@@ -465,6 +495,12 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
                 label: strings.aiPrivacyRedact,
                 selected: _action == 'redact',
                 onPressed: () => _change(() => _action = 'redact'),
+              ),
+              AckwrapChoice(
+                key: const ValueKey('ai-privacy-mode-mask-restore'),
+                label: strings.aiPrivacyMaskRestore,
+                selected: _action == 'mask_restore',
+                onPressed: () => _change(() => _action = 'mask_restore'),
               ),
               AckwrapChoice(
                 key: const ValueKey('ai-privacy-mode-block'),
@@ -554,6 +590,13 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
                   '${strings.aiPrivacyRedacted}: ${stats['redacted'] ?? 0}',
                   active: (stats['redacted'] as num? ?? 0) > 0,
                 ),
+                if ((stats['restored'] as num? ?? 0) > 0 ||
+                    _action == 'mask_restore')
+                  _tag(
+                    context,
+                    '${strings.aiPrivacyRestored}: ${stats['restored'] ?? 0}',
+                    active: (stats['restored'] as num? ?? 0) > 0,
+                  ),
                 _tag(
                   context,
                   '${strings.aiPrivacyBlocked}: ${stats['blocked'] ?? 0}',
@@ -603,6 +646,26 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
                     ?.copyWith(fontFamily: 'monospace'),
               ),
             ),
+          if (restoredOut.isNotEmpty) ...[
+            Text(
+              strings.aiPrivacyRestoredPreview,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            Container(
+              key: const ValueKey('ai-privacy-restored-preview'),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: t.panelInset(context),
+                border: Border.all(color: t.accentBorder),
+                borderRadius: BorderRadius.circular(t.radiusSmall),
+              ),
+              child: Text(
+                restoredOut,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(fontFamily: 'monospace'),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -813,6 +876,356 @@ class _CreateGatewayKeyDialogState extends State<_CreateGatewayKeyDialog> {
             'allowed_models': models,
             'daily_req_limit': reqLim,
             'daily_limit_usd': usdLim,
+          });
+        },
+        child: Text(strings.aiSave),
+      ),
+    ],
+  );
+}
+
+class _AiWarmupSettingsCard extends StatefulWidget {
+  const _AiWarmupSettingsCard({
+    required this.warmup,
+    required this.providers,
+    required this.busy,
+    required this.save,
+    required this.runNow,
+  });
+
+  final _Row warmup;
+  final List<_Row> providers;
+  final bool busy;
+  final Future<void> Function(_Row cfg) save;
+  final Future<_Row> Function(String ruleId) runNow;
+
+  @override
+  State<_AiWarmupSettingsCard> createState() => _AiWarmupSettingsCardState();
+}
+
+class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
+  bool _enabled = false;
+  List<_Row> _rules = [];
+  bool _running = false;
+  String? _notice;
+  bool _isError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync(widget.warmup);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AiWarmupSettingsCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!mapEquals(oldWidget.warmup, widget.warmup)) {
+      _sync(widget.warmup);
+    }
+  }
+
+  void _sync(_Row w) {
+    _enabled = w['enabled'] == true;
+    _rules = _rows(w['rules']);
+  }
+
+  Future<void> _addRule() async {
+    final enabledProviders = widget.providers
+        .where((p) => p['enabled'] == true)
+        .toList();
+    if (enabledProviders.isEmpty) return;
+    final created = await showDialog<_Row>(
+      context: context,
+      builder: (_) => _WarmupRuleDialog(providers: enabledProviders),
+    );
+    if (created == null || !mounted) return;
+    setState(() => _rules.add(created));
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _running = true;
+      _notice = null;
+    });
+    try {
+      await widget.save({'enabled': _enabled, 'rules': _rules});
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _notice = advancedToolError(e);
+          _isError = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
+  Future<void> _trigger(String id) async {
+    setState(() {
+      _running = true;
+      _notice = null;
+    });
+    try {
+      final res = await widget.runNow(id);
+      if (!mounted) return;
+      final ok = res['ok'] == true;
+      setState(() {
+        _notice = ok
+            ? strings.aiWarmupOk
+            : '${strings.aiWarmupFailed} (${res['error'] ?? res['status_code'] ?? ''})';
+        _isError = !ok;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _notice = advancedToolError(e);
+          _isError = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final disabled = widget.busy || _running;
+    return AdvancedToolSection(
+      key: const ValueKey('ai-warmup-card'),
+      title: strings.aiWarmupTitle,
+      description: strings.aiWarmupHint,
+      actions: [
+        AckwrapActionButton(
+          key: const ValueKey('ai-warmup-add'),
+          label: strings.aiWarmupAdd,
+          icon: Icons.add,
+          onPressed: disabled || widget.providers.isEmpty || _rules.length >= 16
+              ? null
+              : _addRule,
+        ),
+        AckwrapActionButton(
+          key: const ValueKey('ai-warmup-save'),
+          label: strings.aiSaveSettings,
+          icon: Icons.schedule_rounded,
+          variant: AckwrapButtonVariant.primary,
+          onPressed: disabled ? null : _save,
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          SwitchListTile(
+            key: const ValueKey('ai-warmup-enable'),
+            contentPadding: EdgeInsets.zero,
+            value: _enabled,
+            onChanged: disabled ? null : (v) => setState(() => _enabled = v),
+            title: Text(strings.aiWarmupEnable),
+          ),
+          if (_notice != null)
+            AckwrapNotice(message: _notice!, isError: _isError),
+          if (_rules.isEmpty)
+            Text(strings.aiWarmupEmpty)
+          else
+            for (final (i, r) in _rules.indexed)
+              Container(
+                key: ValueKey('ai-warmup-rule-${r['id'] ?? i}'),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  border: Border.all(color: t.line),
+                  borderRadius: BorderRadius.circular(t.radiusSmall),
+                ),
+                child: _itemWithActions(
+                  summary: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 4,
+                        children: [
+                          Text(
+                            r['name'] as String? ?? '',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              _tag(context, r['model'] as String? ?? ''),
+                              if ((r['schedule_hm'] as String? ?? '')
+                                  .isNotEmpty)
+                                _tag(context, r['schedule_hm'] as String),
+                              if ((r['interval_minutes'] as num? ?? 0) > 0)
+                                _tag(context, '${r['interval_minutes']}m'),
+                              if ((r['last_status'] as String? ?? '')
+                                  .isNotEmpty)
+                                _tag(
+                                  context,
+                                  r['last_status'] as String,
+                                  active: r['last_status'] == 'ok',
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  actions: [
+                    if ((r['id'] as String? ?? '').isNotEmpty)
+                      AckwrapActionButton(
+                        key: ValueKey('ai-warmup-run-${r['id']}'),
+                        label: strings.aiWarmupRunNow,
+                        icon: Icons.play_arrow_rounded,
+                        onPressed: disabled
+                            ? null
+                            : () => _trigger(r['id'] as String),
+                      ),
+                    IconButton(
+                      tooltip: strings.aiRemove,
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      onPressed: disabled
+                          ? null
+                          : () => setState(() => _rules.removeAt(i)),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WarmupRuleDialog extends StatefulWidget {
+  const _WarmupRuleDialog({required this.providers});
+
+  final List<_Row> providers;
+
+  @override
+  State<_WarmupRuleDialog> createState() => _WarmupRuleDialogState();
+}
+
+class _WarmupRuleDialogState extends State<_WarmupRuleDialog> {
+  final _name = TextEditingController();
+  late String _providerId = widget.providers.first['id'] as String? ?? '';
+  late final _model = TextEditingController(
+    text: List<String>.from(widget.providers.first['models'] ?? []).firstOrNull ??
+        '',
+  );
+  final _schedule = TextEditingController(text: '07:30');
+  final _interval = TextEditingController(text: '300');
+  bool _invalid = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _model.dispose();
+    _schedule.dispose();
+    _interval.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(strings.aiWarmupAdd),
+    content: SizedBox(
+      width: 460,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            if (_invalid)
+              AckwrapNotice(message: strings.aiRequired, isError: true),
+            advancedTextField(
+              strings.aiName,
+              _name,
+              key: const ValueKey('ai-warmup-name-input'),
+              enabled: true,
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: _providerId,
+              isExpanded: true,
+              items: [
+                for (final p in widget.providers)
+                  DropdownMenuItem(
+                    value: p['id'] as String,
+                    child: Text(p['name'] as String),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v == null) return;
+                setState(() {
+                  _providerId = v;
+                  final p = widget.providers
+                      .where((e) => e['id'] == v)
+                      .firstOrNull;
+                  final firstModel =
+                      List<String>.from(p?['models'] ?? []).firstOrNull ?? '';
+                  if (firstModel.isNotEmpty) _model.text = firstModel;
+                });
+              },
+            ),
+            advancedTextField(
+              strings.aiModel,
+              _model,
+              key: const ValueKey('ai-warmup-model-input'),
+              enabled: true,
+            ),
+            AckwrapFormColumns(
+              columns: 2,
+              children: [
+                advancedTextField(
+                  strings.aiWarmupSchedule,
+                  _schedule,
+                  hint: '07:30',
+                  enabled: true,
+                ),
+                advancedTextField(
+                  strings.aiWarmupInterval,
+                  _interval,
+                  hint: '300',
+                  enabled: true,
+                  keyboardType: TextInputType.number,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(strings.aiCancel),
+      ),
+      FilledButton(
+        key: const ValueKey('ai-warmup-rule-submit'),
+        onPressed: () {
+          final n = _name.text.trim();
+          final m = _model.text.trim();
+          final hm = _schedule.text.trim();
+          final iv = _interval.text.trim().isEmpty
+              ? 0
+              : int.tryParse(_interval.text.trim());
+          if (n.isEmpty ||
+              m.isEmpty ||
+              iv == null ||
+              (iv != 0 && (iv < 60 || iv > 1440)) ||
+              (hm.isNotEmpty &&
+                  !RegExp(r'^([01][0-9]|2[0-3]):[0-5][0-9]$').hasMatch(hm))) {
+            setState(() => _invalid = true);
+            return;
+          }
+          Navigator.pop(context, <String, dynamic>{
+            'name': n,
+            'provider_id': _providerId,
+            'model': m,
+            'schedule_hm': hm,
+            'interval_minutes': iv,
+            'enabled': true,
           });
         },
         child: Text(strings.aiSave),

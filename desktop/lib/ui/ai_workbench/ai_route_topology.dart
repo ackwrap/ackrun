@@ -184,6 +184,8 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
                               _tag(context, strings.aiCondHasImage),
                             if (r['has_reasoning'] == true)
                               _tag(context, strings.aiCondHasReasoning),
+                            if (r['is_compact'] == true)
+                              _tag(context, strings.aiCondIsCompact),
                             if ((r['min_context_chars'] as num? ?? 0) > 0)
                               _tag(
                                 context,
@@ -904,6 +906,7 @@ class _ConditionRuleDialogState extends State<_ConditionRuleDialog> {
   final Set<int> _weekdays = {};
   bool _hasImage = false;
   bool _hasReasoning = false;
+  bool _isCompact = false;
   AiModelSelection? _target;
   bool _invalid = false;
 
@@ -952,6 +955,7 @@ class _ConditionRuleDialogState extends State<_ConditionRuleDialog> {
     _timeWindow.text = r['time_window'] ?? '';
     _hasImage = r['has_image'] == true;
     _hasReasoning = r['has_reasoning'] == true;
+    _isCompact = r['is_compact'] == true;
     final id = r['target_source'] as String;
     final route = widget.routes.where((v) => v['id'] == id).firstOrNull;
     final provider = widget.providers.where((v) => v['id'] == id).firstOrNull;
@@ -996,13 +1000,35 @@ class _ConditionRuleDialogState extends State<_ConditionRuleDialog> {
               AckwrapNotice(message: strings.aiCondInvalid, isError: true),
             if (widget.simulate)
               Text(strings.aiCondSimulateHint)
-            else
+            else ...[
               advancedTextField(
                 strings.aiName,
                 _name,
                 key: const ValueKey('ai-cond-name-input'),
                 enabled: true,
               ),
+              AiModelPickerTrigger(
+                key: const ValueKey('ai-cond-target-picker'),
+                label: _target?.displayLabel ?? '',
+                placeholder: strings.aiPickerSelectModel,
+                onTap: () async {
+                  final picked = await showAiModelPicker(
+                    context,
+                    providers: widget.providers,
+                    routes: widget.routes,
+                    providerTests: widget.providerTests,
+                    favorites: widget.favorites,
+                    recentKeys: widget.recentKeys,
+                    onToggleFavorite: widget.onToggleFavorite,
+                    allowRoutes: true,
+                    allowCustom: false,
+                  );
+                  if (picked != null && mounted) {
+                    setState(() => _target = picked);
+                  }
+                },
+              ),
+            ],
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -1032,6 +1058,13 @@ class _ConditionRuleDialogState extends State<_ConditionRuleDialog> {
               value: _hasReasoning,
               onChanged: (v) => setState(() => _hasReasoning = v == true),
               title: Text(strings.aiCondHasReasoning),
+            ),
+            CheckboxListTile(
+              key: const ValueKey('ai-cond-compact-check'),
+              contentPadding: EdgeInsets.zero,
+              value: _isCompact,
+              onChanged: (v) => setState(() => _isCompact = v == true),
+              title: Text(strings.aiCondIsCompact),
             ),
             AckwrapFormColumns(
               columns: 2,
@@ -1102,28 +1135,6 @@ class _ConditionRuleDialogState extends State<_ConditionRuleDialog> {
                   ),
               ],
             ),
-            if (!widget.simulate)
-              AiModelPickerTrigger(
-                key: const ValueKey('ai-cond-target-picker'),
-                label: _target?.displayLabel ?? '',
-                placeholder: strings.aiPickerSelectModel,
-                onTap: () async {
-                  final picked = await showAiModelPicker(
-                    context,
-                    providers: widget.providers,
-                    routes: widget.routes,
-                    providerTests: widget.providerTests,
-                    favorites: widget.favorites,
-                    recentKeys: widget.recentKeys,
-                    onToggleFavorite: widget.onToggleFavorite,
-                    allowRoutes: true,
-                    allowCustom: false,
-                  );
-                  if (picked != null && mounted) {
-                    setState(() => _target = picked);
-                  }
-                },
-              ),
           ],
         ),
       ),
@@ -1164,6 +1175,7 @@ class _ConditionRuleDialogState extends State<_ConditionRuleDialog> {
             'client': _client,
             'has_image': _hasImage,
             'has_reasoning': _hasReasoning,
+            'is_compact': _isCompact,
             'min_context_chars': minC,
             'time_window': _timeWindow.text.trim(),
             if (_weekdays.isNotEmpty) 'weekdays': (_weekdays.toList()..sort()),
@@ -1562,6 +1574,7 @@ class _RouteSimulatorDialogState extends State<_RouteSimulatorDialog> {
   int? _weekday;
   bool _hasImage = false;
   bool _hasReasoning = false;
+  bool _isCompact = false;
   bool _running = false;
   String? _error;
   _Row? _result;
@@ -1606,6 +1619,7 @@ class _RouteSimulatorDialogState extends State<_RouteSimulatorDialog> {
         if (_prompt.text.trim().isNotEmpty) 'sample_text': _prompt.text.trim(),
         'has_image': _hasImage,
         'has_reasoning': _hasReasoning,
+        'is_compact': _isCompact,
         if (chars > 0) 'context_chars': chars,
         if (_time.text.trim().isNotEmpty) 'time_hm': _time.text.trim(),
         if (_weekday != null) ...{'has_weekday': true, 'weekday': _weekday},
@@ -1778,6 +1792,14 @@ class _RouteSimulatorDialogState extends State<_RouteSimulatorDialog> {
                         ? null
                         : (v) => setState(() => _hasReasoning = v),
                   ),
+                  FilterChip(
+                    key: const ValueKey('ai-sim-compact-chip'),
+                    label: Text(strings.aiCondIsCompact),
+                    selected: _isCompact,
+                    onSelected: _running
+                        ? null
+                        : (v) => setState(() => _isCompact = v),
+                  ),
                 ],
               ),
               if (_result != null) ...[
@@ -1879,6 +1901,8 @@ class _RouteSimulatorDialogState extends State<_RouteSimulatorDialog> {
                                     (c['quota_remaining_pct'] as num).round(),
                                   ),
                                 ),
+                              if ((c['api_format'] as String? ?? '').isNotEmpty)
+                                _tag(context, 'api:${c['api_format']}'),
                               if ((c['context_window'] as num? ?? 0) > 0)
                                 _tag(
                                   context,
