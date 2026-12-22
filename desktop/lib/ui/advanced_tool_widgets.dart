@@ -66,7 +66,12 @@ class AdvancedToolSection extends StatelessWidget {
                     Text(description, style: theme.textTheme.bodySmall),
                   ],
                 ),
-                Wrap(spacing: 8, runSpacing: 6, children: actions),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: actions,
+                ),
               ],
             ),
             const Divider(height: 1),

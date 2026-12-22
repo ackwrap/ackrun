@@ -175,6 +175,7 @@ extension _AiClientProjects on _AiWorkbenchPageState {
                   AckwrapChoice(
                     key: ValueKey('ai-env-$env'),
                     selected: env == _environment,
+                    minimumHeight: AckwrapTokens.of(context).fieldHeight,
                     label: env == 'native'
                         ? 'Windows'
                         : 'WSL · ${env.substring(4)}',

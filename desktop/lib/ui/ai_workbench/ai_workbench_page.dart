@@ -1086,6 +1086,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             icon: items[tab.index].$2,
             selected: _tab == tab,
             tab: true,
+            minimumHeight: t.fieldHeight,
             onPressed: () => _go(tab),
           ),
       ],
@@ -1132,12 +1133,15 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             ),
           ),
       ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        child: Icon(
-          Icons.keyboard_arrow_down_rounded,
-          size: 18,
-          color: t.secondary,
+      child: SizedBox(
+        height: t.fieldHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 18,
+            color: t.secondary,
+          ),
         ),
       ),
     );
@@ -1158,17 +1162,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                     )
                   : tabStrip(wrap: true),
             ),
-            Padding(
-              padding: EdgeInsets.only(top: narrow ? 0 : 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  Container(width: 1, height: 18, color: t.line),
-                  if (narrow) menuButton,
-                  refreshButton,
-                ],
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                Container(width: 1, height: 18, color: t.line),
+                if (narrow) menuButton,
+                refreshButton,
+              ],
             ),
           ],
         );
@@ -1720,11 +1721,6 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         title: strings.aiSavedModels,
         description: strings.aiPinHint,
         actions: [
-          AckwrapChoice(
-            label: strings.aiPickerFavorites,
-            selected: _modelOnlyFav,
-            onPressed: () => setState(() => _modelOnlyFav = !_modelOnlyFav),
-          ),
           _aiAction(
             key: const ValueKey('ai-catalog-sync-btn'),
             label: strings.aiCatalogSync,
@@ -1750,12 +1746,26 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           spacing: 10,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
-              onChanged: (v) => setState(() => _modelSearch = v),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search_rounded),
-                hintText: strings.aiModelSearch,
-              ),
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: TextField(
+                    onChanged: (v) => setState(() => _modelSearch = v),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      hintText: strings.aiModelSearch,
+                    ),
+                  ),
+                ),
+                AckwrapChoice(
+                  label: strings.aiPickerFavorites,
+                  selected: _modelOnlyFav,
+                  minimumHeight: AckwrapTokens.of(context).fieldHeight,
+                  onPressed: () =>
+                      setState(() => _modelOnlyFav = !_modelOnlyFav),
+                ),
+              ],
             ),
             if (saved.isEmpty) Text(strings.aiNoSavedModels),
             for (final (p, id) in saved)
