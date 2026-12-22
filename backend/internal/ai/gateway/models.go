@@ -5,6 +5,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"sort"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 )
+
+var ErrExitUnavailable = errors.New("AI network exit unavailable")
 
 func (e Entry) authorize(req *http.Request, version string) {
 	switch e.Provider.Protocol {
@@ -42,8 +45,11 @@ func fetchModelsPage(ctx context.Context, client *http.Client, entry Entry, inst
 	}
 	req.Header.Set("Accept", "application/json")
 	entry.authorize(req, "")
-	resp, err := client.Do(req)
+	resp, err := entry.do(client, req)
 	if err != nil {
+		if errors.Is(err, ErrExitUnavailable) {
+			return empty, 0, "AI_EXIT_UNAVAILABLE"
+		}
 		if ctx.Err() == context.DeadlineExceeded {
 			return empty, 0, "AI_MODELS_TIMEOUT"
 		}

@@ -56,6 +56,11 @@ func aiError(c *gin.Context, code string) {
 	status := http.StatusConflict
 	message := "AI gateway is already running"
 	switch code {
+	case "AI_MIXED_REQUIRED":
+		message = "Enable Mixed or TUN + Mixed and start the core"
+	case "AI_EXIT_UNAVAILABLE":
+		status = http.StatusServiceUnavailable
+		message = "The selected AI network exit is unavailable"
 	case "AI_ARCHIVE":
 		status = http.StatusBadRequest
 		message = "Check the AI backup, format version and passphrase"

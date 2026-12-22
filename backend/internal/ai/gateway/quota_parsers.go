@@ -88,10 +88,10 @@ func FetchProviderQuota(parent context.Context, entry Entry) model.AIProviderQuo
 	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 	defer cancel()
 	client := &http.Client{
+		Transport:     entry.Transport,
 		Timeout:       6 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	defer client.CloseIdleConnections()
 	return fetchQuotaFromEndpoint(ctx, client, ep, entry)
 }
 
@@ -114,6 +114,10 @@ func fetchQuotaFromEndpoint(ctx context.Context, client *http.Client, ep planQuo
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, ErrExitUnavailable) {
+			result.Error = "AI_EXIT_UNAVAILABLE"
+			return result
+		}
 		if ctx.Err() == context.DeadlineExceeded {
 			result.Error = "AI_QUOTA_TIMEOUT"
 		} else {

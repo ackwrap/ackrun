@@ -196,6 +196,7 @@ func New(options Options) (*Application, error) {
 	ackTierTrustedNode := service.NewAckTierTrustedNodeService(singboxSvc)
 	var ai service.AIGateway
 	ai.Configure(db, options.Paths)
+	ai.ConfigureNetwork(singboxSvc, nil)
 	ai.SetRealtime(realtimeSvc)
 	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, sshHostSvc, ackTierTrustedNode, &ai)
 	ackTierCenter, centerErr := service.NewAckTierCenterService(service.AckTierCenterConfigFromEnv())

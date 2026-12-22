@@ -20,6 +20,7 @@ import 'ai_model_catalog.dart';
 
 part 'ai_clients_panel.dart';
 part 'ai_backup.dart';
+part 'ai_network_exit.dart';
 part 'ai_reminders.dart';
 part 'ai_client_projects.dart';
 part 'ai_gateway_metrics.dart';
@@ -1172,7 +1173,13 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       onSave: provider == null || _busy
           ? null
           : (model) => _saveModel(id as String, model),
-      load: () => widget.call!(ManagementRoute.getAiModels),
+      load: () async {
+        try {
+          return await widget.call!(ManagementRoute.getAiModels);
+        } on ApiException catch (e) {
+          throw ApiException(_accountError(e) ?? e.message);
+        }
+      },
       copy: (model) => _copy(model, strings.aiIdCopied),
     );
   }

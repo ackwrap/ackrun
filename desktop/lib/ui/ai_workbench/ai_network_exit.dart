@@ -1,0 +1,400 @@
+part of 'ai_workbench_page.dart';
+
+String _exitLabel(_Row? value, {bool inherit = false}) {
+  final mode = value?['mode'] ?? (inherit ? 'inherit' : 'direct');
+  return switch (mode) {
+    'inherit' => strings.aiExitInherit,
+    'direct' => strings.direct,
+    'mixed' => strings.aiExitMixed,
+    'node' => '${strings.aiExitNode} · ${value?['name'] ?? '—'}',
+    'group' =>
+      value?['group'] == 'proxy'
+          ? strings.aiExitPrimary
+          : '${strings.aiExitGroup} · ${value?['group'] ?? '—'}',
+    _ => strings.aiExitUnavailable,
+  };
+}
+
+extension _AiNetworkSettings on _AiWorkbenchPageState {
+  _Row? get _defaultExit => workspaceSettings['network_exit'] as _Row?;
+
+  Widget _networkSettings() => AdvancedToolSection(
+    title: strings.aiExitTitle,
+    description: strings.aiExitHint,
+    actions: const [],
+    child: Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 10,
+      runSpacing: 8,
+      children: [
+        Text('${strings.aiExitGlobal} · ${_exitLabel(_defaultExit)}'),
+        AckwrapActionButton(
+          key: const ValueKey('ai-network-exit'),
+          label: strings.aiExitChange,
+          icon: Icons.alt_route_outlined,
+          onPressed: _busy || widget.call == null ? null : () => _changeExit(),
+        ),
+        if (_defaultExit?['mode'] == 'mixed') Text(strings.aiExitMixedHint),
+      ],
+    ),
+  );
+
+  Widget _providerExit(_Row item) {
+    final host = Uri.tryParse(item['base_url'] as String? ?? '')?.host ?? '';
+    final local =
+        host.toLowerCase() == 'localhost' ||
+        InternetAddress.tryParse(host)?.isLoopback == true;
+    final value = item['network_exit'] as _Row?;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        Text(
+          local
+              ? strings.aiExitLocal
+              : [
+                  strings.aiExitTitle,
+                  _exitLabel(value, inherit: true),
+                  if (value == null) _exitLabel(_defaultExit),
+                ].join(' · '),
+        ),
+        if (!local)
+          AckwrapActionButton(
+            key: ValueKey('ai-provider-exit-${item['id']}'),
+            label: strings.aiExitChange,
+            icon: Icons.alt_route_outlined,
+            onPressed: _busy || widget.call == null
+                ? null
+                : () => _changeExit(item),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _changeExit([_Row? item]) async {
+    final id = item?['id'] as String?;
+    final result = await _pickExit(
+      item == null ? _defaultExit : item['network_exit'],
+      provider: item != null,
+      save: (exit) async {
+        await _edit({
+          'action': 'network_exit',
+          'id': ?id,
+          'network_exit': exit,
+        });
+        if (mounted) _updateState(() => _providerTests.clear());
+      },
+    );
+    if (mounted && result != null) {
+      AckwrapToastHost.show(context, strings.aiExitSaved);
+    }
+  }
+
+  Future<_Row?> _pickExit(
+    _Row? value, {
+    required bool provider,
+    Future<void> Function(_Row)? save,
+  }) async {
+    final call = widget.call;
+    if (call == null || !mounted) return null;
+    return showDialog<_Row>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _AiExitDialog(
+        value: value,
+        provider: provider,
+        defaultExit: _defaultExit,
+        events: widget.realtimeEvents,
+        active: () => mounted && widget.call == call,
+        load: () async => _Row.from(
+          await call(
+            ManagementRoute.postAiPreview,
+            body: {'action': 'network_options'},
+          ) as Map,
+        ),
+        save: save,
+      ),
+    );
+  }
+}
+
+class _AiExitDialog extends StatefulWidget {
+  const _AiExitDialog({
+    required this.value,
+    required this.defaultExit,
+    required this.provider,
+    required this.events,
+    required this.active,
+    required this.load,
+    this.save,
+  });
+  final _Row? value, defaultExit;
+  final bool provider;
+  final bool Function() active;
+  final Future<_Row> Function() load;
+  final Future<void> Function(_Row)? save;
+  final Stream<RealtimeEvent>? events;
+
+  @override
+  State<_AiExitDialog> createState() => _AiExitDialogState();
+}
+
+class _AiExitDialogState extends State<_AiExitDialog> {
+  late _Row _choice =
+      widget.value ?? {'mode': widget.provider ? 'inherit' : 'direct'};
+  _Row _options = {};
+  String _query = '';
+  String? _error;
+  bool _loading = false, _saving = false;
+  StreamSubscription<RealtimeEvent>? _sub;
+  int _ticket = 0;
+  final _filter = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = widget.events?.listen((event) {
+      if (!_saving &&
+          (event.runtimeStatus != null ||
+              event.type == 'local.realtime.connected' ||
+              event.type == 'config.reconcile')) {
+        unawaited(_reload());
+      }
+    });
+    unawaited(_reload());
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _filter.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reload() async {
+    final ticket = ++_ticket;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      if (!widget.active()) throw ApiException(strings.aiUnavailable);
+      final data = await widget.load();
+      if (mounted && ticket == _ticket) _options = data;
+    } catch (_) {
+      if (mounted && ticket == _ticket) {
+        _options = {};
+        _error = strings.aiExitUnavailable;
+      }
+    } finally {
+      if (mounted && ticket == _ticket) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_loading || _saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      if (!widget.active()) throw ApiException(strings.aiUnavailable);
+      await widget.save?.call(_choice);
+      if (mounted) Navigator.pop(context, _choice);
+    } catch (e) {
+      if (!mounted) return;
+      final message = _accountError(e) ?? advancedToolError(e);
+      await _reload();
+      if (mounted) setState(() => _error = message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _choose(_Row next) {
+    setState(() {
+      _choice = next;
+      _error = null;
+      _query = '';
+      _filter.clear();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mode = _choice['mode'];
+    final mixed = _options['mixed'] == true;
+    final nodes = _rows(_options['nodes']);
+    final groups = List<String>.from(_options['groups'] as List? ?? const []);
+    final group = mode == 'group';
+    final busy = _loading || _saving;
+    final valid = switch (mode) {
+      'mixed' => mixed,
+      'node' => nodes.any((n) => n['uid'] == _choice['node_uid']),
+      'group' => groups.contains(_choice['group']),
+      'direct' => true,
+      'inherit' => widget.provider,
+      _ => false,
+    };
+    Widget option(String key, String label, bool enabled) => AckwrapChoice(
+      key: ValueKey('ai-exit-$key'),
+      label: label,
+      selected: mode == key,
+      onPressed: !enabled || busy ? null : () => _choose({'mode': key}),
+    );
+    final targets =
+        <_Row>[
+              if (group)
+                for (final tag in groups)
+                  {
+                    'mode': 'group',
+                    'group': tag,
+                    'name': tag == 'proxy' ? strings.aiExitPrimary : tag,
+                  }
+              else if (mode == 'node')
+                for (final n in nodes)
+                  {
+                    'mode': 'node',
+                    'node_uid': n['uid'],
+                    'name': n['name'],
+                    'type': n['type'],
+                  },
+            ]
+            .where(
+              (n) => '${n['name']} ${n['type'] ?? n['group'] ?? ''}'
+                  .toLowerCase()
+                  .contains(_query),
+            )
+            .toList();
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: Text(
+          widget.provider ? strings.aiExitProvider : strings.aiExitGlobal,
+        ),
+        content: SizedBox(
+          width: 530,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 10,
+              children: [
+                if (widget.provider)
+                  Text(
+                    '${strings.aiExitGlobal} · ${_exitLabel(widget.defaultExit)}',
+                  ),
+                Text(strings.aiExitHint),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (widget.provider)
+                      option('inherit', strings.aiExitInherit, true),
+                    option('direct', strings.direct, true),
+                    option('mixed', strings.aiExitMixed, mixed),
+                    option('node', strings.aiExitNode, nodes.isNotEmpty),
+                    option('group', strings.aiExitGroup, groups.isNotEmpty),
+                  ],
+                ),
+                if (_loading)
+                  const LinearProgressIndicator()
+                else if (!mixed)
+                  Text(strings.aiExitMixedRequired)
+                else if (mode == 'mixed')
+                  Text(strings.aiExitMixedHint),
+                if (!_loading && _options['running'] != true)
+                  Text(strings.aiExitStopped),
+                if (mode == 'node' || group) ...[
+                  Text(
+                    group ? strings.aiExitGroupHint : strings.aiExitNodeHint,
+                  ),
+                  if (!valid &&
+                      !busy &&
+                      (_choice['node_uid'] != null || _choice['group'] != null))
+                    Text(
+                      '${_exitLabel(_choice)} · ${strings.aiExitUnavailable}',
+                    ),
+                  TextField(
+                    key: const ValueKey('ai-exit-search'),
+                    controller: _filter,
+                    enabled: !busy,
+                    decoration: InputDecoration(
+                      labelText: strings.aiExitSearch,
+                      prefixIcon: const Icon(Icons.search),
+                    ),
+                    onChanged: (v) =>
+                        setState(() => _query = v.trim().toLowerCase()),
+                  ),
+                  if (targets.isEmpty)
+                    Text(strings.aiExitEmpty)
+                  else
+                    SizedBox(
+                      height: (targets.length * 54.0).clamp(54, 216).toDouble(),
+                      child: ListView.builder(
+                        itemCount: targets.length,
+                        itemBuilder: (_, index) {
+                          final row = targets[index];
+                          final field = group ? 'group' : 'node_uid';
+                          final selected = row[field] == _choice[field];
+                          return ListTile(
+                            dense: true,
+                            key: ValueKey('ai-exit-target-${row[field]}'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                            ),
+                            selected: selected,
+                            leading: Icon(
+                              selected
+                                  ? Icons.check_circle
+                                  : Icons.radio_button_unchecked,
+                            ),
+                            title: Text(
+                              [
+                                row['name'],
+                                if (!group) row['type'],
+                              ].join(' · '),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: busy
+                                ? null
+                                : () => setState(() {
+                                    _choice = {
+                                      'mode': mode,
+                                      field: row[field],
+                                      'name': row['name'],
+                                    };
+                                    _error = null;
+                                  }),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+                if (_error != null)
+                  AckwrapNotice(message: _error!, isError: true),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('ai-exit-refresh'),
+            onPressed: busy ? null : _reload,
+            child: Text(strings.refresh),
+          ),
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            key: const ValueKey('ai-exit-save'),
+            onPressed: busy || !valid ? null : _submit,
+            child: Text(strings.save),
+          ),
+        ],
+      ),
+    );
+  }
+}

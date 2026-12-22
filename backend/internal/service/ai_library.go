@@ -32,7 +32,12 @@ type aiLibrary struct {
 	ready         bool
 }
 
-func (a *AIGateway) Configure(db *store.Store, p *paths.Paths) { a.db = db; a.paths = p }
+func (a *AIGateway) Configure(db *store.Store, p *paths.Paths) {
+	a.db = db
+	a.paths = p
+	a.network.db = db
+	a.network.initTransport()
+}
 
 func (a *AIGateway) workspace() (*model.AIWorkspace, error) {
 	if a.db == nil {
@@ -44,7 +49,11 @@ func (a *AIGateway) workspace() (*model.AIWorkspace, error) {
 		}
 		a.ready = true
 	}
-	return a.db.AIWorkspace()
+	w, err := a.db.AIWorkspace()
+	if err == nil {
+		a.network.publish(w)
+	}
+	return w, err
 }
 
 func (a *AIGateway) recorder() func(model.AIRequest) {
@@ -269,6 +278,8 @@ func (a *AIGateway) Preview(edit model.AIEdit) (map[string]any, string) {
 		return nil, "AI_UNAVAILABLE"
 	}
 	switch edit.Action {
+	case "network_options":
+		return a.network.options(), ""
 	case "resource_list", "resource_read", "resource_skill_import":
 		return a.previewResource(edit)
 	case "project_launch_preview":
@@ -474,6 +485,8 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 		}
 		a.emit("ai.gateway", map[string]any{"action": "model_preferences"})
 		return "", ""
+	case "network_exit":
+		return "", a.saveNetworkExit(w, edit)
 	case "alert_settings":
 		v := edit.Settings.Alerts
 		if v.Failures < 0 || v.Failures > 100 {
@@ -1109,6 +1122,19 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 		p.Name = strings.TrimSpace(p.Name)
 		p.BaseURL = strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
 		old := aiProvider(w, id)
+		// A regular provider edit (including older desktop clients) cannot
+		// overwrite a separately selected exit.
+		p.NetworkExit = model.AIExit{}
+		if old != nil {
+			p.NetworkExit = old.NetworkExit
+		}
+		if edit.NetworkExit.Mode != "" {
+			exit, code := a.network.validate(edit.NetworkExit, true)
+			if code != "" {
+				return "", code
+			}
+			p.NetworkExit = exit
+		}
 		if id == "" {
 			p.ID = "p-" + rand.Text()
 		} else if old == nil {

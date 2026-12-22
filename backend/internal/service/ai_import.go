@@ -227,6 +227,7 @@ func (a *AIGateway) planProviders(p *aiImportPlan, w *model.AIWorkspace, b aiBun
 				v.BaseURL = old.BaseURL
 			}
 			v.Enabled = old.Enabled
+			v.NetworkExit = old.NetworkExit
 			v.PreferredAccount = old.PreferredAccount
 			v.RequiresAccount = old.RequiresAccount
 			for _, pr := range w.Settings.Projects {

@@ -456,7 +456,7 @@ func (s *Server) callIntentClassifierLLM(ctx context.Context, e Entry, snippet s
 			s.record(rec)
 		}
 	}()
-	resp, err := s.client.Do(req)
+	resp, err := e.do(&s.client, req)
 	if err != nil {
 		return "", err
 	}

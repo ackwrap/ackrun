@@ -799,6 +799,7 @@ String _quotaState(_Row p) {
   if (_expiredAccount(p) || p['error'] == 'AI_ACCOUNT_EXPIRED') {
     return strings.aiAccountExpired;
   }
+  if (p['error'] == 'AI_EXIT_UNAVAILABLE') return strings.aiExitUnavailable;
   if (p['error'] == 'AI_QUOTA_AUTH') return strings.aiQuotaDenied;
   if (p['error'] == 'AI_QUOTA_LIMIT') return strings.aiQuotaLimited;
   if (p['error'] == 'AI_ACCOUNT_CHANGED') return strings.aiAccountChanged;

@@ -1,6 +1,8 @@
 part of 'ai_workbench_page.dart';
 
 String? _accountError(Object error) => switch (error) {
+  ApiException(code: 'AI_MIXED_REQUIRED') => strings.aiExitMixedRequired,
+  ApiException(code: 'AI_EXIT_UNAVAILABLE') => strings.aiExitUnavailable,
   ApiException(code: 'AI_ACCOUNT_UNAVAILABLE') => strings.aiAccountUnavailable,
   ApiException(code: 'AI_ACCOUNT_CHANGED') => strings.aiAccountChanged,
   ApiException(code: 'AI_ACCOUNT_LIMIT') => strings.aiAccountLimit,

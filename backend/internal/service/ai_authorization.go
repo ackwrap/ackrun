@@ -9,11 +9,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/ackwrap/ackrun/internal/ai/gateway"
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
@@ -105,13 +107,16 @@ func (a *AIGateway) Authorize(ctx context.Context, in model.AIAuthorization) (ma
 		exchangeCtx, cancel := context.WithCancel(ctx)
 		f.cancel = cancel
 		a.mu.Unlock()
-		key := exchangeOpenRouter(exchangeCtx, f.verifier, in.Code)
+		key, exchangeErr := exchangeOpenRouter(exchangeCtx, f.verifier, in.Code, a.network.provider(f.providerID))
 		cancel()
 		a.mu.Lock()
 		if a.authorization != f || a.closed || !time.Now().Before(f.expires) {
 			return nil, "AI_AUTH_EXPIRED"
 		}
 		f.cancel = nil
+		if errors.Is(exchangeErr, gateway.ErrExitUnavailable) {
+			return nil, "AI_EXIT_UNAVAILABLE"
+		}
 		if key == "" || ctx.Err() != nil {
 			return nil, "AI_AUTH_FAILED"
 		}
@@ -134,25 +139,25 @@ func (a *AIGateway) Authorize(ctx context.Context, in model.AIAuthorization) (ma
 	}
 }
 
-func exchangeOpenRouter(ctx context.Context, verifier, code string) string {
+func exchangeOpenRouter(ctx context.Context, verifier, code string, transport http.RoundTripper) (string, error) {
 	data, err := json.Marshal(map[string]string{"code": code, "code_verifier": verifier, "code_challenge_method": "S256"})
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer clearBytes(data)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://openrouter.ai/api/v1/auth/keys", bytes.NewReader(data))
 	if err != nil {
-		return ""
+		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return ""
+		return "", nil
 	}
 	const limit = 64 << 10
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
@@ -161,7 +166,7 @@ func exchangeOpenRouter(ctx context.Context, verifier, code string) string {
 		Key string `json:"key"`
 	}
 	if err != nil || len(body) > limit || json.Unmarshal(body, &result) != nil || !aiName(result.Key, 8192) {
-		return ""
+		return "", nil
 	}
-	return result.Key
+	return result.Key, nil
 }

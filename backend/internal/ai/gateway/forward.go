@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -707,7 +708,7 @@ func (s *Server) sendAttempt(
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", r.Header.Get("Accept"))
 	e.authorize(req, r.Header.Get("Anthropic-Version"))
-	resp, err := s.client.Do(req)
+	resp, err := e.do(&s.client, req)
 	if err != nil {
 		if cancel != nil {
 			cancel()
@@ -718,6 +719,10 @@ func (s *Server) sendAttempt(
 		if r.Context().Err() != nil {
 			log.Status = 499
 			return nil, 499, true
+		}
+		if errors.Is(err, ErrExitUnavailable) {
+			http.Error(w, "AI network exit unavailable", http.StatusBadGateway)
+			return nil, 502, true
 		}
 		http.Error(w, "Provider unavailable", 502)
 		return nil, 502, true

@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
@@ -26,9 +27,10 @@ func (*AIGateway) Stop() {}
 
 func (*AIGateway) Close() {}
 
-func (*AIGateway) Configure(*store.Store, *paths.Paths) {}
-func (*AIGateway) SetRealtime(*RealtimeService)         {}
-func (*AIGateway) Edit(model.AIEdit) string             { return "AI_UNAVAILABLE" }
+func (*AIGateway) Configure(*store.Store, *paths.Paths)                {}
+func (*AIGateway) ConfigureNetwork(*SingboxService, http.RoundTripper) {}
+func (*AIGateway) SetRealtime(*RealtimeService)                        {}
+func (*AIGateway) Edit(model.AIEdit) string                            { return "AI_UNAVAILABLE" }
 func (*AIGateway) EditWithResult(model.AIEdit) (string, string) {
 	return "", "AI_UNAVAILABLE"
 }

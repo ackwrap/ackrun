@@ -201,7 +201,7 @@ func (a *AIGateway) providerEntry(w *model.AIWorkspace, p model.AIProvider) (gat
 			a.pools[p.ID] = pool
 		}
 	}
-	return gateway.Entry{Provider: p, Accounts: pool}, ""
+	return gateway.Entry{Provider: p, Accounts: pool, Transport: a.network.provider(p.ID)}, ""
 }
 
 func hasAvailableAccount(p gateway.Plan) bool {
@@ -464,7 +464,7 @@ func (a *AIGateway) readAccountQuota(ctx context.Context, t quotaTask) model.AIP
 		q.Error = code
 		return q
 	}
-	fetched := gateway.FetchProviderQuota(ctx, gateway.Entry{Provider: p, Key: key})
+	fetched := gateway.FetchProviderQuota(ctx, gateway.Entry{Provider: p, Key: key, Transport: a.network.provider(p.ID)})
 	fetched.AccountID = c.ID
 	fetched.AccountRevision = c.Revision
 	fetched.AccountName = c.Name

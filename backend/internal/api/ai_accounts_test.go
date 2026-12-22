@@ -81,6 +81,7 @@ func TestAIAccountAuthorizationAndQuotaAPI(t *testing.T) {
 	defer db.Close()
 	var svc service.AIGateway
 	svc.Configure(db, &paths.Paths{DataDir: dir})
+	svc.ConfigureNetwork(nil, fixture)
 	defer svc.Close()
 	h := handler.AIHandler{Gateway: &svc}
 	routes := gin.New()
@@ -144,6 +145,20 @@ func TestAIAccountAuthorizationAndQuotaAPI(t *testing.T) {
 			t.Fatal("bad history filter accepted")
 		}
 	}
+	var options map[string]any
+	call("/preview", model.AIEdit{Action: "network_options"}, 200, &options)
+	if options["running"] != false || options["mixed"] != false {
+		t.Fatal("unavailable core advertised")
+	}
+	var blocked model.ErrorResponse
+	call("/workspace", model.AIEdit{Action: "network_exit", NetworkExit: model.AIExit{Mode: "mixed"}}, 409, &blocked)
+	if blocked.Error.Code != "AI_MIXED_REQUIRED" {
+		t.Fatal("Mixed must be enabled")
+	}
+	call("/workspace", model.AIEdit{Action: "network_exit", NetworkExit: model.AIExit{Mode: "node", NodeUID: "fixture-node"}}, 503, &blocked)
+	if blocked.Error.Code != "AI_EXIT_UNAVAILABLE" {
+		t.Fatal("unavailable node accepted")
+	}
 	var state model.AIStatus
 	call("/workspace", model.AIEdit{Action: "provider", Provider: model.AIProvider{Name: "Fixture", Protocol: "openai", BaseURL: "https://openrouter.ai/api/v1", Enabled: true}}, 200, &state)
 	id := state.Workspace.Providers[0].ID
@@ -156,6 +171,18 @@ func TestAIAccountAuthorizationAndQuotaAPI(t *testing.T) {
 	fixture.challenge = link.Query().Get("code_challenge")
 	complete := model.AIAuthorization{Action: "complete", FlowID: flow["flow_id"], Code: "fixture-invalid"}
 	var failure model.ErrorResponse
+	// Simulate reopening with a saved policy while the core is stopped.
+	stale := state.Workspace.Settings
+	stale.NetworkExit = model.AIExit{Mode: "mixed"}
+	if err := db.SaveAISettings(stale); err != nil {
+		t.Fatal(err)
+	}
+	call("/status", nil, 200, &state)
+	call("/accounts/authorize", complete, 503, &failure)
+	if failure.Error.Code != "AI_EXIT_UNAVAILABLE" || fixture.exchanges != 0 {
+		t.Fatal("exchange used a direct fallback")
+	}
+	call("/workspace", model.AIEdit{Action: "network_exit", NetworkExit: model.AIExit{Mode: "direct"}}, 200, &state)
 	call("/accounts/authorize", complete, 502, &failure)
 	if failure.Error.Code != "AI_AUTH_FAILED" || svc.Status().Workspace.Providers[0].HasKey {
 		t.Fatal("failed authorization changed account")
@@ -170,6 +197,15 @@ func TestAIAccountAuthorizationAndQuotaAPI(t *testing.T) {
 	if failure.Error.Code != "AI_AUTH_EXPIRED" || fixture.exchanges != 2 {
 		t.Fatal("used challenge was accepted")
 	}
+	if err := db.SaveAISettings(stale); err != nil {
+		t.Fatal(err)
+	}
+	var deniedQuota model.AIQuotas
+	call("/quotas", nil, 200, &deniedQuota)
+	if len(deniedQuota.Providers) != 1 || deniedQuota.Providers[0].Error != "AI_EXIT_UNAVAILABLE" || fixture.queries != 0 {
+		t.Fatal("quota used a direct fallback")
+	}
+	call("/workspace", model.AIEdit{Action: "network_exit", ID: id, NetworkExit: model.AIExit{Mode: "direct"}}, 200, &state)
 	var quotas model.AIQuotas
 	call("/quotas", nil, 200, &quotas)
 	call("/status", nil, 200, &state)

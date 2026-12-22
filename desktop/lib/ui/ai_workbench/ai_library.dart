@@ -260,7 +260,11 @@ extension _Library on _AiWorkbenchPageState {
                 if (models.length > 4) _tag(context, '+${models.length - 4}'),
               ],
             ),
-            _accountSection(item),
+            _providerExit(item),
+            Material(
+              type: MaterialType.transparency,
+              child: _accountSection(item),
+            ),
             if (_providerTests[id] case final probe?)
               Text(
                 probe['ok'] == true
@@ -268,6 +272,8 @@ extension _Library on _AiWorkbenchPageState {
                         (probe['model_count'] as num? ?? 0).toInt(),
                         (probe['latency_ms'] as num? ?? 0).toInt(),
                       )
+                    : probe['code'] == 'AI_EXIT_UNAVAILABLE'
+                    ? strings.aiExitUnavailable
                     : strings.aiTestDirectoryFailed(
                         (probe['code'] as String?) ?? 'FAILED',
                         (probe['latency_ms'] as num? ?? 0).toInt(),
@@ -354,8 +360,12 @@ extension _Library on _AiWorkbenchPageState {
 
   Future<void> _openProvider([_Row? item]) => showDialog<bool>(
     context: context,
-    builder: (_) =>
-        _ProviderEditor(item: item, save: _edit, active: () => mounted),
+    builder: (_) => _ProviderEditor(
+      item: item,
+      save: _edit,
+      active: () => mounted,
+      chooseExit: (value) => _pickExit(value, provider: true),
+    ),
   );
   Future<void> _openRoute([_Row? item]) => showDialog<bool>(
     context: context,

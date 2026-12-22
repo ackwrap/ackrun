@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 part 'ai_desktop_cases.dart';
+part 'ai_network_exit_cases.dart';
 part 'ai_resource_library_cases.dart';
 
 class _ProjectPlatform extends AiClientPlatform {
@@ -51,6 +52,7 @@ class _ProjectPlatform extends AiClientPlatform {
 
 void main() {
   _desktopOperationsTests();
+  _networkExitTests();
   _resourceLibraryTests();
   for (final width in [380.0, 1100.0]) {
     testWidgets('Projects keep WSL independent and retry safely at $width', (

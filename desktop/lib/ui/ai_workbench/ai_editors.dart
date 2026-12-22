@@ -27,7 +27,13 @@ List<String> _priceFields(
 ];
 
 class _ProviderEditor extends StatefulWidget {
-  const _ProviderEditor({this.item, required this.save, required this.active});
+  const _ProviderEditor({
+    this.item,
+    required this.save,
+    required this.active,
+    required this.chooseExit,
+  });
+  final Future<_Row?> Function(_Row?) chooseExit;
   final _Row? item;
   final Future<bool> Function(_Row) save;
   final bool Function() active;
@@ -56,6 +62,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
         : '',
   );
   final keyText = TextEditingController();
+  _Row? _newExit;
   late String protocol = old?['protocol'] ?? 'openai';
   bool get _hasAccounts =>
       old?['has_key'] == true || _rows(old?['accounts']).isNotEmpty;
@@ -148,6 +155,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
     }
     return widget.save({
       'action': 'provider',
+      if (_newExit != null) 'network_exit': _newExit,
       if ((!_hasAccounts ||
               uri.toString().replaceFirst(RegExp(r'/+$'), '') !=
                   old?['base_url'] ||
@@ -266,6 +274,31 @@ class _ProviderEditorState extends State<_ProviderEditor> {
             _ => 'https://generativelanguage.googleapis.com/v1beta',
           },
           enabled: !saving && _canChangeEndpoint,
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              '${strings.aiExitTitle} · ${_exitLabel(_newExit ?? old?['network_exit'], inherit: true)}',
+            ),
+            AckwrapActionButton(
+              key: const ValueKey('ai-editor-exit'),
+              label: strings.aiExitChange,
+              icon: Icons.alt_route_outlined,
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final selected = await widget.chooseExit(
+                        _newExit ?? old?['network_exit'],
+                      );
+                      if (mounted && selected != null) {
+                        setState(() => _newExit = selected);
+                      }
+                    },
+            ),
+          ],
         ),
         if (_hasAccounts)
           Text(
@@ -566,9 +599,8 @@ class _RouteEditorState extends State<_RouteEditor> {
   ];
   final removed = <_Member>[];
 
-  List<_Row> get _nestableRoutes => widget.routes
-      .where((r) => r['id'] != widget.item?['id'])
-      .toList();
+  List<_Row> get _nestableRoutes =>
+      widget.routes.where((r) => r['id'] != widget.item?['id']).toList();
 
   @override
   void initState() {
@@ -578,14 +610,18 @@ class _RouteEditorState extends State<_RouteEditor> {
 
   void _add({bool nested = false}) {
     if (nested && _nestableRoutes.isNotEmpty) {
-      members.add(_Member(isNested: true, routeId: _nestableRoutes.first['id']));
+      members.add(
+        _Member(isNested: true, routeId: _nestableRoutes.first['id']),
+      );
       return;
     }
     final p = widget.providers.where((p) => p['enabled'] == true).firstOrNull;
     if (p != null) {
       members.add(_Member(provider: p['id']));
     } else if (_nestableRoutes.isNotEmpty) {
-      members.add(_Member(isNested: true, routeId: _nestableRoutes.first['id']));
+      members.add(
+        _Member(isNested: true, routeId: _nestableRoutes.first['id']),
+      );
     }
   }
 

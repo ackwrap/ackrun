@@ -68,6 +68,7 @@ func (e Entry) ActiveAccounts(now time.Time) []Entry {
 }
 
 type Entry struct {
+	Transport              http.RoundTripper
 	Accounts               *AccountPool
 	AccountID, AccountName string
 	AccountRevision        int64
@@ -79,6 +80,17 @@ type Entry struct {
 	RoutePath              []string
 	RouteIDs               []string
 	stickyPicks            []stickyPick
+}
+
+// Plans keep provider identity, even when several providers share an origin.
+// Never mutate the shared client while another request is streaming.
+func (e Entry) do(client *http.Client, req *http.Request) (*http.Response, error) {
+	if e.Transport == nil {
+		return client.Do(req)
+	}
+	c := *client
+	c.Transport = e.Transport
+	return c.Do(req)
 }
 
 type stickyPick struct {
@@ -373,6 +385,11 @@ func parseCooldownDuration(resp *http.Response) time.Duration {
 	return defaultCooldown
 }
 
+func IsLocalProvider(host string) bool {
+	ip, _ := netip.ParseAddr(host)
+	return ip.Unmap().IsLoopback() || strings.EqualFold(host, "localhost")
+}
+
 func ValidProvider(base, protocol, key string, port int) bool {
 	return !strings.ContainsAny(key, " \r\n\t") && validProviderAddress(base, protocol, key != "", port)
 }
@@ -386,8 +403,7 @@ func validProviderAddress(base, protocol string, authenticated bool, port int) b
 		(protocol != "openai" && protocol != "anthropic" && protocol != "gemini") {
 		return false
 	}
-	ip, _ := netip.ParseAddr(u.Hostname())
-	local := ip.Unmap().IsLoopback() || strings.EqualFold(u.Hostname(), "localhost")
+	local := IsLocalProvider(u.Hostname())
 	if !local && (u.Scheme != "https" || !authenticated) {
 		return false
 	}

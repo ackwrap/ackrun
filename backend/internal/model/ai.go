@@ -198,7 +198,17 @@ type AIModelSpec struct {
 	Disabled          bool     `json:"disabled,omitempty"`
 }
 
+// AIExit holds only a local selection. The running core owns all connection
+// parameters. The zero value inherits on providers and means direct globally.
+type AIExit struct {
+	Mode    string `json:"mode,omitempty"`
+	NodeUID string `json:"node_uid,omitempty"`
+	Group   string `json:"group,omitempty"`
+	Name    string `json:"name,omitempty"`
+}
+
 type AIProvider struct {
+	NetworkExit      AIExit        `json:"network_exit,omitzero"`
 	Accounts         []AIAccount   `json:"accounts,omitempty"`
 	PreferredAccount string        `json:"preferred_account,omitempty"`
 	RequiresAccount  bool          `json:"requires_account,omitempty"`
@@ -383,6 +393,7 @@ type AIPrivacyConfig struct {
 	CustomRules        []AIPrivacyRule `json:"custom_rules,omitempty"`
 }
 type AISettings struct {
+	NetworkExit      AIExit            `json:"network_exit,omitzero"`
 	Alerts           AIAlertSettings   `json:"alerts"`
 	Projects         []AIProject       `json:"projects,omitempty"`
 	Favorites        []string          `json:"favorites,omitempty"`
@@ -403,6 +414,7 @@ type AIWorkspace struct {
 	Settings  AISettings   `json:"settings"`
 }
 type AIEdit struct {
+	NetworkExit     AIExit                    `json:"network_exit,omitzero"`
 	SwitchRevision  string                    `json:"switch_revision,omitempty"`
 	Resource        AIResource                `json:"resource,omitempty"`
 	ResourceEnv     string                    `json:"resource_env,omitempty"`

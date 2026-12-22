@@ -66,6 +66,7 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
           ],
         ),
       ),
+      _networkSettings(),
       _reminderSettings(),
       _backupSettings(),
       _AiPrivacyProtectionCard(
