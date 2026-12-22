@@ -4869,5 +4869,33 @@
   "aiLocalSessionsEnable": "Index local CLI session titles",
   "aiLocalSessionsSearch": "Search local session titles or projects…",
   "aiLocalSessionsScan": "Scan now",
-  "aiLocalSessionsEmpty": "No local native sessions found."
+  "aiLocalSessionsEmpty": "No local native sessions found.",
+  "aiUnsavedChanges": "Unsaved changes",
+  "aiRequestPath": "Path",
+  "aiViewSessionRequests": "View session requests",
+  "aiProfileNameHint": "Dev / Saver / High Performance",
+  "aiCliGatewayKeyOptional": "Gateway access key (optional, paste a named key if session key expired)",
+  "aiCliGatewayKeyReused": "Already connected to this gateway; reuses the access key saved in this client config.",
+  "aiCloudAccountSetupHint": "Leave API key empty here. After saving, expand Accounts below to add {kind} credentials.",
+  "@aiCloudAccountSetupHint": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "aiCloudUrlPlaceholderHint": "Replace placeholders such as PROJECT_ID or region in the base URL with your real values.",
+  "aiLocalSessionsCount": "Showing {shown} of {total} matched local sessions",
+  "@aiLocalSessionsCount": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "aiCopySessionId": "Copy session ID",
+  "aiSessionIdCopied": "Session ID copied"
 }

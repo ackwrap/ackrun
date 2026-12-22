@@ -369,19 +369,39 @@ class _AiPrivacyProtectionCard extends StatefulWidget {
 }
 
 class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
+  String _normalizeAction(Object? raw) => switch (raw) {
+    'block' => 'block',
+    'mask_restore' => 'mask_restore',
+    _ => 'redact',
+  };
+
   late bool _enabled = widget.privacy['enabled'] == true;
-  late String _action = (widget.privacy['action'] as String?) == 'block'
-      ? 'block'
-      : 'redact';
+  late String _action = _normalizeAction(widget.privacy['action']);
   late bool _apiKeys = widget.privacy['builtin_api_keys'] == true;
   late bool _privateKeys = widget.privacy['builtin_private_keys'] == true;
   late bool _emailPhone = widget.privacy['builtin_email_phone'] == true;
   final _previewInput = TextEditingController();
-  late final _custom = _rows(widget.privacy['custom_rules']);
+  late List<_Row> _custom = _rows(widget.privacy['custom_rules']);
   _Row? _result;
   String? _error;
   bool _previewing = false;
+  bool _dirty = false;
   int _revision = 0;
+
+  @override
+  void didUpdateWidget(covariant _AiPrivacyProtectionCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_dirty && jsonEncode(oldWidget.privacy) != jsonEncode(widget.privacy)) {
+      _enabled = widget.privacy['enabled'] == true;
+      _action = _normalizeAction(widget.privacy['action']);
+      _apiKeys = widget.privacy['builtin_api_keys'] == true;
+      _privateKeys = widget.privacy['builtin_private_keys'] == true;
+      _emailPhone = widget.privacy['builtin_email_phone'] == true;
+      _custom = _rows(widget.privacy['custom_rules']);
+      _result = null;
+      _error = null;
+    }
+  }
 
   _Row get _config => {
     'enabled': _enabled,
@@ -392,9 +412,10 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
     'custom_rules': _custom.map(_Row.of).toList(),
   };
 
-  void _change(VoidCallback change) {
+  void _change(VoidCallback change, {bool markDirty = true}) {
     setState(() {
       _revision++;
+      if (markDirty) _dirty = true;
       _result = null;
       _error = null;
       change();
@@ -411,6 +432,7 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
     try {
       if (save) {
         await widget.save(_config);
+        if (mounted && stamp == _revision) setState(() => _dirty = false);
       } else {
         final res = await widget.preview(_config, _previewInput.text);
         if (mounted && stamp == _revision) setState(() => _result = res);
@@ -466,6 +488,7 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
       title: strings.aiPrivacyTitle,
       description: strings.aiPrivacyHint,
       actions: [
+        if (_dirty) _tag(context, strings.aiUnsavedChanges, active: true),
         _aiAction(
           key: const ValueKey('ai-privacy-save'),
           label: strings.aiSaveSettings,
@@ -606,7 +629,7 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
           TextField(
             key: const ValueKey('ai-privacy-test-input'),
             controller: _previewInput,
-            onChanged: (_) => _change(() {}),
+            onChanged: (_) => _change(() {}, markDirty: false),
             minLines: 1,
             maxLines: 4,
             decoration: InputDecoration(
@@ -907,6 +930,7 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
   bool _enabled = false;
   List<_Row> _rules = [];
   bool _running = false;
+  bool _dirty = false;
   String? _notice;
   bool _isError = false;
 
@@ -919,7 +943,7 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
   @override
   void didUpdateWidget(covariant _AiWarmupSettingsCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!mapEquals(oldWidget.warmup, widget.warmup)) {
+    if (!_dirty && jsonEncode(oldWidget.warmup) != jsonEncode(widget.warmup)) {
       _sync(widget.warmup);
     }
   }
@@ -927,6 +951,7 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
   void _sync(_Row w) {
     _enabled = w['enabled'] == true;
     _rules = _rows(w['rules']);
+    _dirty = false;
   }
 
   Future<void> _addRule() async {
@@ -939,7 +964,10 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
       builder: (_) => _WarmupRuleDialog(providers: enabledProviders),
     );
     if (created == null || !mounted) return;
-    setState(() => _rules.add(created));
+    setState(() {
+      _rules.add(created);
+      _dirty = true;
+    });
   }
 
   Future<void> _save() async {
@@ -949,6 +977,7 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
     });
     try {
       await widget.save({'enabled': _enabled, 'rules': _rules});
+      if (mounted) setState(() => _dirty = false);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -997,6 +1026,7 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
       title: strings.aiWarmupTitle,
       description: strings.aiWarmupHint,
       actions: [
+        if (_dirty) _tag(context, strings.aiUnsavedChanges, active: true),
         _aiAction(
           key: const ValueKey('ai-warmup-add'),
           label: strings.aiWarmupAdd,
@@ -1021,7 +1051,12 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
             context,
             key: const ValueKey('ai-warmup-enable'),
             value: _enabled,
-            onChanged: disabled ? null : (v) => setState(() => _enabled = v),
+            onChanged: disabled
+                ? null
+                : (v) => setState(() {
+                    _enabled = v;
+                    _dirty = true;
+                  }),
             title: Text(strings.aiWarmupEnable),
           ),
           if (_notice != null)
@@ -1086,7 +1121,10 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
                       icon: const Icon(Icons.delete_outline_rounded, size: 18),
                       onPressed: disabled
                           ? null
-                          : () => setState(() => _rules.removeAt(i)),
+                          : () => setState(() {
+                              _rules.removeAt(i);
+                              _dirty = true;
+                            }),
                     ),
                   ],
                 ),

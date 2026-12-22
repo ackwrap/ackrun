@@ -2776,4 +2776,280 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test(
+    'UX polish: client integrator reuses existing gateway key only for matching port',
+    () async {
+      final home = Directory.systemTemp.createTempSync('ackwrap_ux_key_reuse_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final integrator = AiClientIntegrator(
+        homeDirectoryOverride: home,
+        binaryProbe: _fixtureInstalled,
+      );
+
+      // First attach Claude Code with an explicit gateway access key.
+      final initialPlan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.claudeCode,
+          mode: AiClientMode.gateway,
+          model: 'claude-sonnet-4-5',
+          gatewayRunning: true,
+          gatewayProtocol: 'anthropic',
+          gatewayPort: 3426,
+          gatewayAccessKey: 'ak-synthetic-saved-gw-key-9999',
+        ),
+      );
+      expect(initialPlan.canApply, isTrue);
+      await integrator.apply(initialPlan);
+
+      // Re-previewing after restart (gatewayAccessKey == null) on same port succeeds
+      // and keeps the original key while redacting it in preview output.
+      final reusedPlan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.claudeCode,
+          mode: AiClientMode.gateway,
+          model: 'claude-opus-4-6',
+          slotModels: {'opus': 'claude-opus-4-6'},
+          gatewayRunning: true,
+          gatewayProtocol: 'anthropic',
+          gatewayPort: 3426,
+          gatewayAccessKey: null,
+        ),
+      );
+      expect(reusedPlan.canApply, isTrue);
+      expect(reusedPlan.files.single.afterRedacted, isNot(contains('ak-synthetic-saved-gw-key-9999')));
+      await integrator.apply(reusedPlan);
+      final settings = File('${home.path}${Platform.pathSeparator}.claude${Platform.pathSeparator}settings.json').readAsStringSync();
+      expect(settings, contains('ak-synthetic-saved-gw-key-9999'));
+      expect(settings, contains('claude-opus-4-6'));
+
+      // Changing to a different port with null key must still block with missingGatewayKey.
+      final wrongPortPlan = await integrator.preview(
+        const AiClientApplyRequest(
+          client: AiCliClient.claudeCode,
+          mode: AiClientMode.gateway,
+          model: 'claude-opus-4-6',
+          gatewayRunning: true,
+          gatewayProtocol: 'anthropic',
+          gatewayPort: 4444,
+          gatewayAccessKey: null,
+        ),
+      );
+      expect(wrongPortPlan.canApply, isFalse);
+      expect(wrongPortPlan.blockingIssue, AiClientConflictKind.missingGatewayKey);
+    },
+  );
+
+  testWidgets(
+    'UX polish: nested route picker, mask_restore persistence, stay on tab when switching, cloud preset hint and Claude slots dialog',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1100, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final home = Directory.systemTemp.createTempSync('ackwrap_ux_polish_ui_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final sep = Platform.pathSeparator;
+      final codexSess = File(
+        '${home.path}$sep.codex${sep}sessions${sep}2026${sep}12${sep}rollout-ux.jsonl',
+      )..parent.createSync(recursive: true);
+      codexSess.writeAsStringSync(
+        '${jsonEncode({'type': 'session_meta', 'payload': {'id': 'ux-sess-1', 'cwd': '/work/demo'}})}\n'
+        '${jsonEncode({'type': 'event_msg', 'payload': {'type': 'user_message', 'message': 'UX test thread'}})}\n',
+      );
+
+      String activeSource = 'p1';
+      String? activeModel = 'gpt-5';
+      Map<String, dynamic> privacy = {
+        'enabled': true,
+        'action': 'mask_restore',
+        'builtin_api_keys': true,
+        'builtin_private_keys': false,
+        'builtin_email_phone': true,
+        'custom_rules': [],
+      };
+      int switchCalls = 0;
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        final req = body is Map ? Map<String, dynamic>.from(body) : const <String, dynamic>{};
+        if (route == ManagementRoute.getAiHistory) {
+          return {'days': [], 'recent': [], 'by_client': []};
+        }
+        if (route == ManagementRoute.postAiHistory) {
+          if (req['view'] == 'sessions') {
+            return {'sessions': {'total': 0, 'unassigned': 0, 'items': [], 'summary': {}}};
+          }
+          return {'recent': []};
+        }
+        if (route == ManagementRoute.postAiSwitch) {
+          switchCalls++;
+          activeSource = req['source'] as String? ?? activeSource;
+          activeModel = req['model'] as String?;
+        } else if (route == ManagementRoute.postAiWorkspace &&
+            req['action'] == 'privacy_settings') {
+          privacy = Map<String, dynamic>.from(req['privacy'] as Map);
+        }
+        return {
+          'available': true,
+          'running': true,
+          'instance': 'inst-ux',
+          'switch_revision': 'rev-$switchCalls',
+          'port': 3426,
+          'protocol': 'openai',
+          'source': activeSource,
+          'model': ?activeModel,
+          'workspace': {
+            'providers': [
+              {
+                'id': 'p1',
+                'name': 'OpenAI',
+                'protocol': 'openai',
+                'base_url': 'https://api.openai.com/v1',
+                'enabled': true,
+                'has_key': true,
+                'models': ['gpt-5', 'claude-opus-4-6'],
+              },
+            ],
+            'routes': [
+              {
+                'id': 'r_child',
+                'name': 'Child Group',
+                'strategy': 'priority',
+                'members': [
+                  {'provider': 'p1', 'model': 'gpt-5', 'weight': 1},
+                ],
+              },
+              {
+                'id': 'r_parent',
+                'name': 'Nested Parent Group',
+                'strategy': 'priority',
+                'members': [
+                  {'route': 'r_child', 'weight': 1},
+                ],
+              },
+            ],
+            'settings': {
+              'retention_days': 30,
+              'privacy': privacy,
+            },
+          },
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.light),
+          home: Scaffold(
+            body: AiWorkbenchPage(
+              call: call,
+              clientIntegrator: AiClientIntegrator(
+                homeDirectoryOverride: home,
+                binaryProbe: _fixtureInstalled,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Nested route group is selectable in global model picker and switching while running stays on Overview tab.
+      await tester.tap(find.byKey(const ValueKey('ai-overview-quick-switch')));
+      await tester.pumpAndSettle();
+      final nestedTile = find.byKey(const ValueKey('ai-picker-route-r_parent'));
+      expect(nestedTile, findsOneWidget);
+      await tester.tap(nestedTile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.aiSwitch).last);
+      await tester.pumpAndSettle();
+      expect(switchCalls, 1);
+      expect(activeSource, 'r_parent');
+      // Still on Overview tab (quick switch button remains visible, did not force-jump to Clients tab).
+      expect(find.byKey(const ValueKey('ai-overview-quick-switch')), findsOneWidget);
+
+      // 2. Privacy card preserves saved mask_restore mode on open and displays unsaved badge when edited.
+      await tester.tap(find.byKey(const ValueKey('ai-tab-settings')));
+      await tester.pumpAndSettle();
+      final maskChoice = tester.widget<AckwrapChoice>(
+        find.byKey(const ValueKey('ai-privacy-mode-mask-restore')),
+      );
+      expect(maskChoice.selected, isTrue);
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-privacy-api-keys')));
+      await tester.tap(find.byKey(const ValueKey('ai-privacy-api-keys')));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.aiUnsavedChanges), findsOneWidget);
+
+      // 3. Local sessions toggle persists across tab switches.
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-sessions')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-sessions')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-local-sessions-enable')));
+      await tester.tap(find.byKey(const ValueKey('ai-local-sessions-enable')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-local-session-ux-sess-1')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-overview')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-overview')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-sessions')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-sessions')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-local-session-ux-sess-1')), findsOneWidget);
+
+      // 4. Vertex AI preset shows cloud account + URL placeholder guidance.
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-providers')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-providers')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.aiProviderAdd));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-preset-gcp_vertex')));
+      await tester.tap(find.byKey(const ValueKey('ai-preset-gcp_vertex')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-preset-cloud-hint')), findsOneWidget);
+      await tester.tap(find.text(strings.cancel));
+      await tester.pumpAndSettle();
+
+      // 5. Claude Code configure dialog exposes Opus/Sonnet/Haiku slots & optional named gateway key field.
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-clients')));
+      await tester.tap(find.byKey(const ValueKey('ai-tab-clients')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-cli-config-claude')));
+      await tester.tap(find.byKey(const ValueKey('ai-cli-config-claude')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-cli-gateway-key-input')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ai-cli-dialog-slot-opus')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ai-cli-dialog-slot-sonnet')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ai-cli-dialog-slot-haiku')), findsOneWidget);
+      await tester.tap(find.text(strings.aiCancel));
+      await tester.pumpAndSettle();
+
+      // 6. Wide layout keeps refresh button pinned on the top-right row; narrow layout collapses to single row with menu popup.
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-overview')));
+      await tester.pumpAndSettle();
+      final firstTabRect = tester.getRect(find.byKey(const ValueKey('ai-tab-overview')));
+      final refreshRect = tester.getRect(find.byKey(const ValueKey('ai-refresh-btn')));
+      expect(refreshRect.left, greaterThan(firstTabRect.right));
+      expect((refreshRect.top - firstTabRect.top).abs(), lessThan(12));
+      expect(find.byKey(const ValueKey('ai-nav-menu')), findsNothing);
+
+      tester.view.physicalSize = const Size(380, 840);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('ai-nav-menu')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-nav-menu')), findsOneWidget);
+      final narrowTabRect = tester.getRect(find.byKey(const ValueKey('ai-tab-overview')));
+      final narrowRefreshRect = tester.getRect(find.byKey(const ValueKey('ai-refresh-btn')));
+      expect((narrowRefreshRect.center.dy - narrowTabRect.center.dy).abs(), lessThan(8));
+      await tester.tap(find.byKey(const ValueKey('ai-nav-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-nav-menu-settings')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-privacy-card')), findsOneWidget);
+
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -704,6 +704,91 @@ class AiClientIntegrator {
     }
   }
 
+  String _existingGatewayKey(Directory home, AiCliClient client, int port) {
+    try {
+      switch (client) {
+        case AiCliClient.claudeCode:
+          final raw = _readRegularOrNull(_claudeSettingsFile(home));
+          if (raw == null) return '';
+          final map = _decodeJsonObjectOrEmpty(raw);
+          final env = map['env'] is Map ? map['env'] as Map : const {};
+          if (!_isLoopbackUrl(_str(env['ANTHROPIC_BASE_URL']), port: port)) {
+            return '';
+          }
+          final token = _str(env['ANTHROPIC_AUTH_TOKEN']);
+          return token.isNotEmpty ? token : _str(env['ANTHROPIC_API_KEY']);
+        case AiCliClient.codex:
+          final cfgRaw = _readRegularOrNull(_codexConfigFile(home));
+          final authRaw = _readRegularOrNull(_codexAuthFile(home));
+          if (cfgRaw == null || authRaw == null) return '';
+          final doc = CodexToml.parse(cfgRaw);
+          final values = doc.values;
+          final providerName = _str(values['model_provider']);
+          final providers = values['model_providers'];
+          final baseUrl = providerName.isEmpty
+              ? _str(values['base_url'])
+              : (providers is Map && providers[providerName] is Map
+                    ? _str((providers[providerName] as Map)['base_url'])
+                    : '');
+          if (!_isLoopbackUrl(baseUrl, port: port)) return '';
+          final auth = _decodeJsonObjectOrEmpty(authRaw);
+          return _str(auth['OPENAI_API_KEY']);
+        case AiCliClient.antigravity:
+          final raw = _readRegularOrNull(_agyLaunchFile(home));
+          if (raw == null) return '';
+          final map = _parseDotEnv(raw);
+          if (!_isLoopbackUrl(
+            map['GOOGLE_GEMINI_BASE_URL'] ?? '',
+            port: port,
+          )) {
+            return '';
+          }
+          return (map['GEMINI_API_KEY'] ?? '').trim();
+        case AiCliClient.openCode:
+          final raw = _readRegularOrNull(_openCodeConfigFile(home));
+          if (raw == null) return '';
+          final root = _decodeJsonObjectOrEmpty(raw);
+          final providers = root['provider'] is Map
+              ? root['provider'] as Map
+              : const {};
+          final managed = providers[managedCodexProvider] is Map
+              ? providers[managedCodexProvider] as Map
+              : null;
+          final options = managed?['options'] is Map
+              ? managed!['options'] as Map
+              : const {};
+          if (!_isLoopbackUrl(_str(options['baseURL']), port: port)) return '';
+          return _str(options['apiKey']);
+        case AiCliClient.claudeDesktop:
+          final raw = _readRegularOrNull(_claudeDesktopConfigFile(home));
+          if (raw == null) return '';
+          final root = _decodeJsonObjectOrEmpty(raw);
+          final managed = root[managedCodexProvider] is Map
+              ? root[managedCodexProvider] as Map
+              : null;
+          if (managed == null ||
+              !_isLoopbackUrl(_str(managed['baseUrl']), port: port)) {
+            return '';
+          }
+          return _str(managed['apiKey']);
+        case AiCliClient.cursorCli:
+          final raw = _readRegularOrNull(_cursorConfigFile(home));
+          if (raw == null) return '';
+          final root = _decodeJsonObjectOrEmpty(raw);
+          if (!_isLoopbackUrl(_str(root['apiBaseUrl']), port: port)) return '';
+          return _str(root['apiKey']);
+        case AiCliClient.copilotCli:
+          final raw = _readRegularOrNull(_copilotConfigFile(home));
+          if (raw == null) return '';
+          final root = _decodeJsonObjectOrEmpty(raw);
+          if (!_isLoopbackUrl(_str(root['baseUrl']), port: port)) return '';
+          return _str(root['apiKey']);
+      }
+    } catch (_) {
+      return '';
+    }
+  }
+
   Future<AiClientApplyPlan> preview(AiClientApplyRequest request) async {
     final home = resolveHomeDirectory();
     if (home == null) {
@@ -728,23 +813,29 @@ class AiClientIntegrator {
           !request.client.supportsGatewayProtocol(request.gatewayProtocol)) {
         blocking = AiClientConflictKind.protocolMismatch;
         conflicts.add(AiClientConflictKind.protocolMismatch);
-      } else if (request.gatewayAccessKey == null ||
-          request.gatewayAccessKey!.trim().isEmpty) {
-        blocking = AiClientConflictKind.missingGatewayKey;
-        conflicts.add(AiClientConflictKind.missingGatewayKey);
       } else {
-        resolvedBaseUrl = switch (request.client) {
-          AiCliClient.codex ||
-          AiCliClient.openCode ||
-          AiCliClient.cursorCli ||
-          AiCliClient.copilotCli =>
-            'http://127.0.0.1:${request.gatewayPort}/v1',
-          AiCliClient.claudeCode || AiCliClient.claudeDesktop =>
-            'http://127.0.0.1:${request.gatewayPort}',
-          AiCliClient.antigravity =>
-            'http://127.0.0.1:${request.gatewayPort}/agy',
-        };
-        resolvedKey = request.gatewayAccessKey!.trim();
+        final providedKey = (request.gatewayAccessKey ?? '').trim();
+        final effectiveKey = providedKey.isNotEmpty
+            ? providedKey
+            : _existingGatewayKey(home, request.client, request.gatewayPort!);
+        if (effectiveKey.isEmpty) {
+          blocking = AiClientConflictKind.missingGatewayKey;
+          conflicts.add(AiClientConflictKind.missingGatewayKey);
+        } else {
+          resolvedBaseUrl = switch (request.client) {
+            AiCliClient.codex ||
+            AiCliClient.openCode ||
+            AiCliClient.cursorCli ||
+            AiCliClient.copilotCli =>
+              'http://127.0.0.1:${request.gatewayPort}/v1',
+            AiCliClient.claudeCode ||
+            AiCliClient.claudeDesktop =>
+              'http://127.0.0.1:${request.gatewayPort}',
+            AiCliClient.antigravity =>
+              'http://127.0.0.1:${request.gatewayPort}/agy',
+          };
+          resolvedKey = effectiveKey;
+        }
       }
     } else if (request.mode == AiClientMode.direct) {
       resolvedBaseUrl = _validateAndNormalizeBaseUrl(

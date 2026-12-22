@@ -72,11 +72,13 @@ class _ProviderEditorState extends State<_ProviderEditor> {
           _rows(old?['accounts']).first['kind'] == 'api_key');
   AiPresetCategory? _presetCategory;
   String? _selectedPresetId;
+  AiProviderPreset? _selectedPreset;
   List<Map<String, Object?>>? _presetCatalog;
 
   void _applyPreset(AiProviderPreset preset) {
     setState(() {
       _selectedPresetId = preset.id;
+      _selectedPreset = preset;
       protocol = preset.protocol;
       name.text = preset.name;
       address.text = preset.baseUrl;
@@ -278,6 +280,20 @@ class _ProviderEditorState extends State<_ProviderEditor> {
               ),
           ],
         ),
+        if (_selectedPreset != null &&
+            (_selectedPreset!.recommendedAccountKind.isNotEmpty ||
+                _selectedPreset!.hasUrlPlaceholder))
+          AckwrapNotice(
+            key: const ValueKey('ai-preset-cloud-hint'),
+            message: [
+              if (_selectedPreset!.hasUrlPlaceholder)
+                strings.aiCloudUrlPlaceholderHint,
+              if (_selectedPreset!.recommendedAccountKind.isNotEmpty)
+                strings.aiCloudAccountSetupHint(
+                  _accountKindLabel(_selectedPreset!.recommendedAccountKind),
+                ),
+            ].join(' '),
+          ),
         advancedTextField(
           strings.aiAddress,
           address,

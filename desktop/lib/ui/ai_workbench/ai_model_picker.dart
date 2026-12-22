@@ -33,6 +33,30 @@ class AiModelSelection {
       isRoute ? 'route:$routeId' : '${providerId ?? 'custom'}:$modelId';
 }
 
+bool _isRouteEnabled(
+  List<_Row> routes,
+  List<_Row> providers,
+  _Row routeItem, [
+  Set<String>? seen,
+]) {
+  final visited = seen ?? <String>{};
+  final id = routeItem['id'] as String? ?? '';
+  if (id.isNotEmpty && !visited.add(id)) return false;
+  final members = _rows(routeItem['members']);
+  if (members.isEmpty) return false;
+  return members.every((m) {
+    final childRouteId = m['route'] as String? ?? '';
+    if (childRouteId.isNotEmpty) {
+      final child = routes.where((r) => r['id'] == childRouteId).firstOrNull;
+      return child != null &&
+          _isRouteEnabled(routes, providers, child, {...visited});
+    }
+    return providers.any(
+      (p) => p['id'] == m['provider'] && p['enabled'] == true,
+    );
+  });
+}
+
 enum _ModelPickerSort { grouped, cheapest, largestContext }
 
 class AiModelPickerTrigger extends StatelessWidget {
@@ -547,13 +571,7 @@ class _AiModelPickerDialogState extends State<_AiModelPickerDialog> {
     final fav = _favorites.contains(key);
     final members = _rows(r['members']);
     final selected = widget.initialValue == key || widget.initialValue == id;
-    final enabled =
-        members.isNotEmpty &&
-        members.every(
-          (m) => widget.providers.any(
-            (p) => p['id'] == m['provider'] && p['enabled'] == true,
-          ),
-        );
+    final enabled = _isRouteEnabled(widget.routes, widget.providers, r);
     return ListTile(
       key: ValueKey(
         recent ? 'ai-picker-recent-route-$id' : 'ai-picker-route-$id',

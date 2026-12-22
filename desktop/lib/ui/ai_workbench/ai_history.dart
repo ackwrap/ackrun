@@ -362,6 +362,7 @@ class _AiRequests extends StatefulWidget {
     this.onClearFilter,
     this.window = 7,
     this.onWindow,
+    this.onOpenSession,
   });
   final List<_Row> rows;
   final VoidCallback? onAll;
@@ -372,6 +373,7 @@ class _AiRequests extends StatefulWidget {
   final String filter;
   final VoidCallback? previous, next, onToggleFailed, onClearFilter;
   final ValueChanged<int>? onWindow;
+  final ValueChanged<String>? onOpenSession;
   @override
   State<_AiRequests> createState() => _AiRequestsState();
 }
@@ -434,7 +436,7 @@ class _AiRequestsState extends State<_AiRequests> {
                   _detailRow(strings.aiCredentials, r['key_name'] as String),
                 if ((r['protocol'] as String? ?? '').isNotEmpty)
                   _detailRow(strings.aiProtocol, r['protocol'] as String),
-                _detailRow('Path', '${r['path'] ?? ''}'),
+                _detailRow(strings.aiRequestPath, '${r['path'] ?? ''}'),
                 if ((r['route'] as String? ?? '').isNotEmpty)
                   _detailRow(strings.aiRouting, r['route'] as String),
                 _detailRow(strings.aiProviders, '${r['provider'] ?? ''}'),
@@ -513,6 +515,16 @@ class _AiRequestsState extends State<_AiRequests> {
           ),
         ),
         actions: [
+          if (r['session_key'] case final String sessionId
+              when sessionId.isNotEmpty && widget.onOpenSession != null)
+            TextButton(
+              key: const ValueKey('ai-request-open-session'),
+              onPressed: () {
+                Navigator.pop(d);
+                widget.onOpenSession!(sessionId);
+              },
+              child: Text(strings.aiViewSessionRequests),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(d),
             child: Text(strings.aiClose),

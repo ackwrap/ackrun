@@ -251,23 +251,8 @@ extension _Library on _AiWorkbenchPageState {
     );
   }
 
-  bool _routeEnabled(_Row routeItem, [Set<String>? seen]) {
-    final visited = seen ?? <String>{};
-    final id = routeItem['id'] as String? ?? '';
-    if (id.isNotEmpty && !visited.add(id)) return false;
-    final members = _rows(routeItem['members']);
-    if (members.isEmpty) return false;
-    return members.every((m) {
-      final childRouteId = m['route'] as String? ?? '';
-      if (childRouteId.isNotEmpty) {
-        final child = routes.where((r) => r['id'] == childRouteId).firstOrNull;
-        return child != null && _routeEnabled(child, {...visited});
-      }
-      return providers.any(
-        (p) => p['id'] == m['provider'] && p['enabled'] == true,
-      );
-    });
-  }
+  bool _routeEnabled(_Row routeItem, [Set<String>? seen]) =>
+      _isRouteEnabled(routes, providers, routeItem, seen);
 
   Widget _libraryRow(_Row item, bool route) {
     final t = AckwrapTokens.of(context);
@@ -423,18 +408,21 @@ extension _Library on _AiWorkbenchPageState {
                       : Icons.play_arrow_rounded,
                   onPressed: _busy || !enabled ? null : () => _activate(item),
                 ),
-              _aiAction(
-                label: strings.aiEdit,
-                icon: Icons.edit_outlined,
-                onPressed: locked
-                    ? null
-                    : () {
-                        if (route) {
-                          _openRoute(item);
-                        } else {
-                          _openProvider(item);
-                        }
-                      },
+              Tooltip(
+                message: locked ? strings.aiActiveLock : '',
+                child: _aiAction(
+                  label: strings.aiEdit,
+                  icon: Icons.edit_outlined,
+                  onPressed: locked
+                      ? null
+                      : () {
+                          if (route) {
+                            _openRoute(item);
+                          } else {
+                            _openProvider(item);
+                          }
+                        },
+                ),
               ),
               if (!route)
                 _aiAction(
@@ -449,20 +437,27 @@ extension _Library on _AiWorkbenchPageState {
                       : () => _testProvider(id),
                 ),
               if (!route)
-                _aiAction(
-                  label: enabled ? strings.aiDisable : strings.aiEnable,
-                  onPressed: locked
-                      ? null
-                      : () => _send(
-                          ManagementRoute.postAiWorkspace,
-                          body: {
-                            'action': 'provider',
-                            'provider': {...item, 'enabled': !enabled},
-                          },
-                        ),
+                Tooltip(
+                  message: locked ? strings.aiActiveLock : '',
+                  child: _aiAction(
+                    label: enabled ? strings.aiDisable : strings.aiEnable,
+                    onPressed: locked
+                        ? null
+                        : () => _send(
+                            ManagementRoute.postAiWorkspace,
+                            body: {
+                              'action': 'provider',
+                              'provider': {...item, 'enabled': !enabled},
+                            },
+                          ),
+                  ),
                 ),
               IconButton(
-                tooltip: referenced ? strings.aiInGroup : strings.aiRemove,
+                tooltip: locked
+                    ? strings.aiActiveLock
+                    : referenced
+                    ? strings.aiInGroup
+                    : strings.aiRemove,
                 onPressed: locked || referenced
                     ? null
                     : () => _remove(item, route),

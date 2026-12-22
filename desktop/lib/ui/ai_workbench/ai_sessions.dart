@@ -78,11 +78,28 @@ extension _ConversationReports on _AiWorkbenchPageState {
   }
 
   Widget _localSessionsSection() => _AiLocalSessionsCard(
-    scan: (query) => scanLocalNativeSessions(
-      homeDirectoryOverride: _integrator.resolveHomeDirectory(),
-      query: query,
-      untitled: strings.aiSessionUntitled,
-    ),
+    enabled: _localSessionsEnabled,
+    query: _localSessionsQuery,
+    items: _localSessionsItems,
+    onToggle: (v) => _updateState(() {
+      _localSessionsEnabled = v;
+      _localSessionsItems = v
+          ? scanLocalNativeSessions(
+              homeDirectoryOverride: _integrator.resolveHomeDirectory(),
+              untitled: strings.aiSessionUntitled,
+            )
+          : const [];
+      if (!v) _localSessionsQuery = '';
+    }),
+    onQueryChanged: (q) => _updateState(() => _localSessionsQuery = q),
+    onRefresh: () => _updateState(() {
+      if (!_localSessionsEnabled) return;
+      _localSessionsItems = scanLocalNativeSessions(
+        homeDirectoryOverride: _integrator.resolveHomeDirectory(),
+        untitled: strings.aiSessionUntitled,
+      );
+    }),
+    onCopyId: (id) => _copy(id, strings.aiSessionIdCopied),
   );
 
   void _sessionPage({int step = 0, String? client, String? project}) {
@@ -602,18 +619,38 @@ class _SessionTrend extends StatelessWidget {
 }
 
 class _AiLocalSessionsCard extends StatefulWidget {
-  const _AiLocalSessionsCard({required this.scan});
+  const _AiLocalSessionsCard({
+    required this.enabled,
+    required this.query,
+    required this.items,
+    required this.onToggle,
+    required this.onQueryChanged,
+    required this.onRefresh,
+    required this.onCopyId,
+  });
 
-  final List<AiLocalSessionEntry> Function(String query) scan;
+  final bool enabled;
+  final String query;
+  final List<AiLocalSessionEntry> items;
+  final ValueChanged<bool> onToggle;
+  final ValueChanged<String> onQueryChanged;
+  final VoidCallback onRefresh;
+  final ValueChanged<String> onCopyId;
 
   @override
   State<_AiLocalSessionsCard> createState() => _AiLocalSessionsCardState();
 }
 
 class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
-  bool _enabled = false;
-  final _query = TextEditingController();
-  List<AiLocalSessionEntry> _items = const [];
+  late final _query = TextEditingController(text: widget.query);
+
+  @override
+  void didUpdateWidget(covariant _AiLocalSessionsCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.query != widget.query && _query.text != widget.query) {
+      _query.text = widget.query;
+    }
+  }
 
   @override
   void dispose() {
@@ -621,29 +658,22 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
     super.dispose();
   }
 
-  void _refresh() {
-    if (!_enabled) return;
-    setState(() {
-      _items = widget.scan('');
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    final visible = filterLocalSessions(_items, _query.text);
+    final visible = filterLocalSessions(widget.items, widget.query);
     final shown = visible.take(20).toList();
     return AdvancedToolSection(
       key: const ValueKey('ai-local-sessions-card'),
       title: strings.aiLocalSessionsTitle,
       description: strings.aiLocalSessionsHint,
       actions: [
-        if (_enabled)
+        if (widget.enabled)
           _aiAction(
             key: const ValueKey('ai-local-sessions-scan'),
             label: strings.aiLocalSessionsScan,
             icon: Icons.refresh_rounded,
-            onPressed: _refresh,
+            onPressed: widget.onRefresh,
           ),
       ],
       child: Column(
@@ -653,26 +683,34 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
           _aiSwitch(
             context,
             key: const ValueKey('ai-local-sessions-enable'),
-            value: _enabled,
-            onChanged: (v) {
-              setState(() {
-                _enabled = v;
-                _items = v ? widget.scan('') : const [];
-                if (!v) _query.clear();
-              });
-            },
+            value: widget.enabled,
+            onChanged: widget.onToggle,
             title: Text(strings.aiLocalSessionsEnable),
           ),
-          if (_enabled) ...[
+          if (widget.enabled) ...[
             TextField(
               key: const ValueKey('ai-local-sessions-search'),
               controller: _query,
-              onChanged: (_) => setState(() {}),
+              onChanged: widget.onQueryChanged,
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
                 hintText: strings.aiLocalSessionsSearch,
+                suffixIcon: widget.query.isEmpty
+                    ? null
+                    : IconButton(
+                        onPressed: () {
+                          _query.clear();
+                          widget.onQueryChanged('');
+                        },
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      ),
               ),
             ),
+            if (visible.length > shown.length)
+              Text(
+                strings.aiLocalSessionsCount(shown.length, visible.length),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             if (visible.isEmpty)
               Text(strings.aiLocalSessionsEmpty)
             else
@@ -684,32 +722,47 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                     border: Border.all(color: t.line),
                     borderRadius: BorderRadius.circular(t.radiusSmall),
                   ),
-                  child: Column(
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
                     children: [
-                      Text(
-                        item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          _tag(context, _sessionClientLabel(item.client)),
-                          if (item.projectName.isNotEmpty)
-                            _tag(context, item.projectName),
-                          Text(
-                            MaterialLocalizations.of(context).formatShortDate(
-                              DateTime.fromMillisecondsSinceEpoch(
-                                item.updatedAtMs,
-                              ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 4,
+                          children: [
+                            Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall,
                             ),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                _tag(context, _sessionClientLabel(item.client)),
+                                if (item.projectName.isNotEmpty)
+                                  _tag(context, item.projectName),
+                                Text(
+                                  MaterialLocalizations.of(context)
+                                      .formatShortDate(
+                                        DateTime.fromMillisecondsSinceEpoch(
+                                          item.updatedAtMs,
+                                        ),
+                                      ),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        key: ValueKey('ai-local-session-copy-${item.sessionId}'),
+                        tooltip: strings.aiCopySessionId,
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        onPressed: () => widget.onCopyId(item.sessionId),
                       ),
                     ],
                   ),

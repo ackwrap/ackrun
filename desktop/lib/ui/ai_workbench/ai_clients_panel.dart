@@ -651,20 +651,17 @@ extension _CliIntegrations on _AiWorkbenchPageState {
       nextModel = picked.modelId;
     }
 
-    // If gateway is running and has key, quick-apply via gateway; otherwise
-    // open the full dialog prefilled with the selected model so the user can
-    // start/re-issue key or supply direct credentials.
-    final canGateway =
-        running &&
-        _key != null &&
-        _key!.isNotEmpty &&
-        status.client.supportsGatewayProtocol(_runningProtocol);
+    // If gateway is running and has key (or can reuse the existing gateway key
+    // already stored for this port), quick-apply via gateway; otherwise open
+    // the full dialog prefilled with the selected model so the user can paste
+    // a named gateway key or supply direct credentials.
+    final canGateway = _canQuickGateway(status);
     if (!canGateway) {
       if (!picked.isCustom && slotKey == null) {
-        _updateState(
-          () => _error = running
-              ? strings.aiCliConflictMissingKey
-              : strings.aiStartHint,
+        await _openCliConfigureDialog(
+          status,
+          overrideModel: nextModel,
+          overrideSlots: nextSlots,
         );
         return;
       }
@@ -692,13 +689,15 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     );
   }
 
+  bool _canQuickGateway(AiClientStatus status) =>
+      running &&
+      status.client.supportsGatewayProtocol(_runningProtocol) &&
+      ((_key != null && _key!.isNotEmpty) ||
+          (status.detectedMode == AiClientDetectedMode.gateway &&
+              status.dependsOnGateway(_runningPort)));
+
   Future<void> _quickChangeEffort(AiClientStatus status, String effort) async {
-    final canGateway =
-        running &&
-        _key != null &&
-        _key!.isNotEmpty &&
-        status.client.supportsGatewayProtocol(_runningProtocol);
-    if (!canGateway) {
+    if (!_canQuickGateway(status)) {
       await _openCliConfigureDialog(status, overrideEffort: effort);
       return;
     }
@@ -734,12 +733,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
       );
       return;
     }
-    final canGateway =
-        running &&
-        _key != null &&
-        _key!.isNotEmpty &&
-        status.client.supportsGatewayProtocol(_runningProtocol);
-    if (!canGateway) {
+    if (!_canQuickGateway(status)) {
       await _openCliConfigureDialog(status);
       return;
     }
@@ -1218,6 +1212,7 @@ class _SaveProfileDialog extends StatefulWidget {
 class _SaveProfileDialogState extends State<_SaveProfileDialog> {
   final _name = TextEditingController();
   final _desc = TextEditingController();
+  bool _invalid = false;
 
   @override
   void dispose() {
@@ -1236,11 +1231,12 @@ class _SaveProfileDialogState extends State<_SaveProfileDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
+          if (_invalid) AckwrapNotice(message: strings.aiRequired, isError: true),
           advancedTextField(
             strings.aiName,
             _name,
             key: const ValueKey('ai-profile-name-input'),
-            hint: '开发模式 / 省钱模式 / 高性能模式',
+            hint: strings.aiProfileNameHint,
             enabled: true,
           ),
           advancedTextField(strings.aiProfileDesc, _desc, enabled: true),
@@ -1256,9 +1252,11 @@ class _SaveProfileDialogState extends State<_SaveProfileDialog> {
         key: const ValueKey('ai-profile-save-submit'),
         onPressed: () {
           final n = _name.text.trim();
-          if (n.isNotEmpty) {
-            Navigator.pop(context, (name: n, desc: _desc.text.trim()));
+          if (n.isEmpty) {
+            setState(() => _invalid = true);
+            return;
           }
+          Navigator.pop(context, (name: n, desc: _desc.text.trim()));
         },
         child: Text(strings.aiSave),
       ),
@@ -1326,6 +1324,7 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
         : '',
   );
   final _apiKey = TextEditingController();
+  final _gatewayKey = TextEditingController();
   late final _model = TextEditingController(
     text: widget.activeModel.isNotEmpty
         ? widget.activeModel
@@ -1358,6 +1357,7 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
     super.initState();
     _baseUrl.addListener(_invalidatePreview);
     _apiKey.addListener(_invalidatePreview);
+    _gatewayKey.addListener(_invalidatePreview);
     _model.addListener(_invalidatePreview);
   }
 
@@ -1365,12 +1365,19 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
   void dispose() {
     _baseUrl.removeListener(_invalidatePreview);
     _apiKey.removeListener(_invalidatePreview);
+    _gatewayKey.removeListener(_invalidatePreview);
     _model.removeListener(_invalidatePreview);
     _baseUrl.dispose();
     _apiKey.dispose();
+    _gatewayKey.dispose();
     _model.dispose();
     super.dispose();
   }
+
+  bool get _canReuseExistingGatewayKey =>
+      widget.gatewayRunning &&
+      widget.status.detectedMode == AiClientDetectedMode.gateway &&
+      widget.status.dependsOnGateway(widget.gatewayPort);
 
   Future<void> _generatePreview() async {
     setState(() {
@@ -1379,6 +1386,9 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
       _plan = null;
     });
     try {
+      final effectiveGatewayKey = _gatewayKey.text.trim().isNotEmpty
+          ? _gatewayKey.text.trim()
+          : widget.gatewayAccessKey;
       final plan = await widget.integrator.preview(
         AiClientApplyRequest(
           client: widget.status.client,
@@ -1391,7 +1401,7 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
           gatewayRunning: widget.gatewayRunning,
           gatewayProtocol: widget.gatewayProtocol,
           gatewayPort: widget.gatewayPort,
-          gatewayAccessKey: widget.gatewayAccessKey,
+          gatewayAccessKey: effectiveGatewayKey,
         ),
       );
       if (mounted) setState(() => _plan = plan);
@@ -1503,6 +1513,23 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
                   secret: true,
                 ),
               ],
+              if (_mode == AiClientMode.gateway &&
+                  (widget.gatewayAccessKey == null ||
+                      widget.gatewayAccessKey!.trim().isEmpty)) ...[
+                if (_canReuseExistingGatewayKey)
+                  Text(
+                    strings.aiCliGatewayKeyReused,
+                    key: const ValueKey('ai-cli-gateway-key-reused'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                advancedTextField(
+                  strings.aiCliGatewayKeyOptional,
+                  _gatewayKey,
+                  key: const ValueKey('ai-cli-gateway-key-input'),
+                  enabled: !_busy,
+                  secret: true,
+                ),
+              ],
               if (_mode != AiClientMode.official) ...[
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -1557,6 +1584,50 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
                             _effort = v;
                             _plan = null;
                           }),
+                  ),
+                if (widget.status.client == AiCliClient.claudeCode)
+                  AckwrapFormColumns(
+                    columns: 3,
+                    minViewportWidth: 0,
+                    minColumnWidth: 140,
+                    children: [
+                      for (final slot in const ['opus', 'sonnet', 'haiku'])
+                        AckwrapField(
+                          label:
+                              '${slot[0].toUpperCase()}${slot.substring(1)}',
+                          child: AiModelPickerTrigger(
+                            key: ValueKey('ai-cli-dialog-slot-$slot'),
+                            compact: true,
+                            label: _slots[slot] ?? '',
+                            placeholder: strings.aiPickerSelectModel,
+                            enabled: !_busy,
+                            onTap: () async {
+                              final picked = await showAiModelPicker(
+                                context,
+                                providers: widget.providers,
+                                routes: widget.routes,
+                                providerTests: widget.providerTests,
+                                favorites: widget.favorites,
+                                recentKeys: widget.recentKeys,
+                                onToggleFavorite: widget.onToggleFavorite,
+                                allowRoutes: false,
+                                initialValue: _slots[slot],
+                                title:
+                                    '${widget.status.client.displayName} · ${slot.toUpperCase()}',
+                              );
+                              if (picked != null && mounted) {
+                                if (!picked.isCustom) {
+                                  widget.onRecent(picked.uniqueKey);
+                                }
+                                setState(() {
+                                  _slots[slot] = picked.modelId;
+                                  _plan = null;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                    ],
                   ),
               ],
               if (_error != null)

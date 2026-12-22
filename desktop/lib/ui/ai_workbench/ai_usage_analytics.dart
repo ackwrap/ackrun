@@ -377,6 +377,8 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
                                     ? widget.keyName(key)
                                     : _dim == _UsageDimension.account
                                     ? widget.accountName(key)
+                                    : _dim == _UsageDimension.client
+                                    ? _sessionClientLabel(key)
                                     : key,
                                 style: Theme.of(context).textTheme.titleSmall,
                                 overflow: TextOverflow.ellipsis,

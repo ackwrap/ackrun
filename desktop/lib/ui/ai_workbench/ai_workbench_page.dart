@@ -395,6 +395,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   String _providerSearch = '';
   String _modelSearch = '';
   bool _modelOnlyFav = false;
+  bool _localSessionsEnabled = false;
+  String _localSessionsQuery = '';
+  List<AiLocalSessionEntry> _localSessionsItems = const [];
   String _environment = 'native';
   List<String> _distributions = const [];
   AiClientIntegrator? _wslIntegrator;
@@ -742,6 +745,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       _resourceNotice = null;
       _sessionProject = '';
       _sessionClient = '';
+      _localSessionsEnabled = false;
+      _localSessionsQuery = '';
+      _localSessionsItems = const [];
       _compactionsOnly = false;
       _prefsLoaded = false;
       _favoriteModels.clear();
@@ -950,7 +956,14 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               model != null && model != _status['model']) {
             throw ApiException(strings.aiModelsChanged);
           }
-          setState(() => _tab = _Tab.clients);
+          if (!initialRunning) {
+            setState(() => _tab = _Tab.clients);
+          } else {
+            AckwrapToastHost.show(
+              context,
+              '${strings.aiSwitch} · $_destination',
+            );
+          }
           return true;
         },
       ),
@@ -1033,6 +1046,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   Widget _navigation() {
+    final t = AckwrapTokens.of(context);
     final items = [
       (strings.aiOverview, Icons.space_dashboard_outlined),
       (strings.aiClients, Icons.terminal_rounded),
@@ -1045,32 +1059,104 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       (strings.aiHistory, Icons.receipt_long_outlined),
       (strings.aiGatewaySettings, Icons.settings_outlined),
     ];
-    return Wrap(
-      spacing: 12,
-      runSpacing: 8,
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    Widget tabStrip({required bool wrap}) => AckwrapTabStrip(
+      selected: _tab.index,
+      wrap: wrap,
       children: [
-        AckwrapTabStrip(
-          selected: _tab.index,
-          children: [
-            for (final tab in _Tab.values)
-              AckwrapChoice(
-                key: ValueKey('ai-tab-${tab.name}'),
-                label: items[tab.index].$1,
-                icon: items[tab.index].$2,
-                selected: _tab == tab,
-                tab: true,
-                onPressed: () => _go(tab),
-              ),
-          ],
-        ),
-        _aiAction(
-          label: strings.aiRefresh,
-          icon: Icons.refresh,
-          onPressed: _busy || widget.call == null ? null : _refresh,
-        ),
+        for (final tab in _Tab.values)
+          AckwrapChoice(
+            key: ValueKey('ai-tab-${tab.name}'),
+            label: items[tab.index].$1,
+            icon: items[tab.index].$2,
+            selected: _tab == tab,
+            tab: true,
+            onPressed: () => _go(tab),
+          ),
       ],
+    );
+    final refreshButton = _aiAction(
+      key: const ValueKey('ai-refresh-btn'),
+      variant: AckwrapButtonVariant.ghost,
+      label: strings.aiRefresh,
+      icon: Icons.refresh_rounded,
+      onPressed: _busy || widget.call == null ? null : _refresh,
+    );
+    final menuButton = PopupMenuButton<_Tab>(
+      key: const ValueKey('ai-nav-menu'),
+      tooltip: strings.more,
+      initialValue: _tab,
+      onSelected: _go,
+      itemBuilder: (context) => [
+        for (final tab in _Tab.values)
+          PopupMenuItem<_Tab>(
+            key: ValueKey('ai-nav-menu-${tab.name}'),
+            value: tab,
+            child: Row(
+              spacing: 10,
+              children: [
+                Icon(
+                  items[tab.index].$2,
+                  size: 16,
+                  color: _tab == tab ? t.accent : t.secondary,
+                ),
+                Expanded(
+                  child: Text(
+                    items[tab.index].$1,
+                    style: _tab == tab
+                        ? TextStyle(
+                            color: t.accent,
+                            fontWeight: FontWeight.w600,
+                          )
+                        : null,
+                  ),
+                ),
+                if (_tab == tab)
+                  Icon(Icons.check_rounded, size: 16, color: t.accent),
+              ],
+            ),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Icon(
+          Icons.keyboard_arrow_down_rounded,
+          size: 18,
+          color: t.secondary,
+        ),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final narrow = box.maxWidth < 680;
+        return Row(
+          spacing: 8,
+          crossAxisAlignment: narrow
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: narrow
+                  ? SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: tabStrip(wrap: false),
+                    )
+                  : tabStrip(wrap: true),
+            ),
+            Padding(
+              padding: EdgeInsets.only(top: narrow ? 0 : 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  Container(width: 1, height: 18, color: t.line),
+                  if (narrow) menuButton,
+                  refreshButton,
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1168,6 +1254,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             _AiRequests(
               rows: _rows(_history['recent']),
               onAll: () => _go(_Tab.history),
+              onOpenSession: (id) => _openHistoryFiltered('session', id),
             ),
           ],
           if (_tab == _Tab.providers) _library(false),
@@ -1239,6 +1326,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
               window: _period,
               onWindow: _changePeriod,
               failed: _failedOnly,
+              onOpenSession: (id) => _openHistoryFiltered('session', id),
               filter: _dimension.isEmpty
                   ? ''
                   : _dimension == 'session'
@@ -1414,8 +1502,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                   final isFav = _favoriteModels.contains(favKey);
                   final inP = _effectivePrice(spec, p, 'input');
                   final outP = _effectivePrice(spec, p, 'output');
-                  return Row(
-                    children: [
+                  return _itemWithActions(
+                    summary: [
                       IconButton(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(
@@ -1472,6 +1560,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                           ],
                         ),
                       ),
+                    ],
+                    actions: [
                       IconButton(
                         tooltip: strings.aiModelSpecEdit,
                         onPressed: _busy ? null : () => _openModelSpec(p, id),

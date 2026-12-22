@@ -57,6 +57,8 @@ class AiProviderPreset {
     this.defaultCacheReadPrice = 0,
     this.defaultCacheWritePrice = 0,
     this.requiresKey = true,
+    this.recommendedAccountKind = '',
+    this.hasUrlPlaceholder = false,
   });
 
   final String id;
@@ -70,6 +72,8 @@ class AiProviderPreset {
   final double defaultCacheReadPrice;
   final double defaultCacheWritePrice;
   final bool requiresKey;
+  final String recommendedAccountKind;
+  final bool hasUrlPlaceholder;
 }
 
 const List<AiProviderPreset> kAiProviderPresets = [
@@ -343,6 +347,8 @@ const List<AiProviderPreset> kAiProviderPresets = [
     protocol: 'openai',
     baseUrl: 'https://bedrock-mantle.us-east-1.api.aws/v1',
     requiresKey: false,
+    recommendedAccountKind: 'aws_sigv4',
+    hasUrlPlaceholder: true,
     models: [
       AiModelPreset(
         id: 'anthropic.claude-sonnet-4-5-20250929-v1:0',
@@ -360,6 +366,8 @@ const List<AiProviderPreset> kAiProviderPresets = [
     protocol: 'anthropic',
     baseUrl: 'https://bedrock-runtime.us-east-1.amazonaws.com',
     requiresKey: false,
+    recommendedAccountKind: 'aws_sigv4',
+    hasUrlPlaceholder: true,
     models: [
       AiModelPreset(
         id: 'anthropic.claude-sonnet-4-5-20250929-v1:0',
@@ -378,6 +386,8 @@ const List<AiProviderPreset> kAiProviderPresets = [
     baseUrl:
         'https://us-central1-aiplatform.googleapis.com/v1/projects/PROJECT_ID/locations/us-central1/publishers/google',
     requiresKey: false,
+    recommendedAccountKind: 'gcp_service_account',
+    hasUrlPlaceholder: true,
     models: [
       AiModelPreset(
         id: 'gemini-2.5-pro',
@@ -395,6 +405,7 @@ const List<AiProviderPreset> kAiProviderPresets = [
     protocol: 'openai',
     baseUrl: 'https://api.githubcopilot.com',
     requiresKey: false,
+    recommendedAccountKind: 'bearer_oauth',
     models: [
       AiModelPreset(
         id: 'gpt-5',

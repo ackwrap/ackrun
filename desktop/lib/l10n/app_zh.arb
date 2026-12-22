@@ -3295,5 +3295,33 @@
   "aiLocalSessionsEnable": "启用本机 CLI 会话标题索引",
   "aiLocalSessionsSearch": "搜索本机原生会话标题或项目…",
   "aiLocalSessionsScan": "立即扫描",
-  "aiLocalSessionsEmpty": "未找到匹配的本机原生会话。"
+  "aiLocalSessionsEmpty": "未找到匹配的本机原生会话。",
+  "aiUnsavedChanges": "有未保存的修改",
+  "aiRequestPath": "请求路径",
+  "aiViewSessionRequests": "查看该会话请求",
+  "aiProfileNameHint": "开发模式 / 省钱模式 / 高性能模式",
+  "aiCliGatewayKeyOptional": "网关访问密钥（可选，若本次密钥已丢失可粘贴命名密钥）",
+  "aiCliGatewayKeyReused": "已接入当前网关，将自动复用配置文件中已保存的访问密钥。",
+  "aiCloudAccountSetupHint": "此处 API 密钥可留空。保存后请在下方展开「账号」区域添加 {kind} 凭据。",
+  "@aiCloudAccountSetupHint": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "aiCloudUrlPlaceholderHint": "请将地址中的 PROJECT_ID 或区域占位符替换为你的真实项目与区域。",
+  "aiLocalSessionsCount": "共匹配 {total} 条本机会话，当前展示前 {shown} 条",
+  "@aiLocalSessionsCount": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "aiCopySessionId": "复制会话 ID",
+  "aiSessionIdCopied": "会话 ID 已复制"
 }
