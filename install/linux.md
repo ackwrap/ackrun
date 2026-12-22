@@ -97,7 +97,9 @@ sudo apt install ./ackwrap_<new-version>_linux_amd64.deb
 sudo dnf install ./ackwrap_<new-version>_linux_amd64.rpm
 ```
 
-The package uses `/var/lib/ackwrap` as `StateDirectory`, so data survives upgrades.
+Save any SSH work before upgrading. The package closes the installed panel and stops the service before replacing program files. Proxy traffic may pause. On a running systemd host, the installer checks the active process and the new management socket before discarding its backup. The desktop entry continues to launch the installed panel. Service data under `/var/lib/ackwrap` and user preferences are preserved.
+
+If configuration or startup fails, the installer attempts to restore the previous files and the previous running state. Package manager records may still reflect the incoming version. Reinstall the desired package after correcting the failure. If recovery was interrupted, preserve `/var/lib/ackwrap-upgrade` and check the package manager output before retrying.
 
 ## Network repair
 

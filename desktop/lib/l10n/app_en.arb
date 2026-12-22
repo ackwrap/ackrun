@@ -3773,6 +3773,7 @@
   "updateTime": "Update Time",
   "appUpdateConfirmTitle": "Install Ackwrap update?",
   "appUpdateConfirmBody": "The connected OpenWrt backend will install the available update and restart. The management connection will be temporarily unavailable.",
+  "appUpdateConfirmBodyDesktop": "Save your work first. The update will close the panel, tray and SSH sessions on the target computer and restart the service. Proxy traffic may pause briefly. Settings and local data will be kept.",
   "appUpdateConfirmBodyMobile": "Ackwrap will download and verify the signed package, then open the system package installer for confirmation.",
   "appUpdateInstallerLaunched": "The update package has been verified and handed off to the system installer. Confirm the system prompt or install permission to finish updating.",
   "appUpdateSubtitleMobile": "Client shell, backend and embedded sing-box are updated with the same mobile package.",

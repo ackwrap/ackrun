@@ -141,6 +141,28 @@ void main() {
     expect(fixture.writes, isEmpty);
   });
 
+  for (final (platform, extension, width) in [
+    ('windows', 'exe', 1024.0),
+    ('darwin', 'pkg', 480.0),
+    ('linux', 'deb', 1024.0),
+    ('linux', 'rpm', 480.0),
+  ]) {
+    testWidgets('warn before closing the panel for $extension', (tester) async {
+      final fixture = _Fixture()
+        ..release['platform'] = platform
+        ..release['asset_name'] = 'ackwrap_1.2.4.$extension';
+      await _open(tester, fixture, Size(width, 850));
+      await _tap(tester, _check);
+      await _tap(tester, _key('update-install'));
+      expect(find.text(strings.appUpdateConfirmBodyDesktop), findsOneWidget);
+      await _tap(
+        tester,
+        find.widgetWithText(AckwrapActionButton, strings.cancel),
+      );
+      expect(fixture.updateCalls, isNot(contains('POST app/update')));
+    });
+  }
+
   testWidgets('confirmed update waits for the restarted backend version', (
     tester,
   ) async {

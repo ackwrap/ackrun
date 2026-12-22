@@ -208,6 +208,8 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         content: Text(
           mobile
               ? strings.appUpdateConfirmBodyMobile
+              : release.desktopInstaller
+              ? strings.appUpdateConfirmBodyDesktop
               : strings.appUpdateConfirmBody,
         ),
         size: AckwrapDialogSize.small,

@@ -102,6 +102,19 @@ def package_windows(backend: Path, client: Path, work: Path, output: Path, versi
     ], ROOT)
 
 
+def install_hook(source: Path, target: Path, package_format: str) -> None:
+    # A package's pre-install hook runs before its files are available.
+    # Embed the same transaction into both sides of the upgrade.
+    helpers = (PACKAGING / "desktop-upgrade.sh").read_text(encoding="utf-8")
+    helpers = f"package_format={package_format}\n{helpers}"
+    if package_format == "rpm":
+        helpers = helpers.replace("%", "%%")
+    script = source.read_text(encoding="utf-8").replace("# @upgrade@", helpers)
+    target.write_text(script, encoding="utf-8", newline="\n")
+    if package_format != "rpm":
+        target.chmod(0o755)
+
+
 def package_linux(backend: Path, client: Path, work: Path, output: Path, version: str) -> None:
     payload = work / "payload"
     source = PACKAGING / "linux"
@@ -116,11 +129,13 @@ def package_linux(backend: Path, client: Path, work: Path, output: Path, version
     marker = payload / "usr/lib/ackwrap/package-format"
     package_version = version.replace("-", "~", 1)
     marker.write_text("rpm\n", encoding="ascii")
+    spec = work / "ackwrap.spec"
+    install_hook(source / "ackwrap.spec", spec, "rpm")
     run([
         "rpmbuild", "-bb", "--define", f"_topdir {work / 'rpm'}",
         "--define", f"ackwrap_payload {payload}",
         "--define", f"ackwrap_version {package_version}",
-        str(source / "ackwrap.spec"),
+        str(spec),
     ], ROOT)
     rpms = list((work / "rpm/RPMS/x86_64").glob("*.rpm"))
     if len(rpms) != 1:
@@ -134,8 +149,8 @@ def package_linux(backend: Path, client: Path, work: Path, output: Path, version
         (source / "deb/control").read_text(encoding="utf-8").replace("@VERSION@", package_version),
         encoding="utf-8",
     )
-    for name in ("postinst", "prerm", "postrm"):
-        install_file(source / "deb" / name, control / name, executable=True)
+    for name in ("preinst", "postinst", "prerm", "postrm"):
+        install_hook(source / "deb" / name, control / name, "deb")
     run([
         "dpkg-deb", "--root-owner-group", "--build", str(payload),
         str(output / f"ackwrap_{version}_linux_amd64.deb"),
@@ -159,8 +174,9 @@ def package_macos(backend: Path, client: Path, work: Path, output: Path, version
         bundle.update(BundleIsRelocatable=False, BundleIsVersionChecked=False, BundleOverwriteAction="upgrade")
     components.write_bytes(plistlib.dumps(bundles))
     scripts = work / "scripts"
+    scripts.mkdir()
     for name in ("preinstall", "postinstall"):
-        install_file(source / name, scripts / name, executable=True)
+        install_hook(source / name, scripts / name, "pkg")
     run([
         "pkgbuild", "--root", str(payload), "--component-plist", str(components),
         "--scripts", str(scripts), "--identifier", "com.ackwrap.installer",

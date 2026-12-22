@@ -84,7 +84,11 @@ The service binds to loopback, so Windows Firewall does not need an inbound rule
 
 ## Upgrade
 
-Run the newer installer over the existing installation. It stops the old service, replaces the service, panel, and driver, and starts the service again. Settings and subscriptions remain in the service data directory.
+Save any SSH work and run the new installer over the existing installation. Setup closes the installed panel and tray, stops the service, replaces the service binary and Wintun, and installs the new panel. Proxy traffic may pause during the restart. The existing Windows service keeps its startup policy, including a disabled setting.
+
+Setup checks service startup and the new panel files before removing old versioned bundles. It updates the Start menu and desktop shortcuts and retargets existing managed Ackwrap startup entries. It keeps subscriptions, rules, the database, desktop preferences and AI profiles.
+
+If service startup or panel installation fails, Setup attempts to restore the old binaries and restart a previously running service. If recovery is interrupted, keep the `*.previous` files in the installation directory and any panel backup. Check the service log before retrying. A rollback restores application files only. Reopen the panel and SSH sessions manually.
 
 ## Uninstall
 

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+# @upgrade@
+case "$1" in
+  install|upgrade) prepare_upgrade ;;
+esac

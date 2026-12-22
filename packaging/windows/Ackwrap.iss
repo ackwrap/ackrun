@@ -19,8 +19,8 @@ OutputBaseFilename=ackwrap_{#Version}_windows_amd64
 SetupIconFile=..\..\desktop\windows\runner\resources\app_icon.ico
 LicenseFile={#LicenseNotice}
 UninstallDisplayIcon={app}\Panel\{#Version}\ackwrap_desktop.exe
-CloseApplications=force
-CloseApplicationsFilter=ackwrap_desktop.exe
+SetupMutex=Global\AckwrapSetup
+CloseApplications=no
 RestartApplications=no
 Compression=lzma2
 SolidCompression=yes
@@ -40,6 +40,14 @@ english.ConfirmUninstall=Uninstall %1? This will close the desktop panel, includ
 chinesesimplified.ConfirmUninstall=确定要卸载 %1 吗？卸载时会关闭桌面端和所有 SSH 会话，并停止后台服务。下一步可选择是否保留本地数据。
 
 [CustomMessages]
+english.UpgradeNotice=Save your work before upgrading. Setup will close the installed panel, tray and SSH sessions, then restart the service. Proxy traffic may be interrupted briefly. Your settings and data will be kept.
+chinesesimplified.UpgradeNotice=请先保存工作。升级会退出已安装的面板、托盘和 SSH 会话，并重启后台服务。代理连接可能短暂中断。配置和本地数据将保留。
+english.UpgradeBlocked=Cannot replace %1. Close applications using the file and retry. Keep any remaining backup files for recovery.
+chinesesimplified.UpgradeBlocked=无法替换 %1。请关闭占用文件的程序后重试。如有残留备份，请保留以便恢复。
+english.RestoreFailed=Could not fully restore the previous installation. Keep the backup files in %1.%n%n%2
+chinesesimplified.RestoreFailed=未能完整恢复旧版，请保留 %1 中的备份文件。%n%n%2
+english.CleanupFailed=The update is installed. Some previous files could not be removed. Close any open panel files and run Setup again.%n%n%1
+chinesesimplified.CleanupFailed=新版已安装，部分旧文件未清理。请关闭占用面板文件的程序后重新运行安装包。%n%n%1
 english.LaunchPanel=Open Ackwrap
 chinesesimplified.LaunchPanel=打开 Ackwrap
 english.InstallIncomplete=Ackwrap setup could not finish
@@ -65,8 +73,9 @@ chinesesimplified.RemoveDataFailed=未能完全清理以下目录：%n%1%n%n请�
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "{#Backend}"; DestDir: "{app}"; DestName: "ackwrap.exe"; Flags: ignoreversion
-Source: "{#Driver}\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
+; Keep these first for ExtractTemporaryFile with solid compression.
+Source: "{#Backend}"; DestDir: "{app}"; DestName: "ackwrap.exe"; Flags: ignoreversion; Check: not UpgradePrepared
+Source: "{#Driver}\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: not UpgradePrepared
 Source: "{#Driver}\Wintun-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\backend\internal\ai\gateway\AI-Gateway-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -74,26 +83,36 @@ Source: "..\..\sing-box\LICENSE"; DestDir: "{app}"; DestName: "sing-box-LICENSE.
 Source: "{#Panel}\*"; DestDir: "{app}\Panel\{#Version}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{commonprograms}\Ackwrap"; Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Parameters: "--managed-service"
-Name: "{commondesktop}\Ackwrap"; Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Parameters: "--managed-service"; Tasks: desktopicon
+Name: "{commonprograms}\Ackwrap"; Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Parameters: "--managed-service"; Check: CanInstallLinks
+Name: "{commondesktop}\Ackwrap"; Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Parameters: "--managed-service"; Tasks: desktopicon; Check: CanInstallLinks
 
 [Run]
 Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Parameters: "--managed-service"; Description: "{cm:LaunchPanel}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: CanLaunchPanel
 
 [UninstallDelete]
+Type: files; Name: "{app}\ackwrap.exe"
+Type: files; Name: "{app}\wintun.dll"
 Type: filesandordirs; Name: "{app}\PanelConnections"
 
 [Code]
 var
   ServiceInstallError: String;
   RemoveLocalData: Boolean;
+  Upgrading, BackendSaved, DriverSaved, PanelSaved, DriverInstalled, StartedNew: Boolean;
+  OldState: String;
+  PanelGuard: THandle;
+
+function UpgradePrepared: Boolean;
+begin
+  Result := Upgrading;
+end;
 
 function CanLaunchPanel: Boolean;
 begin
   Result := ServiceInstallError = '';
 end;
 
-function ServiceCommand(const Operation: String): String;
+function RunBackend(const FileName, Operation: String): String;
 var
   ExitCode: Integer;
   Output: TExecOutput;
@@ -103,9 +122,11 @@ begin
   ExitCode := -1;
   Details := '';
   try
-    if ExecAndCaptureOutput(ExpandConstant('{app}\ackwrap.exe'), Operation, '', SW_HIDE,
+    if ExecAndCaptureOutput(FileName, Operation, '', SW_HIDE,
         ewWaitUntilTerminated, ExitCode, Output) then
     begin
+      if (Operation = 'service-prepare-upgrade') and (GetArrayLength(Output.StdOut) > 0) then
+        OldState := Trim(Output.StdOut[0]);
       if ExitCode = 0 then
         Exit;
       if (Operation = 'service-install') and (ExitCode = 2) then
@@ -130,20 +151,45 @@ begin
     ExpandConstant('{sys}\config\systemprofile\Ackwrap\service.log')]);
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function ServiceCommand(const Operation: String): String;
 begin
-  Result := '';
-  if FileExists(ExpandConstant('{app}\ackwrap.exe')) then
-    Result := ServiceCommand('service-stop');
+  Result := RunBackend(ExpandConstant('{app}\ackwrap.exe'), Operation);
 end;
+
+function UpdateReadyMemo(Space, NewLine, UserInfo, DirInfo, TypeInfo, ComponentsInfo,
+  GroupInfo, TasksInfo: String): String;
+begin
+  Result := DirInfo;
+  if TasksInfo <> '' then
+    Result := Result + NewLine + NewLine + TasksInfo;
+  if FileExists(ExpandConstant('{app}\ackwrap.exe')) then
+    Result := CustomMessage('UpgradeNotice') + NewLine + NewLine + Result;
+end;
+
+#include "upgrade.iss"
 
 procedure CurStepChanged(Step: TSetupStep);
 begin
   if Step = ssPostInstall then
   begin
-    ServiceInstallError := ServiceCommand('service-install');
+    if Upgrading then
+      FinishUpgrade()
+    else
+      ServiceInstallError := ServiceCommand('service-install');
     if ServiceInstallError <> '' then
       Log(ServiceInstallError);
+  end;
+end;
+
+procedure DeinitializeSetup;
+var
+  Error: String;
+begin
+  if Upgrading then
+  begin
+    Error := RollbackUpgrade();
+    if Error <> '' then
+      SuppressibleMsgBox(Error, mbCriticalError, MB_OK, IDOK);
   end;
 end;
 

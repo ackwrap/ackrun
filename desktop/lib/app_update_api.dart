@@ -41,6 +41,7 @@ typedef AppReleaseCheck = ({
   String latest,
   bool available,
   bool canInstall,
+  bool desktopInstaller,
   String platform,
   String architecture,
   DateTime? publishedAt,
@@ -97,11 +98,18 @@ extension AppUpdateApi on DesktopSettingsApi {
         }
         when _isReleaseVersion(latest)) {
       final published = data['published_at'];
+      final asset = data['asset_name'];
       return (
         install: _parseInstall(data),
         latest: latest.replaceFirst(RegExp(r'^v'), ''),
         available: available,
         canInstall: canInstall,
+        desktopInstaller:
+            platform == 'windows' ||
+            platform == 'darwin' ||
+            (platform == 'linux' &&
+                asset is String &&
+                (asset.endsWith('.deb') || asset.endsWith('.rpm'))),
         platform: _safePlatform(platform),
         architecture: _safePlatform(architecture),
         publishedAt: published is String && published.length <= 40

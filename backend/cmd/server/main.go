@@ -89,6 +89,7 @@ func main() {
 	case len(os.Args) == 2 && os.Args[1] == "--system-service":
 		err = runSystemService(ctx)
 	case len(os.Args) == 2 && (os.Args[1] == "service-install" ||
+		os.Args[1] == "service-prepare-upgrade" || os.Args[1] == "service-cleanup-panels" ||
 		os.Args[1] == "service-stop" || os.Args[1] == "service-remove"):
 		err = manageSystemService(os.Args[1])
 	default:

@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+# @upgrade@
+begin_configuration
 
 state='/Library/Application Support/Ackwrap'
 install_dir=/Library/Ackwrap
@@ -41,6 +43,7 @@ while [ "$attempt" -lt 30 ]; do
     lsof -nP -a -p "$pid" -iTCP:18080 -sTCP:LISTEN >/dev/null 2>&1 &&
     [ "$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' \
       --max-time 2 http://127.0.0.1:18080/api/v1/runtime)" = 401 ]; then
+    finish_configuration
     exit 0
   fi
   attempt=$((attempt + 1))

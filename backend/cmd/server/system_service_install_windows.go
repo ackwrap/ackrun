@@ -14,6 +14,9 @@ import (
 )
 
 func manageSystemService(action string) error {
+	if action == "service-cleanup-panels" {
+		return cleanupInstalledPanels()
+	}
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -27,6 +30,15 @@ func manageSystemService(action string) error {
 		}
 	}
 	service, err := manager.OpenService(windowsServiceName)
+	if action == "service-prepare-upgrade" {
+		if err != nil && !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+			return err
+		}
+		if service != nil {
+			defer service.Close()
+		}
+		return prepareWindowsUpgrade(service)
+	}
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		if action != "service-install" {
 			return nil

@@ -2386,6 +2386,7 @@
   "updateAll": "更新全部",
   "appUpdateConfirmTitle": "确认安装 Ackwrap 更新",
   "appUpdateConfirmBody": "连接的 OpenWrt 后端将安装当前可用更新，并在安装后重启。重启期间管理连接会暂时断开。",
+  "appUpdateConfirmBodyDesktop": "请先保存工作。更新会退出目标电脑上的面板、托盘和 SSH 会话，并重启后台服务。代理连接可能短暂中断。配置和本地数据将保留。",
   "appUpdateConfirmBodyMobile": "将下载并校验签名安装包，完成后自动调起系统安装器确认更新。",
   "appUpdateInstallerLaunched": "安装包已校验并调起系统安装器，请在系统弹窗或安装权限设置中确认完成更新。",
   "appUpdateSubtitleMobile": "客户端、后端和内嵌 sing-box 随同一个移动端安装包更新。",

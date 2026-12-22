@@ -27,12 +27,23 @@ func installedWindowsPanel(root, image string) bool {
 		panelVersion.MatchString(filepath.Base(versionDir))
 }
 
-func stopInstalledWindowsPanels() error {
+func installationRoot() (string, error) {
 	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Dir(strings.TrimPrefix(exe, "\\\\?\\")), nil
+}
+
+func stopInstalledWindowsPanels() error {
+	root, err := installationRoot()
 	if err != nil {
 		return err
 	}
-	root := filepath.Dir(strings.TrimPrefix(exe, "\\\\?\\"))
+	return stopPanelsIn(root)
+}
+
+func stopPanelsIn(root string) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return err
