@@ -94,6 +94,22 @@ func (s *ConfigGeneratorService) approvalRevision(operation string, before, afte
 	return coreConfigDigest(data), nil
 }
 
+func publicationChanges(before, after *coreConfigSnapshot, selected bool) (DeviceConfigChanges, error) {
+	changes, err := deviceConfigChanges(before, after)
+	if err != nil {
+		return changes, err
+	}
+	// Explicit file operations can replace plain configurations, but cannot
+	// silently replace unverified source routing or change device bindings.
+	if selected && changes.Unmanaged && !hasSourcePolicy(before.Data) && !hasSourcePolicy(after.Data) {
+		changes.Unmanaged = false
+	}
+	if selected && before == nil && after.Manifest == nil && hasSourcePolicy(after.Data) {
+		changes.Unmanaged = true
+	}
+	return changes, nil
+}
+
 func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, state *ConfigReconcileState, onStart func()) (*model.ActionResponse, error) {
 	core, ok := s.singbox.(*SingboxService)
 	if !ok || core == nil {
@@ -130,20 +146,11 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 		}
 		after := plan.snapshot
 		state.Stopped = !core.IsRunning()
-		changes, err := deviceConfigChanges(before, after)
+		changes, err := publicationChanges(before, after, selected)
 		if err != nil {
 			return nil, err
 		}
-		// Explicitly reloading a plain hand-written file is already a user
-		// action. Keep reviewing unverified source-based routing and never
-		// automatically replace an unmanaged configuration without approval.
-		if selected && changes.Unmanaged && !hasSourcePolicy(before.Data) && !hasSourcePolicy(after.Data) {
-			changes.Unmanaged = false
-		}
 		changes.Recovery = recovery != ""
-		if selected && before == nil && after.Manifest == nil && hasSourcePolicy(after.Data) {
-			changes.Unmanaged = true
-		}
 		if !state.Stopped {
 			if err := core.planPublication(plan, before, &changes, state); err != nil {
 				return nil, err

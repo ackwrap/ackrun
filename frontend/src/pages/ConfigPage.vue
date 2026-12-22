@@ -167,7 +167,7 @@ async function apply() {
     applyDialog.value = false;
     await loadActiveConfigName();
     showMessage(
-      translate("配置已保存，请到控制面板点击「重载配置」应用"),
+      translate("配置已保存。请到控制面板启动核心，运行中请点击「重载配置」。"),
       "success",
     );
   } catch (e: any) {
@@ -419,7 +419,7 @@ onMounted(async () => {
       <p class="mt-3 text-xs leading-5 text-[var(--text-tertiary)]">
         {{
           translate(
-            "未填写扩展名时自动补充 .json。保存不会更改已应用的配置。请在控制面板点击「重载配置」；若核心已停止，配置将在下次启动时生效。",
+            "未填写扩展名时自动补充 .json。核心已停止时，手动启动会使用新保存的配置。运行中请点击「重载配置」。设备规则变更需先确认。",
           )
         }}
       </p>

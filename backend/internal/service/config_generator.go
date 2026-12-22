@@ -3500,7 +3500,14 @@ func (s *ConfigGeneratorService) applyConfigFileLocked(fileName string) error {
 		if coreConfigDigest(data) != manifest.Digest {
 			return errors.New("Candidate configuration changed, please recreate")
 		}
-		record, err := json.Marshal(manifest)
+		// An explicit save can intentionally select the same bytes again
+		// after a newer automatic publication. Keep its identity distinct.
+		// This metadata only contributes to BaseDigest. Do not include it
+		// in the approved policy or in the revision of an unchanged refresh.
+		record, err := json.Marshal(struct {
+			*coreConfigManifest
+			SavedAt int64 `json:"saved_at"`
+		}{manifest, time.Now().UnixNano()})
 		if err != nil {
 			return err
 		}

@@ -356,7 +356,7 @@ func (app *Application) ConnectVPN() error {
 				return fmt.Errorf("prepare VPN configuration: %w", err)
 			}
 		}
-		if _, err := app.singbox.Start(); err != nil {
+		if _, err := app.reconcile.Start(app.singbox); err != nil {
 			return err
 		}
 	}

@@ -38,6 +38,7 @@ type embeddedRun struct {
 	releaseLease    func()
 	ownership       *embeddedOwnership
 	tun             bool
+	blockIPv6       bool
 	tunInterface    string
 	dnsmasqTakeover bool
 	deviceDNSCIDRs  []string
@@ -132,6 +133,12 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	// previous external core first, then use the same stale-state recovery.
 	if err := svc.recoverBeforeStart(tunState, retainedDNSMasq, verifyPlatformSingboxStopped); err != nil {
 		return nil, errors.Join(err, svc.closeEmbeddedRun(run))
+	}
+	run.blockIPv6 = plan.blockIPv6
+	if run.blockIPv6 {
+		if err := svc.ipv6Guard.enable(); err != nil {
+			return nil, errors.Join(err, svc.closeEmbeddedRun(run))
+		}
 	}
 	pending, err := svc.prepareNetworkOwnership(tunState)
 	if err != nil {

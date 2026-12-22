@@ -29,7 +29,10 @@ Rule, strategy, DNS and node changes are validated and applied automatically. Ch
 1. Opening this page writes a candidate to `config.tmp.json` and validates it directly with the embedded `sing-box` core.
 2. Saving is enabled only when **Validation passed** turns green; if **Validation failed** appears, the exact error is displayed **without altering your active configuration**.
 3. Expand any of the **9 module cards** (`Logs`, `Inbound`, `Outbounds / Proxy Groups`, `Endpoints`, `Routes`, `Rule Sets`, `DNS`, `NTP`, `Experimental Functions`) or click **Preview Final Profile** to inspect or copy full JSON.
-4. Click **Save the current generation** (e.g., `config.json`) — Ackwrap automatically saves a daily backup under `config/backup/` — then navigate to **[Control Panel](ControlPanel.md) → Reload Configuration** to activate.
+4. Click **Save the current generation** (e.g., `config.json`). Ackwrap saves a daily backup under `config/backup/`. In the **[Control Panel](ControlPanel.md)**, start the stopped core to use the saved configuration or reload a running core. Generating a preview alone leaves startup unchanged.
+5. If device exits, direct allowlists or protection scope changed, review and confirm the change first. A stopped core stays stopped until you start it.
+
+If the system disables IPv6, Ackwrap keeps both addresses in the saved file and starts the TUN with IPv4. On Linux it blocks direct IPv6 egress for local and forwarded traffic. Startup fails if this protection cannot be enabled. System IPv6 settings stay unchanged.
 
 > **Desktop Extras**: The Desktop Configuration page also provides a **Config File Switcher** and **Backup / Restore** dialog directly on the page.
 

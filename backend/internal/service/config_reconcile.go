@@ -243,6 +243,37 @@ func (svc *ConfigReconcileService) switchMode(mode, revision string) error {
 	return err
 }
 
+// Start never confirms a device change. If the selected file needs review,
+// surface that exact selection before launching anything. A successful start
+// can make an older database review obsolete; compare it to the new baseline
+// without publishing newer drafts.
+func (svc *ConfigReconcileService) Start(core *SingboxService) (*model.ActionResponse, error) {
+	svc.runMu.Lock()
+	defer svc.runMu.Unlock()
+	pending := svc.State()
+	reply, err := core.Start()
+	if pending.ProxyMode != "" || pending.Error == "unknown_intent" {
+		return reply, err
+	}
+	outstanding := pending.Status == "confirmation_required" || pending.Status == "failed"
+	if errors.Is(err, ErrConfigConfirmation) && core.paths.HasActiveConfigFile() {
+		if outstanding && !pending.Selected {
+			svc.setWaiting(&pending)
+		}
+		_, _, reviewErr := svc.execute("core.start", true, "", reconcileReview)
+		if reviewErr != nil {
+			return nil, reviewErr
+		}
+		return nil, ErrStaleConfirmation
+	}
+	if err == nil && outstanding {
+		if _, _, reviewErr := svc.execute("refresh after start", pending.Selected, "", reconcileReview); reviewErr == nil {
+			svc.resumeWaiting()
+		}
+	}
+	return reply, err
+}
+
 // Restart applies an outstanding restart-only review through the same
 // revision checks as Resolve. Other reviews stay pending across a restart
 // of the applied snapshot. Scheduled restarts never enter this path.

@@ -1518,7 +1518,9 @@ class AckwrapApi
           }
         }
       }
-      if (path case ['config', 'default' || 'generate'] || ['core', 'start']
+      if (path
+          case ['config', 'default' || 'generate'] ||
+              ['core', 'start' || 'reload-config']
           when response.statusCode == HttpStatus.conflict &&
               response.headers.contentType?.mimeType == 'application/json') {
         Object? data;
@@ -1532,6 +1534,13 @@ class AckwrapApi
             strings.enableNodeFirst,
             statusCode: response.statusCode,
             code: 'NO_ENABLED_NODES',
+          );
+        }
+        if (data case {'error': {'code': 'CONFIG_CONFIRMATION_REQUIRED'}}) {
+          throw ApiException(
+            strings.configPending,
+            statusCode: response.statusCode,
+            code: 'CONFIG_CONFIRMATION_REQUIRED',
           );
         }
       }

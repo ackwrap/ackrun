@@ -1208,6 +1208,9 @@ class DesktopSession extends ChangeNotifier {
       if (!_current(connection)) return;
       connection.pending.remove(_Read.config);
       await _readConfig(connection);
+      if (write is _CoreWrite && write.action != CoreAction.stop) {
+        await _readReconcile(connection, force: true);
+      }
       if (succeeded &&
           write is _DefaultConfigWrite &&
           (!isOnline ||
@@ -1445,7 +1448,10 @@ String Function() _errorMessage(Object error, String Function() fallback) {
   return switch (error) {
     ManagedServiceUnavailable() => () => strings.managedServiceUnavailable,
     ApiException(code: 'NO_ENABLED_NODES') => () => strings.enableNodeFirst,
-    ApiException(code: 'DEVICE_MODE_CONFIRMATION_REQUIRED') =>
+    ApiException(
+      code: 'DEVICE_MODE_CONFIRMATION_REQUIRED' ||
+          'CONFIG_CONFIRMATION_REQUIRED',
+    ) =>
       () => strings.configPending,
     ApiException(statusCode: 401 || 403) =>
       () => strings.accessDeniedCheckTotokenInConnection,

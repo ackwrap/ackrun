@@ -14,6 +14,7 @@ type coreLaunchConfig struct {
 	snapshot    *coreConfigSnapshot
 	runtimeData []byte
 	network     activeTUNState
+	blockIPv6   bool
 	// A verified transition guard must remain installed while a wider
 	// persistent policy is in use. Only an explicit publication (or its
 	// rollback) can authorize narrowing it after readiness.
@@ -69,6 +70,50 @@ func (svc *SingboxService) PreserveSelectedCoreConfig() error {
 	return writeAppliedCoreConfig(svc.paths, selected)
 }
 
+// A manual start may use a newly saved, verified selection. Never substitute
+// a preview, publish a change of device policy, or roll back a newer automatic
+// update based on the same saved file. Recovery uses prepareCoreLaunch(false).
+func (svc *SingboxService) prepareManualLaunch() (*coreLaunchConfig, error) {
+	configFileMu.Lock()
+	before, err := readAppliedCoreConfig(svc.paths)
+	if err == nil && before == nil {
+		err = svc.recoverySnapshotRequired()
+	}
+	var selected *coreConfigSnapshot
+	if err == nil {
+		selected, err = svc.readSelectedCoreConfig()
+		if before != nil && errors.Is(err, ErrConfigFileNotFound) {
+			selected, err = before, nil
+		}
+	}
+	configFileMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if before != nil && selected.BaseDigest == before.BaseDigest {
+		return svc.checkCoreLaunch(before)
+	}
+	if selected.invalidSelection {
+		return nil, errors.New("The selected configuration no longer matches its saved policy. Regenerate and save it or explicitly reload the file")
+	}
+	if before != nil && selected.Manifest == nil {
+		return svc.checkCoreLaunch(before)
+	}
+	plan, err := svc.checkCoreLaunch(selected)
+	if err != nil || selected.Manifest == nil {
+		return plan, err
+	}
+	changes, err := publicationChanges(before, selected, true)
+	if err != nil {
+		return nil, err
+	}
+	if changes != (DeviceConfigChanges{}) {
+		return nil, ErrConfigConfirmation
+	}
+	logging.Info("core.start", "Starting verified saved configuration")
+	return plan, nil
+}
+
 func (svc *SingboxService) prepareCoreLaunch(explicit bool) (*coreLaunchConfig, error) {
 	configFileMu.Lock()
 	applied, err := readAppliedCoreConfig(svc.paths)
@@ -116,11 +161,11 @@ func (svc *SingboxService) checkCoreLaunch(snapshot *coreConfigSnapshot) (*coreL
 }
 
 func (svc *SingboxService) validateCoreLaunch(snapshot *coreConfigSnapshot, data []byte) (*coreLaunchConfig, error) {
-	if err := checkEmbeddedConfig(svc.embeddedCore, data); err != nil {
+	data, state, err := runtimeTUNConfig(data, systemTUNIPv6)
+	if err != nil {
 		return nil, err
 	}
-	state, err := parseActiveTUNState(data)
-	if err != nil {
+	if err := checkEmbeddedConfig(svc.embeddedCore, data); err != nil {
 		return nil, err
 	}
 	if !state.Enabled && svc.mobileVPN != nil {
@@ -137,6 +182,16 @@ func (svc *SingboxService) validateCoreLaunch(snapshot *coreConfigSnapshot, data
 		state.DeviceSources = snapshot.Manifest.Sources
 	}
 	plan := &coreLaunchConfig{snapshot: snapshot, runtimeData: data, network: state, switchProtection: snapshot.NarrowAfterStart}
+	// A rollback can supply already adapted runtime bytes. Compare with
+	// the portable source so it retains the guard, while an explicitly
+	// IPv4-only custom profile keeps its existing behavior.
+	if state.needsIPv6FallbackCheck() {
+		portable, err := parseActiveTUNState(snapshot.Data)
+		if err != nil {
+			return nil, err
+		}
+		plan.blockIPv6 = portable.ExpectedIPv6
+	}
 	if _, err := svc.validateDeviceConfig(plan); err != nil {
 		return nil, err
 	}
@@ -253,6 +308,11 @@ func (svc *SingboxService) coreProtectionParameters(state activeTUNState) (exclu
 // wider boot policy is safe and only this revision may complete the switch.
 func (svc *SingboxService) finishCoreLaunch(plan *coreLaunchConfig) error {
 	return svc.withNetworkLifecycleLock(func() error {
+		if plan.blockIPv6 {
+			if err := svc.ipv6Guard.verify(); err != nil {
+				return err
+			}
+		}
 		if err := svc.verifyCoreProtection(plan); err != nil {
 			return err
 		}

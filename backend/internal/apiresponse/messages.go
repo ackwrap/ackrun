@@ -104,6 +104,7 @@ var messages = map[string]translation{
 	"TUN policy rules or the redirect table differ from the startup record":                              {"TUN 策略规则或重定向表与启动记录不一致", "TUN policy rules or the redirect table differ from the startup record"},
 	"Could not read the current TUN takeover status":                                                     {"无法读取当前 TUN 接管状态", "Could not read the current TUN takeover status"},
 	"The TUN interface is missing or disabled":                                                           {"TUN 接口不存在或未启用", "The TUN interface is missing or disabled"},
+	"IPv6 TUN protection is unavailable or has changed":                                                  {"TUN 的 IPv6 防绕过规则缺失或已被修改", "IPv6 TUN protection is unavailable or has changed"},
 	"Kernel policy rules and redirect table ownership verified":                                          {"内核策略规则与重定向表归属已核验", "Kernel policy rules and redirect table ownership verified"},
 	"The current platform cannot verify OpenWrt TUN takeover":                                            {"当前平台不能核验 OpenWrt TUN 接管", "The current platform cannot verify OpenWrt TUN takeover"},
 	"Could not read the local TUN interface":                                                             {"无法读取本机 TUN 接口", "Could not read the local TUN interface"},

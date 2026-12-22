@@ -51,6 +51,14 @@ func checkNFTFlowtables(data []byte, sources []string) error {
 			v6 = v6 || prefix.Addr().Is6()
 		}
 	}
+	scope := "the specified devices"
+	if len(sources) == 0 {
+		scope = "the current global TUN protection scope"
+	}
+	return checkFlowtableFamilies(data, v4, v6, scope)
+}
+
+func checkFlowtableFamilies(data []byte, v4, v6 bool, scope string) error {
 	var state struct {
 		NFTables []map[string]json.RawMessage `json:"nftables"`
 	}
@@ -90,10 +98,6 @@ func checkNFTFlowtables(data []byte, sources []string) error {
 	}
 	if len(conflicts) == 0 {
 		return nil
-	}
-	scope := "the specified devices"
-	if len(sources) == 0 {
-		scope = "the current global TUN protection scope"
 	}
 	return fmt.Errorf("%w: %s. Could not verify isolation from %s. Existing offloaded connections may bypass traffic protection. Changing match conditions or interface exclusions alone cannot verify isolation. Disable the affected flow offloading, reload the firewall, and try again", errFlowtableConflict, strings.Join(conflicts, ", "), scope)
 }

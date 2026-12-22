@@ -354,6 +354,12 @@ void main() {
         .having((e) => e.message, 'message', isNot(contains(_token)));
     await expectLater(api.generateDefaultConfig(), throwsA(missing));
     await expectLater(api.runCoreAction(CoreAction.start), throwsA(missing));
+    code = 'CONFIG_CONFIRMATION_REQUIRED';
+    final review = isA<ApiException>()
+        .having((e) => e.code, 'code', code)
+        .having((e) => e.message, 'message', isNot(contains(_token)));
+    await expectLater(api.runCoreAction(CoreAction.start), throwsA(review));
+    await expectLater(api.runCoreAction(CoreAction.reload), throwsA(review));
     code = 'OTHER_CONFLICT';
     await expectLater(api.generateDefaultConfig(), throwsA(_httpFailure(409)));
   });

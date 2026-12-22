@@ -623,6 +623,44 @@ void main() {
     },
   );
 
+  for (final width in [390.0, 1280.0]) {
+    testWidgets('start refreshes config review without events at $width', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _ReviewApi()..runtime = _runtime('stopped');
+      api.writeCore = (_) async {
+        api.remote = {
+          'status': 'confirmation_required',
+          'revision': 'saved',
+          'changes': {'exits': 1},
+        };
+        throw const ApiException(
+          'conflict',
+          statusCode: 409,
+          code: 'CONFIG_CONFIRMATION_REQUIRED',
+        );
+      };
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      await _chooseCoreAction(tester, '启动核心');
+      await tester.pumpAndSettle();
+      expect(find.text('查看变更'), findsOneWidget);
+      expect(api.approvals, isEmpty);
+      api.writeCore = (_) async {
+        api.runtime = _runtime('running');
+        api.remote = {'status': 'succeeded'};
+      };
+      await _chooseCoreAction(tester, '启动核心');
+      await tester.pumpAndSettle();
+      expect(find.text('查看变更'), findsNothing);
+      expect(api.coreWrites, [CoreAction.start, CoreAction.start]);
+    });
+  }
+
   testWidgets('loads overview and serializes core commands through readback', (
     tester,
   ) async {

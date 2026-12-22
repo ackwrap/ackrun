@@ -22,8 +22,18 @@ func NewCoreHandler(s *service.SingboxService) *CoreHandler {
 }
 
 func (h *CoreHandler) Start(c *gin.Context) {
-	resp, err := h.singbox.Start()
+	var resp *model.ActionResponse
+	var err error
+	if h.reconciler != nil {
+		resp, err = h.reconciler.Start(h.singbox)
+	} else {
+		resp, err = h.singbox.Start()
+	}
 	if err != nil {
+		if errors.Is(err, service.ErrConfigConfirmation) || errors.Is(err, service.ErrStaleConfirmation) {
+			apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "CONFIG_CONFIRMATION_REQUIRED", Message: err.Error()}})
+			return
+		}
 		if respondMissingNodes(c, err) {
 			return
 		}

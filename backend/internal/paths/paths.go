@@ -222,6 +222,10 @@ func (p *Paths) CoreTransitionGuardPath() string {
 	return filepath.Join(p.DataDir, ".core-transition-guard")
 }
 
+func (p *Paths) TUNIPv6GuardPath() string {
+	return filepath.Join(p.DataDir, ".tun-ipv6-guard")
+}
+
 func (p *Paths) LocalTrafficProtectionPath() string {
 	return filepath.Join(p.DataDir, ".local-traffic-protection")
 }
