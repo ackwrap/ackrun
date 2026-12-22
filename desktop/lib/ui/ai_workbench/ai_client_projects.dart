@@ -85,8 +85,7 @@ extension _AiClientProjects on _AiWorkbenchPageState {
       final selected = destination == 'native'
           ? null
           : await widget.clientPlatform.wslIntegrator(destination.substring(4));
-      final integrator =
-          selected ?? widget.clientIntegrator ?? const AiClientIntegrator();
+      final integrator = selected ?? _nativeIntegrator;
       final statuses = await integrator.inspectAll(gatewayPort: _runningPort);
       if (!mounted) return;
       final checks = {

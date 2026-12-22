@@ -6,6 +6,7 @@ import 'package:toml/toml.dart';
 
 import '../codex_toml.dart';
 import '../mcp_client_installer.dart';
+import 'ai_windows_cli.dart';
 import 'jsonc_editor.dart';
 
 part 'ai_resource_files.dart';
@@ -248,6 +249,7 @@ class AiClientIntegrator {
     this.homeDirectoryOverride,
     this.binaryProbe,
     this.inspectBinary,
+    this.windowsLoginPath,
     this.restrictPermissions,
     this.projectDirectory,
   });
@@ -279,6 +281,7 @@ class AiClientIntegrator {
   final Directory? homeDirectoryOverride;
   final AiClientBinaryProbe? binaryProbe;
   final Future<AiClientBinary> Function(AiCliClient)? inspectBinary;
+  final Future<String> Function()? windowsLoginPath;
   final void Function(File)? restrictPermissions;
   final Directory Function(String)? projectDirectory;
 
@@ -343,12 +346,30 @@ class AiClientIntegrator {
     return found;
   }
 
-  Future<List<AiClientStatus>> inspectAll({int? gatewayPort}) => Future.wait([
-    for (final client in AiCliClient.values)
-      inspect(client, gatewayPort: gatewayPort),
-  ]);
+  Future<WindowsCliSearch?> _windowsSearch() async {
+    if (!Platform.isWindows ||
+        homeDirectoryOverride != null ||
+        inspectBinary != null ||
+        binaryProbe != null) {
+      return null;
+    }
+    // Read once per scan, including a manual rescan after a CLI was installed.
+    final savedPath = await windowsLoginPath?.call() ?? '';
+    return WindowsCliSearch(Platform.environment, savedPath);
+  }
 
-  Future<AiClientBinary> _detectBinary(AiCliClient client) async {
+  Future<List<AiClientStatus>> inspectAll({int? gatewayPort}) async {
+    final windows = await _windowsSearch();
+    return Future.wait([
+      for (final client in AiCliClient.values)
+        _inspect(client, gatewayPort, windows),
+    ]);
+  }
+
+  Future<AiClientBinary> _detectBinary(
+    AiCliClient client,
+    WindowsCliSearch? windows,
+  ) async {
     if (inspectBinary != null) return inspectBinary!(client);
     if (binaryProbe != null) {
       final info = await binaryProbe!(client);
@@ -357,7 +378,7 @@ class AiClientIntegrator {
     const absent = (installed: false, version: '', path: '');
     if (homeDirectoryOverride != null) return absent;
     try {
-      final path = await _binaryPath(client);
+      final path = await _binaryPath(client, windows);
       if (path == null) return absent;
       if (client == AiCliClient.claudeDesktop) {
         return (installed: true, version: '', path: path);
@@ -379,9 +400,12 @@ class AiClientIntegrator {
     }
   }
 
-  static Future<String?> _binaryPath(AiCliClient client) async {
+  static Future<String?> _binaryPath(
+    AiCliClient client,
+    WindowsCliSearch? windows,
+  ) async {
     final env = Platform.environment;
-    final home = Platform.isWindows ? env['USERPROFILE'] : env['HOME'];
+    final home = env['HOME'];
     if (client == AiCliClient.claudeDesktop) {
       for (final path in [
         if (Platform.isWindows && env['LOCALAPPDATA'] != null) ...[
@@ -393,40 +417,26 @@ class AiClientIntegrator {
         if (await File(path).exists()) return File(path).absolute.path;
       }
     }
-    final found = await Process.run(
-      Platform.isWindows ? 'where.exe' : 'which',
-      [Platform.isWindows ? '\$PATH:${client.id}' : client.id],
-    ).timeout(const Duration(seconds: 3));
+    if (windows != null) return windows.find(client.id);
+    final found = await Process.run('which', [
+      client.id,
+    ]).timeout(const Duration(seconds: 3));
     if (found.exitCode == 0) {
       for (final name in const LineSplitter().convert(found.stdout as String)) {
         final file = File(name.trim());
-        if (file.isAbsolute &&
-            (!Platform.isWindows ||
-                RegExp(
-                  r'\.(exe|cmd|bat)$',
-                  caseSensitive: false,
-                ).hasMatch(file.path)) &&
-            await file.exists()) {
-          return file.path;
-        }
+        if (file.isAbsolute && await file.exists()) return file.path;
       }
     }
     if (client == AiCliClient.claudeDesktop) return null;
     for (final dir in [
       if (home != null) '$home/.local/bin',
       if (home != null && client == AiCliClient.openCode) '$home/.opencode/bin',
-      if (Platform.isWindows && env['APPDATA'] != null) '${env["APPDATA"]}/npm',
-      if (Platform.isWindows && env['LOCALAPPDATA'] != null)
-        '${env["LOCALAPPDATA"]}/Microsoft/WinGet/Links',
       if (Platform.isMacOS) '/opt/homebrew/bin',
-      if (!Platform.isWindows) '/usr/local/bin',
+      '/usr/local/bin',
     ]) {
-      for (final ext in Platform.isWindows ? ['.exe', '.cmd', '.bat'] : ['']) {
-        final file = File('$dir/${client.id}$ext');
-        if (await file.exists() &&
-            (Platform.isWindows || (await file.stat()).mode & 0x49 != 0)) {
-          return file.absolute.path;
-        }
+      final file = File('$dir/${client.id}');
+      if (await file.exists() && (await file.stat()).mode & 0x49 != 0) {
+        return file.absolute.path;
       }
     }
     return null;
@@ -440,7 +450,14 @@ class AiClientIntegrator {
     );
   }
 
-  Future<AiClientStatus> inspect(AiCliClient client, {int? gatewayPort}) async {
+  Future<AiClientStatus> inspect(AiCliClient client, {int? gatewayPort}) async =>
+      _inspect(client, gatewayPort, await _windowsSearch());
+
+  Future<AiClientStatus> _inspect(
+    AiCliClient client,
+    int? gatewayPort,
+    WindowsCliSearch? windows,
+  ) async {
     final home = resolveHomeDirectory();
     if (home == null) {
       return AiClientStatus(
@@ -473,7 +490,7 @@ class AiClientIntegrator {
       AiCliClient.cursorCli => _inspectCursor(home, gatewayPort: gatewayPort),
       AiCliClient.copilotCli => _inspectCopilot(home, gatewayPort: gatewayPort),
     };
-    final bin = await _detectBinary(client);
+    final bin = await _detectBinary(client, windows);
     return status.copyWith(
       installed: bin.installed,
       version: bin.version,

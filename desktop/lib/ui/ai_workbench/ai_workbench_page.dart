@@ -487,8 +487,20 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     }
   }
 
-  AiClientIntegrator get _integrator =>
-      _wslIntegrator ?? widget.clientIntegrator ?? const AiClientIntegrator();
+  static Future<String> _windowsLoginPath() async {
+    try {
+      return await ackwrapWindowChannel.invokeMethod<String>('aiClientPath') ??
+          '';
+    } on PlatformException {
+      return '';
+    }
+  }
+
+  AiClientIntegrator get _nativeIntegrator =>
+      widget.clientIntegrator ??
+      const AiClientIntegrator(windowsLoginPath: _windowsLoginPath);
+
+  AiClientIntegrator get _integrator => _wslIntegrator ?? _nativeIntegrator;
 
   void _updateState(VoidCallback fn) => setState(fn);
 
