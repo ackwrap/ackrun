@@ -56,21 +56,75 @@ class AiModelPickerTrigger extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final effectiveText = label.trim().isEmpty ? placeholder : label.trim();
     final isPlaceholder = label.trim().isEmpty;
+    if (compact) {
+      final border = t.dark
+          ? t.fieldBorder.copyWith(borderSide: BorderSide.none)
+          : t.fieldBorder;
+      return Tooltip(
+        message: effectiveText,
+        excludeFromSemantics: true,
+        child: OutlinedButton(
+          onPressed: enabled ? onTap : null,
+          style: ackwrapButtonStyle(context, size: AckwrapButtonSize.field)
+              .copyWith(
+                alignment: AlignmentDirectional.centerStart,
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(borderRadius: border.borderRadius),
+                ),
+                padding: const WidgetStatePropertyAll(_aiFieldPadding),
+                side: WidgetStateProperty.resolveWith((states) {
+                  if (states.contains(WidgetState.focused)) {
+                    return BorderSide(color: t.accent);
+                  }
+                  if (states.contains(WidgetState.hovered)) {
+                    return BorderSide(color: t.accentBorder);
+                  }
+                  return border.borderSide;
+                }),
+              ),
+          child: Row(
+            spacing: 8,
+            children: [
+              Icon(
+                Icons.view_in_ar_outlined,
+                size: 16,
+                color: !enabled
+                    ? t.disabled
+                    : isPlaceholder
+                    ? t.secondary
+                    : t.accent,
+              ),
+              Expanded(
+                child: Text(
+                  effectiveText,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: !enabled
+                        ? t.disabled
+                        : isPlaceholder
+                        ? t.secondary
+                        : t.text,
+                  ),
+                ),
+              ),
+              const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
+            ],
+          ),
+        ),
+      );
+    }
     return InkWell(
       borderRadius: BorderRadius.circular(t.radiusSmall),
       onTap: enabled ? onTap : null,
       child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? 10 : 12,
-          vertical: compact ? 7 : 10,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           border: Border.all(color: t.line),
           borderRadius: BorderRadius.circular(t.radiusSmall),
           color: t.panelInset(context),
         ),
         child: Row(
-          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
           children: [
             Icon(
               Icons.view_in_ar_outlined,
@@ -78,8 +132,7 @@ class AiModelPickerTrigger extends StatelessWidget {
               color: isPlaceholder ? t.secondary : t.accent,
             ),
             const SizedBox(width: 8),
-            Flexible(
-              fit: compact ? FlexFit.loose : FlexFit.tight,
+            Expanded(
               child: Text(
                 effectiveText,
                 overflow: TextOverflow.ellipsis,

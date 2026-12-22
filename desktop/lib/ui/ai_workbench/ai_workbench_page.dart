@@ -48,6 +48,26 @@ typedef _Row = Map<String, dynamic>;
 List<_Row> _rows(Object? items) =>
     (items as List? ?? const []).map((v) => _Row.from(v as Map)).toList();
 
+// Match the painted height of the picker and the search field. A minimum
+// height on InputDecorator alone can leave an unpainted gap below the fill.
+const _aiFieldPadding = EdgeInsets.symmetric(horizontal: 10, vertical: 8);
+
+Widget _aiSelect({
+  Key? key,
+  String? label,
+  required String? value,
+  required List<DropdownMenuItem<String>> items,
+  required ValueChanged<String?>? onChanged,
+}) => AckwrapSelect<String>(
+  key: key,
+  label: label,
+  controlled: true,
+  contentPadding: _aiFieldPadding,
+  value: value,
+  items: items,
+  onChanged: onChanged,
+);
+
 Widget _itemWithActions({
   required List<Widget> summary,
   required List<Widget> actions,

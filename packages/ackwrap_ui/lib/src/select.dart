@@ -12,6 +12,7 @@ class AckwrapSelect<T> extends StatelessWidget {
     this.validator,
     this.disabledForeground,
     this.contentPadding,
+    this.controlled = false,
     required this.value,
     required this.items,
     required this.onChanged,
@@ -26,6 +27,10 @@ class AckwrapSelect<T> extends StatelessWidget {
   final FormFieldValidator<T>? validator;
   final Color? disabledForeground;
   final EdgeInsetsGeometry? contentPadding;
+
+  /// When a selection requires confirmation, keep showing [value] until the
+  /// parent supplies the accepted value.
+  final bool controlled;
 
   @override
   Widget build(BuildContext context) {
@@ -253,7 +258,11 @@ class _SelectTriggerState<T> extends State<_SelectTrigger<T>> {
               onPressed: enabled && item.enabled
                   ? () {
                       item.onTap?.call();
-                      field.didChange(item.value);
+                      if (select.controlled) {
+                        select.onChanged!(item.value);
+                      } else {
+                        field.didChange(item.value);
+                      }
                     }
                   : null,
               child: item.child,

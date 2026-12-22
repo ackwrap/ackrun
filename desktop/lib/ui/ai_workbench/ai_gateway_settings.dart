@@ -1145,9 +1145,8 @@ class _WarmupRuleDialogState extends State<_WarmupRuleDialog> {
               key: const ValueKey('ai-warmup-name-input'),
               enabled: true,
             ),
-            DropdownButtonFormField<String>(
-              initialValue: _providerId,
-              isExpanded: true,
+            _aiSelect(
+              value: _providerId,
               items: [
                 for (final p in widget.providers)
                   DropdownMenuItem(

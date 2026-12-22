@@ -1506,12 +1506,11 @@ class _AiIntentRoutingCardState extends State<_AiIntentRoutingCard> {
                 children: [
                   SizedBox(width: 96, child: Text(_intentName(intent))),
                   Expanded(
-                    child: DropdownButtonFormField<String>(
+                    child: _aiSelect(
                       key: ValueKey('ai-intent-target-$intent'),
-                      initialValue: sources.any((s) => s.id == _targets[intent])
+                      value: sources.any((s) => s.id == _targets[intent])
                           ? _targets[intent]
                           : '',
-                      isExpanded: true,
                       items: [
                         DropdownMenuItem<String>(
                           value: '',
@@ -1672,15 +1671,12 @@ class _RouteSimulatorDialogState extends State<_RouteSimulatorDialog> {
               if (_error != null)
                 AckwrapNotice(message: _error!, isError: true),
               if (entries.isNotEmpty)
-                DropdownButtonFormField<String>(
+                _aiSelect(
                   key: const ValueKey('ai-sim-source'),
-                  initialValue: entries.any((e) => e.id == _source)
+                  value: entries.any((e) => e.id == _source)
                       ? _source
                       : entries.first.id,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: strings.aiRouteSimSource,
-                  ),
+                  label: strings.aiRouteSimSource,
                   items: [
                     for (final e in entries)
                       DropdownMenuItem(

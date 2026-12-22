@@ -810,12 +810,11 @@ class _RouteEditorState extends State<_RouteEditor> {
             ],
           ),
         if (m.isNested)
-          DropdownButtonFormField<String>(
+          _aiSelect(
             key: ValueKey('ai-member-route-dropdown-$i'),
-            initialValue: nestable.any((r) => r['id'] == m.routeId)
+            value: nestable.any((r) => r['id'] == m.routeId)
                 ? m.routeId
                 : (nestable.isNotEmpty ? nestable.first['id'] : null),
-            isExpanded: true,
             items: [
               for (final r in nestable)
                 DropdownMenuItem<String>(
@@ -833,9 +832,8 @@ class _RouteEditorState extends State<_RouteEditor> {
                   },
           )
         else ...[
-          DropdownButtonFormField<String>(
-            initialValue: provider != null ? m.provider : null,
-            isExpanded: true,
+          _aiSelect(
+            value: provider != null ? m.provider : null,
             items: [
               for (final p in widget.providers)
                 DropdownMenuItem<String>(

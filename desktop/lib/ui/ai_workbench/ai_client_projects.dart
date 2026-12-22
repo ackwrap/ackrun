@@ -672,21 +672,12 @@ class _ProjectEditorState extends State<_ProjectEditor> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             if (_client == 'codex' || _client == 'claude')
-              DropdownButtonFormField<String>(
+              _effortField(
                 key: ValueKey('ai-project-effort-$_client'),
-                initialValue: _effort,
-                decoration: InputDecoration(labelText: strings.aiCliEffort),
-                items: [
-                  DropdownMenuItem(
-                    value: '',
-                    child: Text(strings.aiCliEffortAuto),
-                  ),
-                  for (final v in ['low', 'medium', 'high', 'xhigh'])
-                    DropdownMenuItem(value: v, child: Text(v)),
-                ],
+                value: _effort.isEmpty ? 'auto' : _effort,
                 onChanged: _busy
                     ? null
-                    : (v) => setState(() => _effort = v ?? ''),
+                    : (v) => setState(() => _effort = v == 'auto' ? '' : v),
               ),
             if (_error != null) AckwrapNotice(message: _error!, isError: true),
           ],

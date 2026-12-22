@@ -778,16 +778,12 @@ class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
               ),
               if (_error != null)
                 AckwrapNotice(message: _error!, isError: true),
-              DropdownButtonFormField<String>(
+              _aiSelect(
                 key: const ValueKey('ai-catalog-sync-provider'),
-                initialValue:
-                    widget.providers.any((p) => p['id'] == _providerId)
+                value: widget.providers.any((p) => p['id'] == _providerId)
                     ? _providerId
                     : null,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: strings.aiCatalogSyncProvider,
-                ),
+                label: strings.aiCatalogSyncProvider,
                 items: [
                   for (final p in widget.providers)
                     DropdownMenuItem(

@@ -148,15 +148,12 @@ extension _ConversationReports on _AiWorkbenchPageState {
     ValueChanged<String> change,
   ) => SizedBox(
     width: 258,
-    child: DropdownButtonFormField<String>(
+    child: _aiSelect(
       key: ValueKey('ai-session-$name-$current'),
-      initialValue: current,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: name == 'client'
-            ? strings.aiSessionClient
-            : strings.aiSessionProject,
-      ),
+      value: current,
+      label: name == 'client'
+          ? strings.aiSessionClient
+          : strings.aiSessionProject,
       items: [
         for (final e in options.entries)
           DropdownMenuItem(
@@ -186,7 +183,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
           Wrap(
             spacing: 10,
             runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.end,
             children: [
               _sessionFilter('client', _sessionClient, {
                 '': strings.aiSessionAllClients,
@@ -212,11 +209,12 @@ extension _ConversationReports on _AiWorkbenchPageState {
                     !projects.containsKey(_sessionProject))
                   _sessionProject: strings.aiSessionRemoved,
               }, (v) => _sessionPage(project: v)),
-              IconButton(
+              AckwrapIconAction(
                 key: const ValueKey('ai-session-refresh'),
-                tooltip: strings.aiSessionRefresh,
+                size: AckwrapButtonSize.field,
+                label: strings.aiSessionRefresh,
                 onPressed: _loadingPage ? null : () => _sessionPage(),
-                icon: const Icon(Icons.refresh),
+                icon: Icons.refresh,
               ),
             ],
           ),

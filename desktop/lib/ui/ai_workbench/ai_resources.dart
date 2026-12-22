@@ -308,6 +308,7 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
       description: strings.aiResourcesHint,
       actions: [
         AckwrapActionButton(
+          size: AckwrapButtonSize.field,
           key: const ValueKey('ai-resource-discover'),
           label: strings.aiResourceDiscover,
           icon: Icons.folder_open_outlined,
@@ -316,12 +317,14 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
               : () => _resourceEditor(discover: true),
         ),
         AckwrapActionButton(
+          size: AckwrapButtonSize.field,
           key: const ValueKey('ai-resource-import'),
           label: strings.aiResourceImport,
           icon: Icons.file_open_outlined,
           onPressed: disabled ? null : () => _resourceEditor(importSkill: true),
         ),
         AckwrapActionButton(
+          size: AckwrapButtonSize.field,
           key: const ValueKey('ai-resource-add'),
           label: strings.aiResourceAdd,
           icon: Icons.add,
@@ -333,78 +336,104 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _tag(context, _environmentLabel, active: true),
-              if (widget.onOpenMcpSettings != null &&
-                  (_resourceKind.isEmpty || _resourceKind == 'mcp'))
-                TextButton(
-                  key: const ValueKey('ai-resource-mcp-settings'),
-                  onPressed: disabled ? null : widget.onOpenMcpSettings,
-                  child: Text(strings.aiResourceMcpSettings),
-                ),
-              if (widget.clientPlatform.supportsWsl)
-                TextButton(
-                  onPressed: disabled ? null : () => _go(_Tab.clients),
-                  child: Text(strings.aiResourceEnvironment),
-                ),
-              SizedBox(
-                width: 280,
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey('ai-resource-scope-$_resourceScope'),
-                  isExpanded: true,
-                  initialValue: _resourceScope,
-                  decoration: InputDecoration(
-                    labelText: strings.aiResourceScope,
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: '',
-                      child: Text(
-                        strings.aiResourceGlobal,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+          LayoutBuilder(
+            builder: (context, box) {
+              final width = box.maxWidth < 570
+                  ? box.maxWidth
+                  : ((box.maxWidth - 12) / 2).clamp(0.0, 320.0);
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.end,
+                children: [
+                  SizedBox(
+                    width: width,
+                    child: _aiSelect(
+                      key: ValueKey('ai-resource-scope-$_resourceScope'),
+                      label: strings.aiResourceScope,
+                      value: _resourceScope,
+                      items: [
+                        DropdownMenuItem(
+                          value: '',
+                          child: Text(
+                            strings.aiResourceGlobal,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        for (final p in scopeProjects)
+                          DropdownMenuItem(
+                            value: p['id'] as String,
+                            child: Text(
+                              "${p['name']} · ${p['client']}",
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        if (missing)
+                          DropdownMenuItem(
+                            value: _resourceScope,
+                            child: Text(strings.aiSessionRemoved),
+                          ),
+                      ],
+                      onChanged: disabled
+                          ? null
+                          : (v) => _updateState(() {
+                              _resourceScope = v ?? '';
+                              _resourceNotice = null;
+                            }),
                     ),
-                    for (final p in scopeProjects)
-                      DropdownMenuItem(
-                        value: p['id'] as String,
-                        child: Text(
-                          "${p['name']} · ${p['client']}",
-                          overflow: TextOverflow.ellipsis,
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: AckwrapField(
+                      label: strings.search,
+                      child: TextFormField(
+                        key: ValueKey(
+                          'ai-resource-search-$_resourceSearchGeneration',
+                        ),
+                        initialValue: _resourceQuery,
+                        onChanged: (s) =>
+                            _updateState(() => _resourceQuery = s),
+                        style: Theme.of(context).textTheme.bodySmall,
+                        decoration: InputDecoration(
+                          contentPadding: _aiFieldPadding,
+                          hintText: strings.aiResourceSearch,
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 17,
+                          ),
                         ),
                       ),
-                    if (missing)
-                      DropdownMenuItem(
-                        value: _resourceScope,
-                        child: Text(strings.aiSessionRemoved),
-                      ),
-                  ],
-                  onChanged: disabled
-                      ? null
-                      : (v) => _updateState(() {
-                          _resourceScope = v ?? '';
-                          _resourceNotice = null;
-                        }),
-                ),
-              ),
-              SizedBox(
-                width: 254,
-                child: TextFormField(
-                  key: ValueKey(
-                    'ai-resource-search-$_resourceSearchGeneration',
+                    ),
                   ),
-                  initialValue: _resourceQuery,
-                  onChanged: (s) => _updateState(() => _resourceQuery = s),
-                  decoration: InputDecoration(
-                    labelText: strings.aiResourceSearch,
-                    prefixIcon: const Icon(Icons.search),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _tag(context, _environmentLabel, active: true),
+                      if (widget.clientPlatform.supportsWsl)
+                        AckwrapActionButton(
+                          size: AckwrapButtonSize.field,
+                          variant: AckwrapButtonVariant.ghost,
+                          label: strings.aiResourceEnvironment,
+                          icon: Icons.swap_horiz_rounded,
+                          onPressed: disabled ? null : () => _go(_Tab.clients),
+                        ),
+                      if (widget.onOpenMcpSettings != null &&
+                          (_resourceKind.isEmpty || _resourceKind == 'mcp'))
+                        AckwrapActionButton(
+                          key: const ValueKey('ai-resource-mcp-settings'),
+                          size: AckwrapButtonSize.field,
+                          variant: AckwrapButtonVariant.ghost,
+                          label: strings.aiResourceMcpSettings,
+                          icon: Icons.tune_rounded,
+                          onPressed: disabled ? null : widget.onOpenMcpSettings,
+                        ),
+                    ],
                   ),
-                ),
-              ),
-            ],
+                ],
+              );
+            },
           ),
           Wrap(
             spacing: 6,
@@ -414,11 +443,12 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
                 '': strings.aiResourceAll,
                 ..._resourceKinds,
               }.entries)
-                ChoiceChip(
+                AckwrapChoice(
                   key: ValueKey('ai-resource-filter-${k.key}'),
-                  label: Text(k.value),
+                  label: k.value,
                   selected: _resourceKind == k.key,
-                  onSelected: (_) => _updateState(() => _resourceKind = k.key),
+                  minimumHeight: 30,
+                  onPressed: () => _updateState(() => _resourceKind = k.key),
                 ),
             ],
           ),

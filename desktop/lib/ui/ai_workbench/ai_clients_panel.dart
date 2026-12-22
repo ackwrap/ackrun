@@ -1,5 +1,35 @@
 part of 'ai_workbench_page.dart';
 
+const _effortOptions = ['auto', 'low', 'medium', 'high', 'xhigh'];
+
+String _effortLabel(String value) => switch (value) {
+  'auto' => strings.aiCliEffortAuto,
+  'low' => strings.aiCliEffortLow,
+  'medium' => strings.aiCliEffortMedium,
+  'high' => strings.aiCliEffortHigh,
+  'xhigh' => strings.aiCliEffortXHigh,
+  _ => value,
+};
+
+Widget _effortField({
+  Key? key,
+  required String value,
+  required ValueChanged<String>? onChanged,
+}) => _aiSelect(
+  key: key,
+  label: strings.aiCliEffort,
+  value: _effortOptions.contains(value) ? value : 'auto',
+  items: [
+    for (final effort in _effortOptions)
+      DropdownMenuItem(value: effort, child: Text(_effortLabel(effort))),
+  ],
+  onChanged: onChanged == null
+      ? null
+      : (next) {
+          if (next != null && next != value) onChanged(next);
+        },
+);
+
 extension _CliIntegrations on _AiWorkbenchPageState {
   int? get _runningPort => running ? (_status['port'] as num?)?.toInt() : null;
   String get _runningProtocol => (_status['protocol'] as String?) ?? '';
@@ -406,6 +436,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
       description: strings.aiCliSectionHint,
       actions: [
         AckwrapActionButton(
+          size: AckwrapButtonSize.field,
           label: strings.aiRecheck,
           icon: Icons.refresh,
           onPressed: _busy ? null : _refreshCliStatuses,
@@ -423,6 +454,40 @@ extension _CliIntegrations on _AiWorkbenchPageState {
 
   Widget _overviewClientsCard() {
     final t = AckwrapTokens.of(context);
+    Widget client(AiClientStatus status) {
+      final active = status.detectedMode == AiClientDetectedMode.gateway;
+      return Row(
+        spacing: 8,
+        children: [
+          Icon(
+            Icons.circle,
+            size: 8,
+            color: status.dependsOnGateway(_runningPort)
+                ? t.success
+                : active
+                ? t.warning
+                : t.tertiary,
+          ),
+          Expanded(
+            child: AckwrapTableText(status.client.displayName, strong: true),
+          ),
+        ],
+      );
+    }
+
+    Widget model(AiClientStatus status) => AckwrapTableText(
+      status.activeModel.isEmpty ? '—' : status.activeModel,
+      key: ValueKey('ai-overview-model-${status.client.id}'),
+    );
+    Widget mode(AiClientStatus status) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: _tag(
+        context,
+        _cliModeLabel(status.detectedMode),
+        active: status.dependsOnGateway(_runningPort),
+      ),
+    );
+
     return AdvancedToolSection(
       title: _environment == 'native'
           ? strings.aiOverviewClients
@@ -430,64 +495,69 @@ extension _CliIntegrations on _AiWorkbenchPageState {
       description: strings.aiCliSectionHint,
       actions: [
         AckwrapActionButton(
+          size: AckwrapButtonSize.field,
           label: strings.aiClients,
           icon: Icons.terminal_rounded,
           onPressed: () => _go(_Tab.clients),
         ),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          for (final status in _cliStatuses)
-            Builder(
-              builder: (context) {
-                final dependent = status.dependsOnGateway(_runningPort);
-                final active =
-                    status.detectedMode == AiClientDetectedMode.gateway;
-                return Row(
-                  children: [
-                    Icon(
-                      Icons.circle,
-                      size: 9,
-                      color: dependent
-                          ? t.success
-                          : active
-                          ? t.warning
-                          : t.secondary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: Text(
-                        status.client.displayName,
-                        style: Theme.of(context).textTheme.titleSmall,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        status.activeModel.isEmpty ? '—' : status.activeModel,
-                        style: Theme.of(context).textTheme.bodySmall,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (status.reasoningEffort.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      _tag(context, status.reasoningEffort),
-                    ],
-                    const SizedBox(width: 8),
-                    _tag(
-                      context,
-                      _cliModeLabel(status.detectedMode),
-                      active: dependent,
-                    ),
-                  ],
-                );
-              },
-            ),
+      child: AckwrapTable(
+        shrinkWrap: true,
+        minimumWidth: 680,
+        cellInset: 10,
+        columns: [
+          (strings.aiClients, 25),
+          (strings.aiModel, 39),
+          (strings.aiCliEffort, 14),
+          (strings.aiStatus, 22),
         ],
+        rowCount: _cliStatuses.length,
+        cells: (context, i) {
+          final status = _cliStatuses[i];
+          return [
+            client(status),
+            model(status),
+            AckwrapTableText(
+              status.reasoningEffort.isEmpty
+                  ? '—'
+                  : _effortLabel(status.reasoningEffort),
+              key: ValueKey('ai-overview-effort-${status.client.id}'),
+            ),
+            mode(status),
+          ];
+        },
+        compactRow: (context, i) {
+          final status = _cliStatuses[i];
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              spacing: 4,
+              children: [
+                Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(child: client(status)),
+                    Flexible(fit: FlexFit.loose, child: mode(status)),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 16),
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(child: model(status)),
+                      if (status.reasoningEffort.isNotEmpty)
+                        Text(
+                          _effortLabel(status.reasoningEffort),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -695,15 +765,87 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     final supportsEffort =
         status.client == AiCliClient.codex ||
         status.client == AiCliClient.claudeCode;
-    final effortValue =
-        const {
-          'low',
-          'medium',
-          'high',
-          'xhigh',
-        }.contains(status.reasoningEffort)
-        ? status.reasoningEffort
-        : 'auto';
+    final binding = _bindingFor(status.client);
+    final boundModel = binding?['model'] as String? ?? '';
+    final boundLabel = binding == null
+        ? strings.aiBindingFollowGlobal
+        : [
+            _name(binding['source'] as String? ?? ''),
+            if (boundModel.isNotEmpty) boundModel,
+          ].join(' / ');
+    final caption = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: t.secondary);
+    final gatewayToggle = MergeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              strings.aiCliEnableGateway,
+              style: caption?.copyWith(color: isGateway ? t.accent : null),
+            ),
+          ),
+          Transform.scale(
+            scale: t.compact ? .76 : 1,
+            transformHitTests: false,
+            child: Switch(
+              key: ValueKey('ai-cli-switch-${status.client.id}'),
+              value: isGateway,
+              materialTapTargetSize: t.tapTargets,
+              activeTrackColor: t.buttonPrimary,
+              activeThumbColor: t.buttonText,
+              inactiveTrackColor: t.border,
+              inactiveThumbColor: t.secondary,
+              trackOutlineColor: const WidgetStatePropertyAll(
+                Colors.transparent,
+              ),
+              onChanged: _busy ? null : (v) => _quickToggleGateway(status, v),
+            ),
+          ),
+        ],
+      ),
+    );
+    final identity = Wrap(
+      spacing: 10,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8,
+          children: [
+            Icon(Icons.terminal_rounded, size: 19, color: t.secondary),
+            Flexible(
+              child: Text(
+                status.client.displayName,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+          ],
+        ),
+        _tag(context, modeLabel, active: dependent),
+        Text(switch (status.client.protocol) {
+          'openai' => strings.aiOpen,
+          'anthropic' => 'Anthropic',
+          'gemini' => strings.aiGemini,
+          _ => status.client.protocol,
+        }, style: caption),
+        if (status.installed)
+          Text(
+            status.version.isEmpty
+                ? strings.aiCliInstalled
+                : '${strings.aiCliInstalled} · ${status.version}',
+            style: caption,
+          )
+        else if (status.executablePath.isEmpty)
+          Text(strings.aiCliNotInstalled, style: caption),
+        if (status.hasOfficialOAuth)
+          Text(
+            strings.aiCliOAuthDetected,
+            style: caption?.copyWith(color: t.success),
+          ),
+      ],
+    );
 
     return Container(
       key: ValueKey('ai-cli-card-${status.client.id}'),
@@ -717,203 +859,117 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.terminal_rounded,
-                size: 19,
-                color: dependent ? t.accent : t.secondary,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 2,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          status.client.displayName,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        if (status.installed)
-                          _tag(
-                            context,
-                            status.version.isEmpty
-                                ? strings.aiCliInstalled
-                                : '${strings.aiCliInstalled} · ${status.version}',
-                            active: true,
-                          ),
-                      ],
-                    ),
-                    if (status.configPath.isNotEmpty)
-                      Text(
-                        status.configPath,
-                        style: Theme.of(context).textTheme.bodySmall,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                  ],
-                ),
-              ),
-              _tag(context, modeLabel, active: dependent),
-              const SizedBox(width: 8),
-              Switch(
-                key: ValueKey('ai-cli-switch-${status.client.id}'),
-                value: isGateway,
-                onChanged: _busy ? null : (v) => _quickToggleGateway(status, v),
-              ),
-            ],
-          ),
-          if (status.executablePath.isNotEmpty)
-            SelectableText(
-              status.executablePath,
-              style: Theme.of(context).textTheme.bodySmall,
-            )
-          else if (!status.installed)
-            Text(
-              strings.aiCliNotInstalled,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          // Inline quick controls: model picker + reasoning effort
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 180, maxWidth: 320),
-                child: AiModelPickerTrigger(
-                  key: ValueKey('ai-cli-quick-model-${status.client.id}'),
-                  compact: true,
-                  label: status.activeModel,
-                  placeholder: strings.aiPickerSelectModel,
-                  enabled: !_busy,
-                  onTap: () => _quickPickCliModel(status),
-                ),
-              ),
-              if (supportsEffort)
-                SizedBox(
-                  width: 148,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey('ai-cli-effort-${status.client.id}'),
-                    initialValue: effortValue,
-                    isDense: true,
-                    decoration: InputDecoration(
-                      labelText: strings.aiCliEffort,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'auto',
-                        child: Text(strings.aiCliEffortAuto),
-                      ),
-                      const DropdownMenuItem(value: 'low', child: Text('Low')),
-                      const DropdownMenuItem(
-                        value: 'medium',
-                        child: Text('Medium'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'high',
-                        child: Text('High'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'xhigh',
-                        child: Text('XHigh'),
-                      ),
+          LayoutBuilder(
+            builder: (context, box) => box.maxWidth < 540
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [identity, gatewayToggle],
+                  )
+                : Row(
+                    spacing: 16,
+                    children: [
+                      Expanded(child: identity),
+                      gatewayToggle,
                     ],
-                    onChanged: _busy
-                        ? null
-                        : (v) {
-                            if (v != null && v != effortValue) {
-                              _quickChangeEffort(status, v);
-                            }
-                          },
                   ),
-                ),
-            ],
           ),
-          if (status.client == AiCliClient.claudeCode) ...[
-            Text(
-              strings.aiCliClaudeSlots,
-              style: Theme.of(context).textTheme.bodySmall,
+          if (status.configPath.isNotEmpty)
+            Tooltip(
+              message: status.configPath,
+              child: Text(
+                status.configPath,
+                style: caption,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final slot in const ['opus', 'sonnet', 'haiku'])
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 140,
-                      maxWidth: 210,
-                    ),
-                    child: AiModelPickerTrigger(
-                      key: ValueKey('ai-cli-claude-slot-$slot'),
-                      compact: true,
-                      label: status.slotModels[slot] ?? '',
-                      placeholder:
-                          '${slot[0].toUpperCase()}${slot.substring(1)}',
-                      enabled: !_busy,
-                      onTap: () => _quickPickCliModel(status, slotKey: slot),
+          if (status.executablePath.isNotEmpty)
+            SelectableText(status.executablePath, style: caption),
+          if (status.activeBaseUrl.isNotEmpty)
+            Text(status.activeBaseUrl, style: caption),
+          LayoutBuilder(
+            builder: (context, box) {
+              final width = box.maxWidth;
+              const gap = 12.0;
+              const effortWidth = 160.0;
+              final stack = width < 390;
+              final modelWidth = stack
+                  ? width
+                  : (width - (supportsEffort ? effortWidth + gap : 0)).clamp(
+                      0.0,
+                      320.0,
+                    );
+              final remaining = width - modelWidth - effortWidth - 2 * gap;
+              final slotsWidth =
+                  (remaining >= 3 * 150 + 2 * gap ? remaining : width).clamp(
+                    0.0,
+                    720.0,
+                  );
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  SizedBox(
+                    width: modelWidth,
+                    child: AckwrapField(
+                      label: strings.aiModel,
+                      child: AiModelPickerTrigger(
+                        key: ValueKey('ai-cli-quick-model-${status.client.id}'),
+                        compact: true,
+                        label: status.activeModel,
+                        placeholder: strings.aiPickerSelectModel,
+                        enabled: !_busy,
+                        onTap: () => _quickPickCliModel(status),
+                      ),
                     ),
                   ),
-              ],
-            ),
-          ],
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Builder(
-                builder: (context) {
-                  final binding = _bindingFor(status.client);
-                  final boundLabel = binding == null
-                      ? '${strings.aiBindingLabel}: ${strings.aiBindingFollowGlobal}'
-                      : '${strings.aiBindingLabel}: ${_name(binding['source'] as String? ?? '')}${(binding['model'] as String? ?? '').isNotEmpty ? ' / ${binding['model']}' : ''}';
-                  return _tag(context, boundLabel, active: binding != null);
-                },
-              ),
-              AckwrapActionButton(
-                key: ValueKey('ai-cli-bind-${status.client.id}'),
-                label: strings.aiBindingSet,
-                icon: Icons.link_rounded,
-                onPressed: _busy || providers.isEmpty
-                    ? null
-                    : () => _setClientBinding(status.client),
-              ),
-              if (_bindingFor(status.client) != null)
-                AckwrapActionButton(
-                  key: ValueKey('ai-cli-unbind-${status.client.id}'),
-                  label: strings.aiBindingClear,
-                  icon: Icons.link_off_rounded,
-                  onPressed: _busy
-                      ? null
-                      : () => _clearClientBinding(status.client),
-                ),
-            ],
-          ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              _tag(context, switch (status.client.protocol) {
-                'openai' => strings.aiOpen,
-                'anthropic' => 'Anthropic',
-                'gemini' => strings.aiGemini,
-                _ => status.client.protocol,
-              }),
-              if (status.hasOfficialOAuth)
-                _tag(context, strings.aiCliOAuthDetected, active: true),
-              if (status.activeBaseUrl.isNotEmpty)
-                _tag(context, status.activeBaseUrl),
-            ],
+                  if (supportsEffort)
+                    SizedBox(
+                      width: stack ? width : effortWidth,
+                      child: _effortField(
+                        key: ValueKey('ai-cli-effort-${status.client.id}'),
+                        value: status.reasoningEffort.isEmpty
+                            ? 'auto'
+                            : status.reasoningEffort,
+                        onChanged: _busy
+                            ? null
+                            : (v) => _quickChangeEffort(status, v),
+                      ),
+                    ),
+                  if (status.client == AiCliClient.claudeCode)
+                    SizedBox(
+                      width: slotsWidth,
+                      child: Semantics(
+                        label: strings.aiCliClaudeSlots,
+                        child: AckwrapFormColumns(
+                          columns: 3,
+                          minViewportWidth: 0,
+                          minColumnWidth: 150,
+                          children: [
+                            for (final slot in const [
+                              'opus',
+                              'sonnet',
+                              'haiku',
+                            ])
+                              AckwrapField(
+                                label:
+                                    '${slot[0].toUpperCase()}${slot.substring(1)}',
+                                child: AiModelPickerTrigger(
+                                  key: ValueKey('ai-cli-claude-slot-$slot'),
+                                  compact: true,
+                                  label: status.slotModels[slot] ?? '',
+                                  placeholder: strings.aiPickerSelectModel,
+                                  enabled: !_busy,
+                                  onTap: () =>
+                                      _quickPickCliModel(status, slotKey: slot),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
           if (_cliChecks[status.client] != null)
             Text(
@@ -932,55 +988,109 @@ extension _CliIntegrations on _AiWorkbenchPageState {
               strings.aiCliLegacyNotice,
               style: Theme.of(context).textTheme.bodySmall,
             ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
+          const Divider(height: 1),
+          OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            overflowAlignment: OverflowBarAlignment.start,
+            spacing: 16,
+            overflowSpacing: 8,
             children: [
-              AckwrapActionButton(
-                key: ValueKey('ai-cli-config-${status.client.id}'),
-                label: strings.aiCliConfigure,
-                icon: Icons.tune_rounded,
-                variant: AckwrapButtonVariant.primary,
-                onPressed: _busy ? null : () => _openCliConfigureDialog(status),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '${strings.aiBindingLabel} · $boundLabel',
+                    style: caption,
+                  ),
+                  AckwrapActionButton(
+                    key: ValueKey('ai-cli-bind-${status.client.id}'),
+                    label: strings.aiBindingSet,
+                    icon: Icons.link_rounded,
+                    variant: AckwrapButtonVariant.ghost,
+                    size: AckwrapButtonSize.field,
+                    onPressed: _busy || providers.isEmpty
+                        ? null
+                        : () => _setClientBinding(status.client),
+                  ),
+                  if (binding != null)
+                    AckwrapActionButton(
+                      key: ValueKey('ai-cli-unbind-${status.client.id}'),
+                      label: strings.aiBindingClear,
+                      icon: Icons.link_off_rounded,
+                      variant: AckwrapButtonVariant.ghost,
+                      size: AckwrapButtonSize.field,
+                      onPressed: _busy
+                          ? null
+                          : () => _clearClientBinding(status.client),
+                    ),
+                ],
               ),
-              AckwrapActionButton(
-                key: ValueKey('ai-cli-folder-${status.client.id}'),
-                label: strings.aiCliOpenFolder,
-                icon: Icons.folder_open_outlined,
-                onPressed: _busy || status.configPath.isEmpty
-                    ? null
-                    : () => _openCliFolder(status),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (status.detectedMode == AiClientDetectedMode.gateway ||
+                      status.detectedMode == AiClientDetectedMode.direct)
+                    AckwrapActionButton(
+                      size: AckwrapButtonSize.field,
+                      key: ValueKey('ai-cli-official-${status.client.id}'),
+                      label: strings.aiCliQuickOfficial,
+                      icon: Icons.verified_user_outlined,
+                      onPressed: _busy
+                          ? null
+                          : () => _quickToggleGateway(status, false),
+                    ),
+                  if (status.hasBackup)
+                    AckwrapActionButton(
+                      size: AckwrapButtonSize.field,
+                      key: ValueKey('ai-cli-restore-${status.client.id}'),
+                      label: strings.aiCliRestore,
+                      icon: Icons.restore_rounded,
+                      onPressed: _busy
+                          ? null
+                          : () => _restoreCli(status.client),
+                    ),
+                  if (status.client == AiCliClient.codex &&
+                      status.hasLegacyConfig)
+                    AckwrapActionButton(
+                      size: AckwrapButtonSize.field,
+                      key: ValueKey('ai-cli-clean-legacy-${status.client.id}'),
+                      label: strings.aiCliCleanLegacy,
+                      icon: Icons.cleaning_services_outlined,
+                      onPressed: _busy ? null : _cleanLegacyCodex,
+                    ),
+                  AckwrapActionButton(
+                    size: AckwrapButtonSize.field,
+                    key: ValueKey('ai-cli-folder-${status.client.id}'),
+                    label: strings.aiCliOpenFolder,
+                    icon: Icons.folder_open_outlined,
+                    onPressed: _busy || status.configPath.isEmpty
+                        ? null
+                        : () => _openCliFolder(status),
+                  ),
+                  AckwrapActionButton(
+                    size: AckwrapButtonSize.field,
+                    key: ValueKey('ai-cli-guide-${status.client.id}'),
+                    label: strings.aiCliGuide,
+                    icon: Icons.help_outline_rounded,
+                    onPressed: _busy
+                        ? null
+                        : () => _showCliGuide(status.client),
+                  ),
+                  AckwrapActionButton(
+                    size: AckwrapButtonSize.field,
+                    key: ValueKey('ai-cli-config-${status.client.id}'),
+                    label: strings.aiCliConfigure,
+                    icon: Icons.tune_rounded,
+                    variant: AckwrapButtonVariant.primary,
+                    onPressed: _busy
+                        ? null
+                        : () => _openCliConfigureDialog(status),
+                  ),
+                ],
               ),
-              AckwrapActionButton(
-                key: ValueKey('ai-cli-guide-${status.client.id}'),
-                label: strings.aiCliGuide,
-                icon: Icons.help_outline_rounded,
-                onPressed: _busy ? null : () => _showCliGuide(status.client),
-              ),
-              if (status.detectedMode == AiClientDetectedMode.gateway ||
-                  status.detectedMode == AiClientDetectedMode.direct)
-                AckwrapActionButton(
-                  key: ValueKey('ai-cli-official-${status.client.id}'),
-                  label: strings.aiCliQuickOfficial,
-                  icon: Icons.verified_user_outlined,
-                  onPressed: _busy
-                      ? null
-                      : () => _quickToggleGateway(status, false),
-                ),
-              if (status.hasBackup)
-                AckwrapActionButton(
-                  key: ValueKey('ai-cli-restore-${status.client.id}'),
-                  label: strings.aiCliRestore,
-                  icon: Icons.restore_rounded,
-                  onPressed: _busy ? null : () => _restoreCli(status.client),
-                ),
-              if (status.client == AiCliClient.codex && status.hasLegacyConfig)
-                AckwrapActionButton(
-                  key: ValueKey('ai-cli-clean-legacy-${status.client.id}'),
-                  label: strings.aiCliCleanLegacy,
-                  icon: Icons.cleaning_services_outlined,
-                  onPressed: _busy ? null : _cleanLegacyCodex,
-                ),
             ],
           ),
         ],
@@ -1240,8 +1350,7 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
         ? widget.activeModel
         : widget.status.activeModel,
   );
-  late String _effort =
-      const {'low', 'medium', 'high', 'xhigh'}.contains(widget.initialEffort)
+  late String _effort = _effortOptions.contains(widget.initialEffort)
       ? widget.initialEffort
       : 'auto';
   late final Map<String, String> _slots = Map<String, String>.from(
@@ -1459,38 +1568,14 @@ class _CliConfigureDialogState extends State<_CliConfigureDialog> {
                 ),
                 if (widget.status.client == AiCliClient.codex ||
                     widget.status.client == AiCliClient.claudeCode)
-                  DropdownButtonFormField<String>(
-                    initialValue: _effort,
-                    decoration: InputDecoration(labelText: strings.aiCliEffort),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'auto',
-                        child: Text(strings.aiCliEffortAuto),
-                      ),
-                      const DropdownMenuItem(value: 'low', child: Text('Low')),
-                      const DropdownMenuItem(
-                        value: 'medium',
-                        child: Text('Medium'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'high',
-                        child: Text('High'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'xhigh',
-                        child: Text('XHigh'),
-                      ),
-                    ],
+                  _effortField(
+                    value: _effort,
                     onChanged: _busy
                         ? null
-                        : (v) {
-                            if (v != null && v != _effort) {
-                              setState(() {
-                                _effort = v;
-                                _plan = null;
-                              });
-                            }
-                          },
+                        : (v) => setState(() {
+                            _effort = v;
+                            _plan = null;
+                          }),
                   ),
               ],
               if (_error != null)

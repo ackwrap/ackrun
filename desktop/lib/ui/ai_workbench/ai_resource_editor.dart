@@ -181,13 +181,10 @@ class _ResourceEditorState extends State<_ResourceEditor> {
               ),
             if (kind == 'mcp') ...[
               Text(strings.aiResourceMcpHint),
-              DropdownButtonFormField<String>(
+              _aiSelect(
                 key: ValueKey('ai-resource-transport-$transport'),
-                initialValue: transport,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: strings.aiResourceTransport,
-                ),
+                value: transport,
+                label: strings.aiResourceTransport,
                 items: const [
                   DropdownMenuItem(
                     value: 'http',
