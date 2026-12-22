@@ -638,3 +638,32 @@ type AIHistory struct {
 	ByProvider []AIBreakdown  `json:"by_provider,omitempty"`
 	ByRoute    []AIBreakdown  `json:"by_route,omitempty"`
 }
+
+type AILocalAgentMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
+type AILocalAgentSession struct {
+	Client           string                `json:"client"`
+	SessionID        string                `json:"session_id"`
+	Title            string                `json:"title"`
+	ProjectName      string                `json:"project_name"`
+	ProjectPath      string                `json:"project_path,omitempty"`
+	GitBranch        string                `json:"git_branch,omitempty"`
+	Model            string                `json:"model,omitempty"`
+	Models           []string              `json:"models,omitempty"`
+	InputTokens      int64                 `json:"input_tokens"`
+	OutputTokens     int64                 `json:"output_tokens"`
+	CacheReadTokens  int64                 `json:"cache_read_tokens"`
+	CacheWriteTokens int64                 `json:"cache_write_tokens"`
+	ReasoningTokens  int64                 `json:"reasoning_tokens"`
+	EstimatedCostUSD float64               `json:"estimated_cost_usd"`
+	CostKnown        bool                  `json:"cost_known"`
+	Turns            int                   `json:"turns"`
+	ToolCalls        int                   `json:"tool_calls"`
+	StartedAtMs      int64                 `json:"started_at_ms"`
+	UpdatedAtMs      int64                 `json:"updated_at_ms"`
+	FilePath         string                `json:"file_path"`
+	PreviewMessages  []AILocalAgentMessage `json:"preview_messages,omitempty"`
+}

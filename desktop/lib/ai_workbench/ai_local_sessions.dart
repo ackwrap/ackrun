@@ -38,7 +38,48 @@ class AiLocalSessionEntry {
     this.toolCalls = 0,
     this.startedAtMs = 0,
     this.previewMessages = const [],
+    this.fromBackend = false,
   });
+
+  factory AiLocalSessionEntry.fromJson(
+    Map<String, dynamic> map, {
+    String untitled = 'Untitled session',
+  }) {
+    final rawMsgs = map['preview_messages'] as List? ?? const [];
+    final msgs = <AiLocalSessionMessage>[
+      for (final m in rawMsgs)
+        if (m is Map && (m['text'] as String? ?? '').trim().isNotEmpty)
+          AiLocalSessionMessage(
+            role: (m['role'] as String? ?? 'assistant').trim(),
+            text: (m['text'] as String).trim(),
+          ),
+    ];
+    final title = (map['title'] as String? ?? '').trim();
+    return AiLocalSessionEntry(
+      client: (map['client'] as String? ?? '').trim(),
+      sessionId: (map['session_id'] as String? ?? '').trim(),
+      title: title.isEmpty ? untitled : title,
+      projectName: (map['project_name'] as String? ?? '').trim(),
+      projectPath: (map['project_path'] as String? ?? '').trim(),
+      gitBranch: (map['git_branch'] as String? ?? '').trim(),
+      model: (map['model'] as String? ?? '').trim(),
+      models: List<String>.from(map['models'] ?? const []),
+      inputTokens: _intField(map['input_tokens']),
+      outputTokens: _intField(map['output_tokens']),
+      cacheReadTokens: _intField(map['cache_read_tokens']),
+      cacheWriteTokens: _intField(map['cache_write_tokens']),
+      reasoningTokens: _intField(map['reasoning_tokens']),
+      estimatedCostUsd: (map['estimated_cost_usd'] as num? ?? 0).toDouble(),
+      costKnown: map['cost_known'] == true,
+      turns: _intField(map['turns']),
+      toolCalls: _intField(map['tool_calls']),
+      startedAtMs: _intField(map['started_at_ms']),
+      updatedAtMs: _intField(map['updated_at_ms']),
+      filePath: (map['file_path'] as String? ?? '').trim(),
+      previewMessages: msgs,
+      fromBackend: true,
+    );
+  }
 
   final String client;
   final String sessionId;
@@ -61,6 +102,7 @@ class AiLocalSessionEntry {
   final int toolCalls;
   final int startedAtMs;
   final List<AiLocalSessionMessage> previewMessages;
+  final bool fromBackend;
 
   int get totalTokens =>
       inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens;
@@ -453,19 +495,6 @@ List<AiLocalSessionEntry> scanLocalNativeSessions({
 
   add(Directory('${codex.path}${sep}sessions'), 'codex', '.jsonl');
   add(Directory('$root$sep.claude${sep}projects'), 'claude-code', '.jsonl');
-  final openCodeStorageDir = Directory(
-    '$root$sep.local${sep}share${sep}opencode${sep}storage',
-  );
-  add(
-    Directory('${openCodeStorageDir.path}${sep}session'),
-    'opencode',
-    '.json',
-  );
-  add(
-    Directory('$root$sep.config${sep}opencode${sep}sessions'),
-    'opencode',
-    '.json',
-  );
   add(
     Directory('$root$sep.gemini${sep}tmp'),
     'gemini-cli',
@@ -477,6 +506,32 @@ List<AiLocalSessionEntry> scanLocalNativeSessions({
     },
   );
 
+  // Modern Antigravity CLI transcripts (~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl)
+  final agyBrainDir = Directory('$root$sep.gemini${sep}antigravity-cli${sep}brain');
+  if (agyBrainDir.existsSync()) {
+    try {
+      for (final sub in agyBrainDir.listSync(followLinks: false)) {
+        if (sub is! Directory) continue;
+        final transcript = File(
+          '${sub.path}$sep.system_generated${sep}logs${sep}transcript.jsonl',
+        );
+        if (transcript.existsSync()) {
+          final stat = transcript.statSync();
+          if (stat.size > 0) {
+            candidates.add((
+              file: transcript,
+              client: 'agy',
+              time: stat.modified.millisecondsSinceEpoch,
+              size: stat.size,
+            ));
+          }
+        }
+      }
+    } on FileSystemException {
+      // Ignore unreadable brain directory.
+    }
+  }
+
   candidates.sort((a, b) => b.time.compareTo(a.time));
 
   for (final entry in candidates.take(maxFiles)) {
@@ -486,7 +541,6 @@ List<AiLocalSessionEntry> scanLocalNativeSessions({
       fileTimeMs: entry.time,
       fileSize: entry.size,
       codexTitles: names,
-      openCodeStorageDir: openCodeStorageDir,
       branchCache: branchCache,
       untitled: untitled,
       maxPreviewMessages: 6,
@@ -517,7 +571,6 @@ List<AiLocalSessionMessage> loadLocalSessionPreview(
     fileTimeMs: entry.updatedAtMs,
     fileSize: stat.size,
     codexTitles: const {},
-    openCodeStorageDir: null,
     branchCache: const {},
     untitled: entry.title,
     maxPreviewMessages: maxMessages,
@@ -535,7 +588,6 @@ AiLocalSessionEntry? _parseSessionFile({
   required int fileTimeMs,
   required int fileSize,
   required Map<String, String> codexTitles,
-  required Directory? openCodeStorageDir,
   required Map<String, String> branchCache,
   required String untitled,
   required int maxPreviewMessages,
@@ -566,34 +618,51 @@ AiLocalSessionEntry? _parseSessionFile({
     models.add(m);
   }
 
-  if (client == 'opencode') {
-    try {
-      final obj = jsonDecode(_readBoundedHead(file, maxBytes: 256 << 10));
-      if (obj is! Map || obj['id'] is! String) return null;
-      id = obj['id'] as String;
-      title = _cleanSnippet(obj['title']);
-      if (obj['directory'] is String) cwd = obj['directory'] as String;
-      if (obj['branch'] is String) gitBranch = (obj['branch'] as String).trim();
-      if (obj['time'] case {'updated': num t}) updated = t.toInt();
-      if (obj['time'] case {'created': num t}) started = t.toInt();
-      if (openCodeStorageDir != null) {
-        _scanOpenCodeMessages(
-          openCodeStorageDir: openCodeStorageDir,
-          sessionId: id,
-          tokens: tokens,
-          recordModel: recordModel,
-          onTurn: () => turns++,
-          onToolCall: () => toolCalls++,
-          onPreview: (role, text) => _appendPreview(
+  if (client == 'agy') {
+    // brain/<conversation-id>/.system_generated/logs/transcript.jsonl
+    final segs = file.path.replaceAll('\\', '/').split('/');
+    final brainIdx = segs.lastIndexOf('brain');
+    if (brainIdx >= 0 && brainIdx + 1 < segs.length) {
+      id = segs[brainIdx + 1];
+    }
+    final raw = _readBoundedHead(file, maxBytes: 512 << 10);
+    if (raw.isEmpty) return null;
+    for (final line in const LineSplitter().convert(raw)) {
+      if (line.trim().isEmpty) continue;
+      try {
+        final row = jsonDecode(line);
+        if (row is! Map) continue;
+        final ts = _parseTimestampMs(row['timestamp']);
+        if (ts > 0) {
+          if (started == 0 || ts < started) started = ts;
+          if (ts > updated) updated = ts;
+        }
+        if (cwd.isEmpty && row['cwd'] is String) cwd = row['cwd'] as String;
+        final role = (row['role'] ?? '').toString();
+        final txt = _extractText(row['text'] ?? row['content']);
+        if (role == 'user') {
+          final short = _cleanSnippet(txt);
+          if (short.isNotEmpty) {
+            turns++;
+            if (first.isEmpty) first = short;
+            _appendPreview(
+              preview,
+              'user',
+              _cleanSnippet(txt, maxChars: previewMaxChars),
+              maxCount: maxPreviewMessages,
+            );
+          }
+        } else if (role == 'assistant' || role == 'model') {
+          _appendPreview(
             preview,
-            role,
-            _cleanSnippet(text, maxChars: previewMaxChars),
+            'assistant',
+            _cleanSnippet(txt, maxChars: previewMaxChars),
             maxCount: maxPreviewMessages,
-          ),
-        );
+          );
+        }
+      } on FormatException {
+        continue;
       }
-    } on FormatException {
-      return null;
     }
   } else if (client == 'gemini-cli') {
     try {
@@ -949,71 +1018,6 @@ AiLocalSessionEntry? _parseSessionFile({
     toolCalls: toolCalls,
     previewMessages: preview,
   );
-}
-
-void _scanOpenCodeMessages({
-  required Directory openCodeStorageDir,
-  required String sessionId,
-  required _TokenAccumulator tokens,
-  required void Function(Object?) recordModel,
-  required void Function() onTurn,
-  required void Function() onToolCall,
-  required void Function(String role, String text) onPreview,
-}) {
-  final sep = Platform.pathSeparator;
-  final msgDir = Directory(
-    '${openCodeStorageDir.path}${sep}message$sep$sessionId',
-  );
-  if (!msgDir.existsSync()) return;
-  try {
-    final files = msgDir
-        .listSync(followLinks: false)
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.json'))
-        .toList();
-    files.sort((a, b) => a.path.compareTo(b.path));
-    for (final f in files.take(200)) {
-      try {
-        final raw = _readBoundedHead(f, maxBytes: 128 << 10);
-        if (raw.isEmpty) continue;
-        final obj = jsonDecode(raw);
-        if (obj is! Map) continue;
-        final role = (obj['role'] ?? '').toString();
-        if (role == 'user') onTurn();
-        recordModel(obj['modelID'] ?? obj['model']);
-        if (obj['tokens'] case final Map t) {
-          tokens.input += _intField(t['input']);
-          tokens.output += _intField(t['output']);
-          tokens.reasoning += _intField(t['reasoning']);
-          if (t['cache'] case final Map c) {
-            tokens.cacheRead += _intField(c['read']);
-            tokens.cacheWrite += _intField(c['write']);
-          }
-        }
-        if (obj['cost'] case final num c when c > 0) {
-          tokens.knownCost += c.toDouble();
-          tokens.hasKnownCost = true;
-        }
-        if (obj['toolCalls'] is List) {
-          for (var i = 0; i < (obj['toolCalls'] as List).length; i++) {
-            onToolCall();
-          }
-        }
-        final summary = obj['summary'] is Map
-            ? (obj['summary'] as Map)['title'] ??
-                  (obj['summary'] as Map)['body']
-            : obj['text'] ?? obj['content'];
-        final txt = _extractText(summary);
-        if (txt.isNotEmpty && (role == 'user' || role == 'assistant')) {
-          onPreview(role, txt);
-        }
-      } on FormatException {
-        continue;
-      }
-    }
-  } on FileSystemException {
-    return;
-  }
 }
 
 List<AiLocalSessionEntry> filterLocalSessions(

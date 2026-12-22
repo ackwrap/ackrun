@@ -65,3 +65,9 @@ func (*AIGateway) TestProvider(context.Context, string, ...bool) (model.AIProvid
 func (*AIGateway) ProbeDraftProvider(context.Context, model.AIProviderTestRequest) (model.AIProviderTestResult, string) {
 	return model.AIProviderTestResult{}, "AI_UNAVAILABLE"
 }
+func (*AIGateway) ScanLocalAgents(context.Context) (map[string]any, string) {
+	return nil, "AI_UNAVAILABLE"
+}
+func (*AIGateway) PreviewLocalAgentSession(context.Context, string, string) (map[string]any, string) {
+	return nil, "AI_UNAVAILABLE"
+}

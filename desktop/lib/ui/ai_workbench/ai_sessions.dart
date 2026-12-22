@@ -78,24 +78,60 @@ extension _ConversationReports on _AiWorkbenchPageState {
     _go(_Tab.sessions);
   }
 
-  void _toggleLocalSessions(bool v) => _updateState(() {
-    _localSessionsEnabled = v;
-    _localSessionsItems = v
-        ? scanLocalNativeSessions(
-            homeDirectoryOverride: _integrator.resolveHomeDirectory(),
-            untitled: strings.aiSessionUntitled,
-          )
-        : const [];
-    if (!v) _localSessionsQuery = '';
-  });
+  Future<void> _fetchBackendLocalSessions() async {
+    final call = widget.call;
+    if (call == null || !_localSessionsEnabled) return;
+    try {
+      final resp = await call(
+        ManagementRoute.postAiPreview,
+        body: const {'action': 'local_agents_scan'},
+      );
+      if (!mounted || !_localSessionsEnabled || resp is! Map) return;
+      final localAgents = resp['local_agents'];
+      if (localAgents is! Map || localAgents['sessions'] is! List) return;
+      final parsed = <AiLocalSessionEntry>[
+        for (final raw in (localAgents['sessions'] as List))
+          if (raw is Map)
+            AiLocalSessionEntry.fromJson(
+              Map<String, dynamic>.from(raw),
+              untitled: strings.aiSessionUntitled,
+            ),
+      ];
+      _updateState(() {
+        if (_integrator.homeDirectoryOverride != null && parsed.isEmpty) {
+          return;
+        }
+        _localSessionsItems = parsed;
+      });
+    } catch (_) {
+      // Older backend or unsupported preview action: keep desktop local scan.
+    }
+  }
 
-  void _refreshLocalSessions() => _updateState(() {
+  void _toggleLocalSessions(bool v) {
+    _updateState(() {
+      _localSessionsEnabled = v;
+      _localSessionsItems = v
+          ? scanLocalNativeSessions(
+              homeDirectoryOverride: _integrator.resolveHomeDirectory(),
+              untitled: strings.aiSessionUntitled,
+            )
+          : const [];
+      if (!v) _localSessionsQuery = '';
+    });
+    if (v) unawaited(_fetchBackendLocalSessions());
+  }
+
+  void _refreshLocalSessions() {
     if (!_localSessionsEnabled) return;
-    _localSessionsItems = scanLocalNativeSessions(
-      homeDirectoryOverride: _integrator.resolveHomeDirectory(),
-      untitled: strings.aiSessionUntitled,
-    );
-  });
+    _updateState(() {
+      _localSessionsItems = scanLocalNativeSessions(
+        homeDirectoryOverride: _integrator.resolveHomeDirectory(),
+        untitled: strings.aiSessionUntitled,
+      );
+    });
+    unawaited(_fetchBackendLocalSessions());
+  }
 
   void _openLocalSessionFiltered(String query) {
     if (!_localSessionsEnabled) {
@@ -106,7 +142,35 @@ extension _ConversationReports on _AiWorkbenchPageState {
   }
 
   Future<void> _showLocalSessionPreview(AiLocalSessionEntry item) async {
-    final messages = loadLocalSessionPreview(item);
+    var messages = item.previewMessages;
+    if (item.fromBackend && widget.call != null && item.filePath.isNotEmpty) {
+      try {
+        final resp = await widget.call!(
+          ManagementRoute.postAiPreview,
+          body: {
+            'action': 'local_agents_preview',
+            'id': item.sessionId,
+            'sample': item.filePath,
+          },
+        );
+        if (resp is Map && resp['local_agents_preview'] is List) {
+          final loaded = <AiLocalSessionMessage>[
+            for (final m in (resp['local_agents_preview'] as List))
+              if (m is Map && (m['text'] as String? ?? '').trim().isNotEmpty)
+                AiLocalSessionMessage(
+                  role: (m['role'] as String? ?? 'assistant').trim(),
+                  text: (m['text'] as String).trim(),
+                ),
+          ];
+          if (loaded.isNotEmpty) messages = loaded;
+        }
+      } catch (_) {
+        // Fall back to summary preview messages already present on item.
+      }
+    } else {
+      messages = loadLocalSessionPreview(item);
+    }
+    if (!mounted) return;
     await _showAiDialog<void>(
       context: context,
       builder: (dialog) {

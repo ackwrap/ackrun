@@ -431,6 +431,11 @@ class AiClientIntegrator {
     for (final dir in [
       if (home != null) '$home/.local/bin',
       if (home != null && client == AiCliClient.openCode) '$home/.opencode/bin',
+      if (home != null && client == AiCliClient.antigravity)
+        '$home/.gemini/antigravity-cli/bin',
+      if (home != null) '$home/.bun/bin',
+      if (home != null) '$home/.cargo/bin',
+      if (home != null) '$home/.npm-global/bin',
       if (Platform.isMacOS) '/opt/homebrew/bin',
       '/usr/local/bin',
     ]) {

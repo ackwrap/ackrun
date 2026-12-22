@@ -116,23 +116,22 @@ void main() {
       }),
     );
 
-    // 3. OpenCode session JSON
-    final ocFile = File(
-      '${home.path}$sep.config${sep}opencode${sep}sessions${sep}ses_abc12345.json',
+    // 3. Modern Antigravity CLI transcript JSONL
+    final agyFile = File(
+      '${home.path}$sep.gemini${sep}antigravity-cli${sep}brain${sep}agy-abc12345$sep.system_generated${sep}logs${sep}transcript.jsonl',
     );
-    ocFile.parent.createSync(recursive: true);
-    ocFile.writeAsStringSync(
+    agyFile.parent.createSync(recursive: true);
+    agyFile.writeAsStringSync(
       jsonEncode({
-        'id': 'ses_abc12345',
-        'title': 'Optimize Flutter workbench layout',
-        'directory': '/home/dev/frontend',
-        'time': {'updated': DateTime.now().millisecondsSinceEpoch},
+        'role': 'user',
+        'cwd': '/home/dev/frontend',
+        'text': 'Optimize Flutter workbench layout',
       }),
     );
 
     final all = scanLocalNativeSessions(homeDirectoryOverride: home);
     expect(all.length, 3);
-    expect(all.map((e) => e.client).toSet(), {'codex', 'claude-code', 'opencode'});
+    expect(all.map((e) => e.client).toSet(), {'codex', 'claude-code', 'agy'});
 
     final sigv4 = scanLocalNativeSessions(
       homeDirectoryOverride: home,
@@ -286,35 +285,23 @@ void main() {
       ].join('\n'),
     );
 
-    // 3. OpenCode session + storage/message/<id>/*.json + fallback .git/HEAD branch
-    final ocSession = File(
-      '${home.path}/.local/share/opencode/storage/session/proj/ses_oc1.json',
+    // 3. Modern Antigravity CLI transcript + fallback .git/HEAD branch
+    final agyTranscript = File(
+      '${home.path}/.gemini/antigravity-cli/brain/agy-u1/.system_generated/logs/transcript.jsonl',
     );
-    ocSession.parent.createSync(recursive: true);
-    ocSession.writeAsStringSync(
-      jsonEncode({
-        'id': 'ses_oc1',
-        'title': 'Check OpenCode usage metrics',
-        'directory': repoDir.path,
-        'time': {'created': nowMs - 60000, 'updated': nowMs},
-      }),
-    );
-    final ocMsg = File(
-      '${home.path}/.local/share/opencode/storage/message/ses_oc1/msg_01.json',
-    );
-    ocMsg.parent.createSync(recursive: true);
-    ocMsg.writeAsStringSync(
-      jsonEncode({
-        'role': 'assistant',
-        'modelID': 'deepseek-reasoner',
-        'cost': 0.042,
-        'tokens': {
-          'input': 4000,
-          'output': 1500,
-          'reasoning': 800,
-          'cache': {'read': 2000, 'write': 0},
-        },
-      }),
+    agyTranscript.parent.createSync(recursive: true);
+    agyTranscript.writeAsStringSync(
+      [
+        jsonEncode({
+          'role': 'user',
+          'cwd': repoDir.path,
+          'text': 'Check Antigravity project branch detection',
+        }),
+        jsonEncode({
+          'role': 'assistant',
+          'text': 'Detected branch from .git/HEAD successfully.',
+        }),
+      ].join('\n'),
     );
 
     // 4. Gemini CLI session
@@ -368,16 +355,40 @@ void main() {
     expect(claude.cacheWriteTokens, 500);
     expect(claude.toolCalls, 1);
 
-    final oc = sessions.firstWhere((e) => e.sessionId == 'ses_oc1');
-    expect(oc.gitBranch, 'feat/local-usage'); // detected from .git/HEAD
-    expect(oc.model, 'deepseek-reasoner');
-    expect(oc.estimatedCostUsd, closeTo(0.042, 0.0001));
+    final agy = sessions.firstWhere((e) => e.sessionId == 'agy-u1');
+    expect(agy.client, 'agy');
+    expect(agy.gitBranch, 'feat/local-usage'); // detected from .git/HEAD
+    expect(agy.turns, 1);
 
     final gem = sessions.firstWhere((e) => e.client == 'gemini-cli');
     expect(gem.model, 'gemini-2.5-pro');
     expect(gem.inputTokens, 4000);
     expect(gem.cacheReadTokens, 1000);
     expect(gem.reasoningTokens, 400);
+
+    // Backend JSON deserialization for modern OpenCode SQLite session
+    final backendOc = AiLocalSessionEntry.fromJson({
+      'client': 'opencode',
+      'session_id': 'ses_db1',
+      'title': 'Modern OpenCode SQLite session',
+      'project_name': 'Browser',
+      'project_path': '/home/sunny/code/Browser',
+      'git_branch': 'main',
+      'model': 'deepseek-flash',
+      'input_tokens': 275245,
+      'output_tokens': 44907,
+      'cache_read_tokens': 15191680,
+      'reasoning_tokens': 54472,
+      'estimated_cost_usd': 0.1465,
+      'cost_known': true,
+      'turns': 12,
+      'tool_calls': 35,
+      'updated_at_ms': nowMs,
+      'file_path': '/home/sunny/.local/share/opencode/opencode.db',
+    });
+    expect(backendOc.fromBackend, isTrue);
+    expect(backendOc.model, 'deepseek-flash');
+    expect(backendOc.totalTokens, 275245 + 44907 + 15191680);
 
     // Preview loader returns user & assistant snippets
     final preview = loadLocalSessionPreview(codex);
@@ -386,23 +397,24 @@ void main() {
     expect(preview.last.role, 'assistant');
 
     // Multi-dimension summary aggregates across clients, projects, branches, models
-    final summary = summarizeLocalSessions(sessions, days: 30);
-    expect(summary.sessions, 4);
-    expect(summary.activeProjects, 1);
-    expect(summary.activeBranches, 3);
-    expect(summary.byClient.length, 4);
+    final summary = summarizeLocalSessions([...sessions, backendOc], days: 30);
+    expect(summary.sessions, 5);
+    expect(summary.activeProjects, 2);
+    expect(summary.activeBranches, 4);
+    expect(summary.byClient.length, 5);
     expect(summary.byBranch.map((b) => b.label).toSet(), {
       'devel',
       'feat/auto-models',
       'feat/local-usage',
+      'main',
     });
     expect(summary.byModel.length, 4);
-    expect(summary.totalTokens, greaterThan(30000));
+    expect(summary.totalTokens, greaterThan(15000000));
     expect(summary.pricedSessions, 4);
 
     // Filter matches branch and model as well
     expect(filterLocalSessions(sessions, 'feat/auto-models').length, 1);
-    expect(filterLocalSessions(sessions, 'deepseek-reasoner').length, 1);
+    expect(filterLocalSessions([...sessions, backendOc], 'deepseek-flash').length, 1);
   });
 
   test('Model metadata enriches fetched models without overwriting custom specs', () {

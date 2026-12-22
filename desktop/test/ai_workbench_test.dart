@@ -3413,4 +3413,114 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Backend local_agents_scan and preview populate remote/Linux OpenCode DB sessions',
+    (tester) async {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final previewCalls = <Map<String, dynamic>>[];
+      final status = <String, dynamic>{
+        'available': true,
+        'running': false,
+        'workspace': {
+          'providers': [],
+          'routes': [],
+          'settings': {'retention_days': 30},
+        },
+      };
+
+      Future<Object?> call(
+        ManagementRoute route, {
+        Object? body,
+        Map<String, String>? query,
+      }) async {
+        if (route == ManagementRoute.getAiStatus) return status;
+        if (route == ManagementRoute.postAiHistory ||
+            route == ManagementRoute.getAiHistory) {
+          return {'days': [], 'recent': []};
+        }
+        if (route == ManagementRoute.postAiPreview) {
+          final b = Map<String, dynamic>.from(body as Map);
+          if (b['action'] == 'local_agents_scan') {
+            return {
+              'local_agents': {
+                'homes': 1,
+                'sessions': [
+                  {
+                    'client': 'opencode',
+                    'session_id': 'ses_linux_db',
+                    'title': 'Inspect Linux OpenCode projects',
+                    'project_name': 'Browser',
+                    'project_path': '/home/sunny/code/Browser',
+                    'git_branch': 'main',
+                    'model': 'deepseek-flash',
+                    'input_tokens': 275245,
+                    'output_tokens': 44907,
+                    'cache_read_tokens': 15191680,
+                    'reasoning_tokens': 54472,
+                    'estimated_cost_usd': 0.1465,
+                    'cost_known': true,
+                    'turns': 9,
+                    'tool_calls': 22,
+                    'updated_at_ms': nowMs,
+                    'file_path': '/home/sunny/.local/share/opencode/opencode.db',
+                  },
+                ],
+              },
+            };
+          }
+          if (b['action'] == 'local_agents_preview') {
+            previewCalls.add(b);
+            return {
+              'local_agents_preview': [
+                {'role': 'user', 'text': 'Check Linux opencode.db projects'},
+                {'role': 'assistant', 'text': 'Loaded directly from Go SQLite.'},
+              ],
+            };
+          }
+        }
+        return status;
+      }
+
+      tester.view.physicalSize = const Size(1240, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(body: AiWorkbenchPage(call: call)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-overview-local-scan')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-overview-local-scan')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('ai-overview-branch-main')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ai-overview-branch-main')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('ai-local-session-ses_linux_db')),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('ai-local-session-preview-ses_linux_db')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('ai-local-session-preview-ses_linux_db')),
+      );
+      await tester.pumpAndSettle();
+      expect(previewCalls.length, 1);
+      expect(find.textContaining('Loaded directly from Go SQLite.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

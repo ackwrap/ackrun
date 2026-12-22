@@ -219,6 +219,10 @@ func (h *AIHandler) Preview(c *gin.Context) {
 		res, code = h.Gateway.PreviewCatalogSync(c.Request.Context(), edit.ID, edit.Sample)
 	case "warmup_run":
 		res, code = h.Gateway.RunWarmup(c.Request.Context(), edit.ID)
+	case "local_agents_scan":
+		res, code = h.Gateway.ScanLocalAgents(c.Request.Context())
+	case "local_agents_preview":
+		res, code = h.Gateway.PreviewLocalAgentSession(c.Request.Context(), edit.ID, edit.Sample)
 	default:
 		res, code = h.Gateway.Preview(edit)
 	}
