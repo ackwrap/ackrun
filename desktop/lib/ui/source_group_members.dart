@@ -510,13 +510,13 @@ class _GroupMemberTable extends StatelessWidget {
                     (strings.status, 214),
                   ]
                 : [
-                    (strings.selection3, 128),
+                    (strings.selection3, single ? 64 : 128),
                     (strings.nodeName, 255),
                     (strings.agreement, 146),
                     (strings.subscriptionSource, 191),
                     (strings.delay, 128),
-                    (strings.status, 222),
-                    if (single) (strings.operation, 84),
+                    (strings.status, single ? 202 : 222),
+                    if (single) (strings.operation, 168),
                   ],
             cardViewportWidth: 640,
             minimumWidth: 820,
