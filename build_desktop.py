@@ -79,10 +79,16 @@ def package_windows(backend: Path, client: Path, work: Path, output: Path, versi
         encoding="utf-8-sig",
     )
 
-    # Harvest the installed Flutter bundle, excluding CMake intermediates and
-    # debug symbols from the Visual Studio output directory.
+    # Debug and Release share flutter_assets. Only the AOT library belongs in
+    # the installer, even when a previous debug build left its kernel behind.
     bundle = work / "panel"
-    shutil.copytree(client / "data", bundle / "data")
+    data = client / "data"
+    if not (data / "app.so").is_file():
+        raise RuntimeError("Windows release bundle is missing data/app.so")
+    shutil.copytree(
+        data, bundle / "data",
+        ignore=lambda path, _: {"kernel_blob.bin"} if Path(path) == data / "flutter_assets" else set(),
+    )
     for path in client.iterdir():
         if path.is_file() and (path.suffix == ".dll" or path.name == "ackwrap_desktop.exe"):
             install_file(path, bundle / path.name)
