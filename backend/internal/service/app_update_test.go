@@ -457,7 +457,7 @@ func TestOpenWrtInstallerScriptRecordsLifecycleAndCleansLock(t *testing.T) {
 			return "", errors.New("not found")
 		},
 	}
-	scriptPath, err := service.writeOpenWrtInstallerScript(filepath.Join(t.TempDir(), "update.ipk"))
+	scriptPath, err := service.writeOpenWrtInstallerScript(filepath.Join(t.TempDir(), "update.ipk"), "1.6.6")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,6 +474,9 @@ func TestOpenWrtInstallerScriptRecordsLifecycleAndCleansLock(t *testing.T) {
 		"trap finish 0",
 		"date '+%Y-%m-%dT%H:%M:%S%z'",
 		"Running opkg install",
+		`"$opkg" install "$package"`,
+		`"$opkg" status ackwrap`,
+		`expected='1.6.6-1'`,
 		"Installation complete",
 		`opkg_pid=""`,
 		`opkg_pid=$!`,
@@ -490,5 +493,8 @@ func TestOpenWrtInstallerScriptRecordsLifecycleAndCleansLock(t *testing.T) {
 	}
 	if strings.Contains(script, `: > "$log"`) {
 		t.Fatal("installer script must preserve preflight and download log entries")
+	}
+	if strings.Contains(script, "--force-reinstall") {
+		t.Fatal("forced removal can race the previous daemon's firewall cleanup")
 	}
 }

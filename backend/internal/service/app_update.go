@@ -260,7 +260,7 @@ func (svc *AppUpdateService) InstallVersion(ctx context.Context, expected string
 	if err := svc.ensureNohup(ctx); err != nil {
 		return nil, err
 	}
-	scriptPath, err := svc.writeOpenWrtInstallerScript(stagedPath)
+	scriptPath, err := svc.writeOpenWrtInstallerScript(stagedPath, release.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -713,7 +713,7 @@ func (svc *AppUpdateService) readInstallLog() string {
 	return text
 }
 
-func (svc *AppUpdateService) writeOpenWrtInstallerScript(stagedPath string) (string, error) {
+func (svc *AppUpdateService) writeOpenWrtInstallerScript(stagedPath, version string) (string, error) {
 	opkgPath, err := svc.lookPath("opkg")
 	if err != nil {
 		return "", fmt.Errorf("Could not locate opkg: %w", err)
@@ -728,6 +728,8 @@ log=%s
 result=%s
 package=%s
 lock=%s
+opkg=%s
+expected=%s
 opkg_pid=""
 
 log_line() {
@@ -761,7 +763,9 @@ rm -f "$result"
 log_line "Installation script started"
 sleep 1
 log_line "Running opkg install"
-%s install --force-reinstall "$package" >/dev/null 2>&1 &
+# A forced reinstall removes the old package before the new preinst can
+# wait for its shutdown. Only newer, verified packages reach this script.
+"$opkg" install "$package" >/dev/null 2>&1 &
 opkg_pid=$!
 while kill -0 "$opkg_pid" 2>/dev/null; do
   touch "$lock"
@@ -770,8 +774,18 @@ done
 wait "$opkg_pid"
 opkg_status=$?
 opkg_pid=""
+if [ "$opkg_status" -eq 0 ]; then
+  installed=$("$opkg" status ackwrap 2>/dev/null) || exit 1
+  if ! printf '%%s\n' "$installed" | awk -v expected="$expected" '
+    $1 == "Version:" && $2 == expected { version = 1 }
+    $1 == "Status:" && $NF == "installed" { ready = 1 }
+    END { exit !(version && ready) }'; then
+    log_line "The requested Ackwrap version was not installed"
+    exit 1
+  fi
+fi
 exit "$opkg_status"
-`, shellQuote(svc.paths.AppUpdateLogPath()), shellQuote(svc.paths.AppUpdateResultPath()), shellQuote(stagedPath), shellQuote(svc.paths.AppUpdateLockPath()), shellQuote(opkgPath))
+`, shellQuote(svc.paths.AppUpdateLogPath()), shellQuote(svc.paths.AppUpdateResultPath()), shellQuote(stagedPath), shellQuote(svc.paths.AppUpdateLockPath()), shellQuote(opkgPath), shellQuote(version+"-1"))
 	if _, err := script.WriteString(content); err != nil {
 		script.Close()
 		os.Remove(scriptPath)

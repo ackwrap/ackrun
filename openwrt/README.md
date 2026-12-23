@@ -25,6 +25,21 @@ and iStoreOS metadata. It does not need a separate `sing-box` or `libcronet.so`.
 See the [embedded-core acceptance checklist](../backend/EMBEDDED-CORE.md) for
 upgrade prerequisites and test limits.
 
+## Upgrading routers with device protection
+
+The 1.6.5 WebUI updater requests a forced reinstall. That path can remove
+the old firewall include while the old service is still shutting down.
+For the first upgrade from 1.6.5, use a normal `opkg install` of the verified
+newer IPK during a maintenance window. Keep a local management connection.
+Do not uninstall the current package first or pass `--force-reinstall`.
+
+The incoming package's `preinst` waits up to 20 seconds for the old daemon
+after its stop request. If shutdown times out, the upgrade aborts before
+replacing the old files. Check the service log and protection status before
+retrying. Verify the installed version, core readiness and device protection
+after the upgrade. Run `python3 -m unittest openwrt.tests.test_upgrade` from
+the repository root to exercise the package hooks with a simulated daemon.
+
 ## Network and service management
 
 In the Ackwrap WebUI, open **Mesh networking** and enter the control center
@@ -61,8 +76,16 @@ The independent `ackwrap_device_protection` nftables table blocks protected
 IPv4/IPv6 sources from forwarding outside `tun0` and keeps their DNS redirected
 to the device resolver even when the daemon/core stops. Router-local management
 remains reachable; independent local proxy services are outside this policy.
-Only registered device addresses are covered, including every IPv6 address in
-use. Device addresses should be stable.
+An IPv4 entry alone does not cover IPv6. In the device rule editor, use
+**Find IPv6 addresses for this device** to match a single IPv4 address or
+MAC against reachable or permanent neighbours on the same interface.
+The lookup reads the router's cache and sends no probes. Verify the MAC
+and addresses before adding them to the draft, then review and apply it.
+Avoid binding a downstream router's MAC. IP entries cover only the listed
+addresses or ranges, so temporary IPv6 addresses can outgrow the policy.
+MAC binding covers both families and requires device protection without
+interface or source bypasses. The settings panel counts verified IPv4,
+IPv6 and MAC entries across all rules, not coverage per physical device.
 
 Persistent policy is stored at `/etc/ackwrap-protection/guard.nft`, independently
 of the configurable data directory. The package's fw4 `ruleset-pre` include loads

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,58 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/paths"
 )
+
+func TestOpenWrtInstallerChecksInstalledPackage(t *testing.T) {
+	for _, scenario := range []string{"upgrade", "unchanged", "unconfigured", "aborted"} {
+		t.Run(scenario, func(t *testing.T) {
+			root := t.TempDir()
+			opkg := filepath.Join(root, "opkg")
+			packagePath := filepath.Join(root, "fixture package.ipk")
+			svc := &AppUpdateService{paths: &paths.Paths{DataDir: root}, lookPath: func(string) (string, error) { return opkg, nil }}
+			const fake = `#!/bin/sh
+case "$1" in
+  install)
+    [ "$#" = 2 ] && [ "$2" = "$FIXTURE" ] || exit 41
+    [ "$SCENARIO" != aborted ] || exit 42
+    ;;
+  status)
+    [ "$2" = ackwrap ] || exit 43
+    version=1.6.6-1
+    state=installed
+    [ "$SCENARIO" != unchanged ] || version=1.6.5-1
+    [ "$SCENARIO" != unconfigured ] || state=unpacked
+    printf 'Package: ackwrap\nVersion: %s\nStatus: install user %s\n' "$version" "$state"
+    ;;
+  *) exit 44 ;;
+esac
+`
+			for path, data := range map[string]string{
+				opkg: fake, packagePath: "fixture", svc.paths.AppUpdateLockPath(): "locked",
+				filepath.Join(root, "sleep"): "#!/bin/sh\n/bin/sleep 0.01\n",
+			} {
+				if err := os.WriteFile(path, []byte(data), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			script, err := svc.writeOpenWrtInstallerScript(packagePath, "1.6.6")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.Remove(script)
+			cmd := exec.CommandContext(t.Context(), "/bin/sh", script)
+			cmd.Env = []string{"PATH=" + root + ":/usr/bin:/bin", "FIXTURE=" + packagePath, "SCENARIO=" + scenario}
+			err = cmd.Run()
+			success := scenario == "upgrade"
+			_, resultErr := os.Stat(svc.paths.AppUpdateResultPath())
+			if (err == nil) != success || os.IsNotExist(resultErr) != success {
+				t.Fatalf("installer result: %v, result marker: %v", err, resultErr)
+			}
+			if _, err := os.Stat(svc.paths.AppUpdateLockPath()); !os.IsNotExist(err) {
+				t.Fatalf("update lock left behind: %v", err)
+			}
+		})
+	}
+}
 
 func TestOpenWrtUpdateTUNWaitScope(t *testing.T) {
 	p := paths.ForDataDir(t.TempDir())

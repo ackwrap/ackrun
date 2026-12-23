@@ -99,9 +99,9 @@ jobs:
           path: ${{ env.ACKWRAP_OPENWRT_TOOLCHAIN_CACHE }}
           key: ackwrap-openwrt-toolchain-${{ matrix.goarch }}-${{ hashFiles('openwrt/toolchain.py') }}
 
-      - name: Test toolchain download fallback
+      - name: Test OpenWrt toolchain fallback and IPK upgrade
         if: matrix.goarch == 'amd64'
-        run: python -m unittest openwrt.test_toolchain
+        run: python -m unittest openwrt.test_toolchain openwrt.tests.test_upgrade
 
       - name: Install Clang and LLD
         run: |

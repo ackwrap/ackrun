@@ -677,7 +677,7 @@ func (svc *SingboxService) recoverStoppedStateDetailed(options stoppedStateRecov
 	// Reinstall persistent device policy BEFORE clearing stale TUN/DNS state.
 	// Never undo this table in exit, shutdown, or routine network repair.
 	if err := svc.restoreDeviceProtection(); err != nil {
-		return stoppedStateRecovery{}, fmt.Errorf("Rehabilitation of equipment to prevent leakage failed and the network was retained to take over residuals: %w", err)
+		return stoppedStateRecovery{}, fmt.Errorf("could not restore device protection. TUN and DNS cleanup paused: %w", err)
 	}
 	cleanup := cleanupPlatformSingboxState
 	if options.forceCleanup {

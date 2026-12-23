@@ -7,6 +7,7 @@ import EmojiPicker, { defaultEmojis } from "@/components/ui/EmojiPicker.vue";
 import { api } from "@/services/api";
 import type { RouteRule, RouteRuleSubscription } from "@/services/types";
 import { deviceRulePreview } from "./deviceRulePreview";
+import DeviceAddressLookup from "./DeviceAddressLookup.vue";
 
 const props = defineProps<{
   editing: RouteRule | null;
@@ -639,6 +640,13 @@ onBeforeUnmount(() => {
             {{ ruleValueHelp(ruleType) }}
           </span>
         </label>
+
+        <DeviceAddressLookup
+          v-if="isDevice && !editing?.is_system"
+          :values-text="valuesText"
+          :disabled="saving"
+          @update="emit('update:valuesText', $event)"
+        />
 
         <p
           v-if="isDevice"

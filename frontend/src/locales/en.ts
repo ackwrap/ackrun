@@ -1516,7 +1516,24 @@ const english: Record<string, string> = {
     "Verify TUN interfaces, redirection rules and dnsmasq forward settings that only cover the machine; LAN actual forwarding still needs to be validated from the client.",
   核验异常: "Verification failed",
   "核验的是防火墙规则，不是设备流量是否经过代理。":
-    "It's a firewall rule, not a proxy for equipment traffic.",
+    "Verification checks firewall rules. It does not confirm that device traffic used a proxy.",
+  "当前只保护已登记的 IPv4。请在路由规则中编辑设备，查找并补充 IPv6 或绑定 MAC，再确认应用。":
+    "Only the listed IPv4 sources are protected. Edit the device rule to add its IPv6 addresses or MAC, then review and apply the change.",
+  "此规则只匹配 IPv4，设备的 IPv6 流量不在保护范围内。":
+    "This rule only covers IPv4. IPv6 traffic from this device is outside its scope.",
+  "正在查找…": "Looking up…",
+  "查找同设备 IPv6": "Find IPv6 addresses for this device",
+  "无法读取 OpenWrt 邻居表，请检查设备地址和路由器支持。":
+    "Could not read the OpenWrt neighbor table. Check the device address and router support.",
+  "没有可靠匹配。请确认设备在同一局域网且近期在线。":
+    "No reliable match. Check that the device is on the same LAN and has been active recently.",
+  "请核对 MAC 和地址。添加只修改草稿，临时 IPv6 可能变化。":
+    "Check the MAC and addresses before adding them to the draft. Temporary IPv6 addresses can change.",
+  "未找到可用的 IPv6 地址": "No usable IPv6 address found",
+  "添加 IPv6": "Add IPv6 addresses",
+  "添加 MAC（覆盖双栈）": "Add MAC for IPv4 and IPv6",
+  "当前有接口或来源直连例外，不能绑定 MAC。可补充 IPv6 地址。":
+    "Interface or source bypasses prevent MAC binding. You can add IPv6 addresses instead.",
   格式: "Format",
   "格式 / 下载": "Format / Download",
   "检查 Ackwrap 更新": "Check Ackwrap Update",
