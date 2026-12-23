@@ -148,7 +148,7 @@ jobs:
       - uses: ./.github/actions/setup-build
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: "3.50.1"
+          flutter-version: "3.50.4"
           channel: stable
           # Per-platform SDKs crowd out build dependencies in the shared cache.
           cache: false
@@ -281,7 +281,7 @@ jobs:
       - uses: ./.github/actions/setup-build
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: "3.50.1"
+          flutter-version: "3.50.4"
           channel: stable
           cache: false
           pub-cache: true

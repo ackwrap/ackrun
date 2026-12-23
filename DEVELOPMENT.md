@@ -9,7 +9,7 @@ This page covers building Ackwrap from source, running it locally, and packaging
 | Go | 1.27.4+ | Backend and embedded-core build |
 | Python | 3.10+ | Build scripts and `embedded-core.py` |
 | Node.js | 22 | Frontend build |
-| Flutter / Dart | 3.50.1 / 3.14.0 | Desktop app, including the AckTier workbench |
+| Flutter / Dart | 3.50.4 / 3.14.4 | Desktop app, including the AckTier workbench |
 | Clang / LLD | 20 | OpenWrt cross-compilation |
 | Git | current | Submodules and releases |
 
