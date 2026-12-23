@@ -64,7 +64,7 @@ class _AckTierCenterPanelState extends State<_AckTierCenterPanel> {
               ),
             ],
             child: loading
-                ? const LinearProgressIndicator()
+                ? Text(strings.loading)
                 : snapshot.hasError
                 ? _ackTierError(snapshot.error)
                 : Text(strings.ackTierCenterUnconfigured),
@@ -255,7 +255,6 @@ class _AckTierRequestsPanelState extends State<_AckTierRequestsPanel> {
               ),
             ],
           ),
-          if (loading) const LinearProgressIndicator(),
           if (snapshot.hasError) _ackTierError(snapshot.error),
           if (!loading && items.isEmpty) Text(strings.ackTierNoRequests),
           if (items.isNotEmpty && compact)

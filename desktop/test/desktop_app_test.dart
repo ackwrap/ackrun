@@ -17,6 +17,7 @@ import 'package:ackwrap_desktop/ui/workspace_page_insets.dart';
 import 'package:ackwrap_desktop/ui/workspace_runtime_bar.dart';
 import 'package:ackwrap_desktop/ui/traffic_panel.dart';
 import 'package:ackwrap_desktop/ui/window_title_bar.dart';
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -52,13 +53,28 @@ void main() {
       expect(api.groupReads, 1);
       await tester.tap(find.text('Pool'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey(('Pool', 'Beta'))));
-      await tester.pumpAndSettle();
+      Future<void> selectWithoutShift(String member) async {
+        final tile = find.byKey(ValueKey(('Pool', member)));
+        final before = tester.getRect(tile);
+        final pending = Completer<void>();
+        api.selection = pending;
+        await tester.tap(tile);
+        await tester.pump();
+        expect(api.proxyWrites.last.member, member);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(tester.getRect(tile), before);
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(tester.getRect(tile), before);
+      }
+
+      await selectWithoutShift('Beta');
       expect(api.proxyWrites, [(group: 'Pool', member: 'Beta')]);
       expect(api.coreWrites, isEmpty);
       tester.view.physicalSize = const Size(390, 844);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      await selectWithoutShift('Alpha');
       await tester.tap(find.text('测速').first);
       await tester.pumpAndSettle();
       expect(api.groupDelayTests, ['Pool']);
@@ -73,7 +89,7 @@ void main() {
       await tester.tap(find.text('策略面板'));
       await tester.pumpAndSettle();
       expect(api.groupReads, greaterThan(reads));
-      expect(find.text('Beta'), findsWidgets);
+      expect(find.text('Alpha'), findsWidgets);
     },
   );
 
@@ -326,6 +342,91 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Linux keeps the themed caption above the workspace', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final commands = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(ackwrapWindowChannel, (call) async {
+      commands.add(call.method);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(ackwrapWindowChannel, null),
+    );
+    await tester.pumpWidget(
+      AckwrapDesktopApp(
+        initialEndpoint: 'http://127.0.0.1:8080',
+        apiFactory: (_, _) => _DashboardFakeApi(),
+        probe: _offlineProbe,
+        useLinuxWindowFrame: true,
+      ),
+    );
+    final header = find.byType(WorkspaceRuntimeBar);
+    for (final width in [1280.0, 430.0]) {
+      tester.view.physicalSize = Size(width, 820);
+      await tester.pumpAndSettle();
+      for (final theme in ['dark', 'glass', 'light']) {
+        await _pickTheme(tester, theme);
+        final tokens = AckwrapTokens.of(tester.element(header));
+        final caption = tester.widget<Material>(
+          find
+              .ancestor(
+                of: find.bySemanticsLabel(strings.closeWindow),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(caption.color, tokens.glass ? null : tokens.base);
+        expect(tester.getTopLeft(header).dy, 34);
+        for (final (label, inset) in [
+          (strings.minimize, 66.0),
+          (strings.maximizeRestore, 42.0),
+          (strings.closeWindow, 18.0),
+        ]) {
+          expect(
+            tester.getCenter(find.bySemanticsLabel(label)),
+            Offset(width - inset, 17),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
+    expect(commands, isEmpty);
+    const point = Offset(100, 17);
+    await tester.dragFrom(point, const Offset(70, 10));
+    await tester.pumpAndSettle();
+    await tester.tapAt(point);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(point);
+    await tester.pumpAndSettle();
+    await tester.tapAt(point, buttons: kSecondaryMouseButton);
+    expect(commands, ['startDrag', 'toggleMaximize', 'showWindowMenu']);
+    commands.clear();
+    unawaited(
+      showDialog<void>(
+        context: tester.element(header),
+        builder: (_) => const AlertDialog(content: Text('Fixture')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final label in [
+      strings.minimize,
+      strings.maximizeRestore,
+      strings.closeWindow,
+    ]) {
+      await tester.tap(find.bySemanticsLabel(label));
+      await tester.pump();
+    }
+    expect(commands, ['minimize', 'toggleMaximize', 'close']);
+    expect(find.text('Fixture'), findsOneWidget);
+  });
+
   testWidgets('glass spans the Windows caption and workspace once', (
     tester,
   ) async {
@@ -377,12 +478,12 @@ void main() {
       expect(tide, findsOneWidget);
       expect(
         tester.getRect(tide),
-        tester.getRect(find.byType(WindowsFramedContent)),
+        tester.getRect(find.byType(DesktopFramedContent)),
       );
       expect(caption().type, MaterialType.transparency);
       expect(
         tester.getTopLeft(find.byType(AckwrapWorkspace)).dy,
-        windowsCaptionHeight,
+        desktopCaptionHeight,
       );
     }
     platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
@@ -622,6 +723,44 @@ void main() {
       expect(desktopLocaleForTag('invalid'), isNull);
     },
   );
+
+  for (final width in [390.0, 1280.0]) {
+    testWidgets('start refreshes config review without events at $width', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _ReviewApi()..runtime = _runtime('stopped');
+      api.writeCore = (_) async {
+        api.remote = {
+          'status': 'confirmation_required',
+          'revision': 'saved',
+          'changes': {'exits': 1},
+        };
+        throw const ApiException(
+          'conflict',
+          statusCode: 409,
+          code: 'CONFIG_CONFIRMATION_REQUIRED',
+        );
+      };
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      await _chooseCoreAction(tester, '启动核心');
+      await tester.pumpAndSettle();
+      expect(find.text('查看变更'), findsOneWidget);
+      expect(api.approvals, isEmpty);
+      api.writeCore = (_) async {
+        api.runtime = _runtime('running');
+        api.remote = {'status': 'succeeded'};
+      };
+      await _chooseCoreAction(tester, '启动核心');
+      await tester.pumpAndSettle();
+      expect(find.text('查看变更'), findsNothing);
+      expect(api.coreWrites, [CoreAction.start, CoreAction.start]);
+    });
+  }
 
   testWidgets('loads overview and serializes core commands through readback', (
     tester,
@@ -2912,6 +3051,70 @@ void main() {
     },
   );
 
+  testWidgets('hidden logs retain bounded entries without waking the panel', (
+    tester,
+  ) async {
+    final api = _FakeApi();
+    final session = DesktopSession((_, _) => api)
+      ..connectInitial('127.0.0.1:8080', null)
+      ..goTo(DesktopPage.logs);
+    addTearDown(session.dispose);
+    await tester.pump();
+    api.emit(RealtimeEvent(type: 'core.log', log: _log(1, 'first')));
+    await tester.pump();
+    session.setWindowVisible(false);
+    var updates = 0;
+    session.addListener(() => updates++);
+    for (var id = 2; id <= 1001; id++) {
+      api.emit(RealtimeEvent(type: 'core.log', log: _log(id, 'entry')));
+    }
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(updates, 0);
+    session.setWindowVisible(true);
+    expect(updates, 1);
+    final logs = session.logs;
+    expect(logs, hasLength(DesktopSession.logLimit));
+    expect(logs.first.id, 1001);
+    expect(session.logs, same(logs));
+    api.emit(RealtimeEvent(type: 'core.log', log: _log(1002, 'restored')));
+    await tester.pump();
+    expect(session.logs.first.id, 1002);
+    expect(logs.first.id, 1001);
+  });
+
+  testWidgets('hidden fallback coalesces snapshots and forgets old pages', (
+    tester,
+  ) async {
+    final api = _FakeApi()..runtime = _runtime('running');
+    final session = DesktopSession((_, _) => api)
+      ..connectInitial('127.0.0.1:8080', null)
+      ..goTo(DesktopPage.groups);
+    addTearDown(session.dispose);
+    await tester.pump();
+    expect(api.groupReads, 1);
+    session.setWindowVisible(false);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 10));
+    }
+    expect(api.runtimeReads, greaterThan(1));
+    expect(api.groupReads, 1);
+    session.setWindowVisible(true);
+    await tester.pump();
+    expect(api.groupReads, 2);
+    session.setWindowVisible(false);
+    await tester.pump(const Duration(seconds: 10));
+    session.goTo(DesktopPage.logs);
+    session.showLogs(LogSource.app);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 10));
+    expect(api.logReads, isEmpty);
+    session.setWindowVisible(true);
+    await tester.pump();
+    expect(api.logReads, [LogSource.app]);
+    expect(api.groupReads, 2);
+  });
+
   testWidgets('history and live buffers retain only the latest 200 entries', (
     tester,
   ) async {
@@ -3105,6 +3308,7 @@ class _FakeApi implements DesktopApi {
   Future<Map<String, int>> Function(String)? readGroupDelay;
 
   final coreWrites = <CoreAction>[];
+  Completer<void>? selection;
   final proxyWrites = <({String group, String member})>[];
   final proxyDelayTests = <String>[];
   final groupDelayTests = <String>[];
@@ -3153,6 +3357,7 @@ class _FakeApi implements DesktopApi {
   @override
   Future<void> selectProxy(String group, String member) async {
     proxyWrites.add((group: group, member: member));
+    if (selection case final pending?) await pending.future;
     groups = [
       for (final item in groups)
         if (item.name == group)
@@ -3196,7 +3401,7 @@ class _FakeApi implements DesktopApi {
   }
 
   @override
-  Stream<RealtimeEvent> events() {
+  Stream<RealtimeEvent> events({LogSource? Function()? logSource}) {
     final controller = StreamController<RealtimeEvent>();
     _streams.add(controller);
     return controller.stream;

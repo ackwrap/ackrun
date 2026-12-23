@@ -14,6 +14,11 @@ const emit = defineEmits<{
 const open = ref(false);
 const updating = ref(false);
 
+function close() {
+  open.value = false;
+  setUpdating(false);
+}
+
 function setUpdating(value: boolean) {
   updating.value = value;
   emit("busy", value);
@@ -28,8 +33,7 @@ function setUpdating(value: boolean) {
     :open="open"
     :title="translate('检查 Ackwrap 更新')"
     size="lg"
-    :closable="!updating"
-    @close="open = false"
+    @close="close"
   >
     <AppUpdatePanel
       compact
@@ -38,9 +42,7 @@ function setUpdating(value: boolean) {
       @busy="setUpdating"
     />
     <template #footer>
-      <Button :disabled="updating" @click="open = false">{{
-        translate("关闭")
-      }}</Button>
+      <Button @click="close">{{ translate("关闭") }}</Button>
     </template>
   </Modal>
 </template>

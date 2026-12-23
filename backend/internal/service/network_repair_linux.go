@@ -14,6 +14,9 @@ func resetPlatformDeviceDNS(p *paths.Paths) error {
 }
 
 func resetPlatformTransitionGuard(p *paths.Paths) error {
+	if err := newTUNIPv6Guard(p).disable(); err != nil {
+		return err
+	}
 	return newCoreTransitionGuard(p).(*nftTransitionGuard).disable(true)
 }
 

@@ -86,7 +86,9 @@ The launch daemon runs as root, so TUN and PF-based traffic protection work with
 
 ## Upgrade
 
-Install the newer package over the existing one. The preinstall script unloads the old daemon, and the postinstall script loads the new definition. Data under `/Library/Application Support/Ackwrap` is preserved.
+Save any SSH work before running the new package on the startup volume. The installer closes the installed panel, unloads the previous daemon and replaces the application at `/Applications/Ackwrap.app`. Proxy traffic may pause. The new daemon must own the management listener and respond to a local readiness check. The installer keeps data in `/Library/Application Support/Ackwrap`, panel preferences and account grants.
+
+If configuration or startup fails, the installer attempts to restore the old app, backend and LaunchDaemon definition, and reloads the daemon if it was previously loaded. If installation was interrupted, keep `/Library/Ackwrap/.upgrade` and check the installer log before retrying. Reopen the panel and SSH sessions manually.
 
 ## Uninstall
 

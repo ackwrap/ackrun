@@ -62,7 +62,11 @@ class _AckwrapActionButtonState extends State<AckwrapActionButton> {
               mainAxisSize: MainAxisSize.min,
               spacing: 6,
               children: [
-                if (icon != null) Icon(icon, size: 13),
+                if (icon != null)
+                  Icon(
+                    icon,
+                    size: widget.size == AckwrapButtonSize.field ? 16 : 13,
+                  ),
                 Flexible(child: label),
                 ?trailing,
               ],

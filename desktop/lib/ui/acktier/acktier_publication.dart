@@ -160,7 +160,6 @@ class _AckTierPublicationPanelState extends State<_AckTierPublicationPanel> {
             ),
           ],
         ),
-        if (_busy) const LinearProgressIndicator(),
         if (_error case final error?) _ackTierError(error),
         const Divider(height: 1),
         Text(
@@ -171,7 +170,7 @@ class _AckTierPublicationPanelState extends State<_AckTierPublicationPanel> {
           future: _history,
           builder: (context, snapshot) {
             final loading = snapshot.connectionState != ConnectionState.done;
-            if (loading) return const LinearProgressIndicator();
+            if (loading && !snapshot.hasData) return Text(strings.loading);
             if (snapshot.hasError) return _ackTierError(snapshot.error);
             final versions = snapshot.data ?? const <AckTierPublication>[];
             if (versions.isEmpty) return Text(strings.ackTierNoHistory);

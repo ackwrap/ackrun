@@ -458,8 +458,8 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
           closable: !_saving,
           content: switch (options) {
             final value? => _fields(context, value),
-            _ when !loaded => LinearProgressIndicator(
-              semanticsLabel: widget.existing
+            _ when !loaded => Text(
+              widget.existing
                   ? strings.readingReplacementStrategy
                   : strings.readingNodeGroupAndConnectionSpeeds,
             ),

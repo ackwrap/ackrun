@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:ackwrap_desktop/desktop_app.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
+import 'package:ackwrap_desktop/ssh_sessions_api.dart';
 import 'package:ackwrap_desktop/ssh_workbench_window.dart';
+import 'package:ackwrap_desktop/ui/ssh_monitor_bar.dart';
 import 'package:ackwrap_desktop/ui/window_title_bar.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/gestures.dart';
@@ -13,9 +15,66 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xterm/xterm.dart';
 
+class _MonitorSession extends Fake implements SshSession {}
+
+class _MonitorApi extends Fake implements SshSessionsApi {
+  int reads = 0;
+
+  @override
+  Future<SshMonitorSnapshot> monitor(SshSession session) async {
+    reads++;
+    throw const FormatException();
+  }
+}
+
+class _Visibility extends ValueNotifier<bool> {
+  _Visibility() : super(false);
+
+  bool get observed => hasListeners;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
+
+  testWidgets('SSH monitor releases replaced visibility listeners', (tester) async {
+    final api = _MonitorApi();
+    final session = _MonitorSession();
+    final first = _Visibility();
+    final second = _Visibility();
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    Widget bar(_Visibility source) => MaterialApp(
+      theme: ackwrapTheme(Brightness.dark),
+      home: Scaffold(
+        body: SshMonitorBar(
+          hostName: 'fixture',
+          status: 'connected',
+          statusColor: Colors.green,
+          sessions: api,
+          session: session,
+          onReconnect: null,
+          showReconnect: false,
+          windowVisible: source,
+        ),
+      ),
+    );
+    await tester.pumpWidget(bar(first));
+    expect(first.observed, isTrue);
+    await tester.pumpWidget(bar(second));
+    expect(first.observed, isFalse);
+    expect(second.observed, isTrue);
+    first.value = true;
+    await tester.pump();
+    expect(api.reads, 0);
+    second.value = true;
+    await tester.pump();
+    expect(api.reads, 1);
+    await tester.pumpWidget(const SizedBox());
+    expect(second.observed, isFalse);
+    await tester.pump(const Duration(seconds: 10));
+    expect(api.reads, 1);
+  });
 
   testWidgets(
     'narrow advanced drawer and node entry create, copy, edit and delete',

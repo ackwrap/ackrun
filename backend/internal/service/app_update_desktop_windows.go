@@ -17,7 +17,9 @@ func desktopUpdateProcess(launcher string, args []string) *exec.Cmd {
 	flags := []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"}
 	command := exec.Command(launcher, append(flags, args...)...)
 	command.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
+		// Windows PowerShell needs a console host to initialize, even for
+		// -NonInteractive scripts. Allocate one without a visible window.
+		CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP,
 	}
 	return command
 }

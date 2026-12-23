@@ -66,6 +66,35 @@ const _generateDefaults = {
 };
 
 void main() {
+  test('large connection snapshots keep only newest valid rows', () async {
+    final DashboardApi api = await _serve((request) async {
+      await _json(request, {
+        'uploadTotal': 0,
+        'downloadTotal': 0,
+        'connections': [
+          for (var i = 0; i <= 2000; i++)
+            {
+              'id': 'flow-$i',
+              'metadata': {},
+              'upload': i == 2000 ? -1 : 0,
+              'download': 0,
+              'start': DateTime.utc(2026, 1, 1, 0, 0, i ~/ 2).toIso8601String(),
+            },
+          null,
+        ],
+      });
+    });
+    final snapshot = await api.getConnections();
+    expect(snapshot.activeCount, 2002);
+    expect(snapshot.flows.map((flow) => flow.id), [
+      for (
+        var i = 1998;
+        i >= 2000 - DashboardConnections.flowLimit;
+        i -= 2
+      ) ...['flow-$i', 'flow-${i + 1}'],
+    ]);
+  });
+
   test(
     'control panel decodes real summary units and only retains safe flow labels',
     () async {
@@ -534,6 +563,143 @@ void main() {
     },
   );
 
+  test('maps generation diagnostics to local advice without reflecting server text', () async {
+    var status = 500;
+    var code = 'GENERATE_FAILED';
+    var diagnostic = '';
+    var useDiagnostic = true;
+    final api = await _serve((request) async {
+      if (request.method == 'GET' && code != 'CONFIG_GENERATE_SETTINGS_ERROR') {
+        await _json(request, _generateDefaults);
+        return;
+      }
+      await request.drain<void>();
+      await _json(request, {
+        'error': {
+          'code': code,
+          'message': useDiagnostic ? '$_privateDetail $_token' : diagnostic,
+          if (useDiagnostic) 'diagnostic': diagnostic,
+        },
+      }, status: status);
+    });
+    Future<void> check(String expected, {bool known = true}) => expectLater(
+      api.generateConfiguration(),
+      throwsA(
+        _safeError(status: status, message: expected).having(
+          configGenerationErrorMessage,
+          'user-facing cause',
+          known ? contains(expected) : isNull,
+        ),
+      ),
+    );
+    for (final (cause, expected) in [
+      (
+        'Could not generate outbounds: Proxy rules "$_privateDetail"  Enabled, but not tied to a valid policy group, complete the policy group configuration or disable the rule',
+        '未绑定有效策略组',
+      ),
+      (
+        'Could not generate outbounds: Proxy Groups $_token  Generate failed: No nodes available for the policy group',
+        '策略组没有可用节点',
+      ),
+      (
+        'Could not validate the DNS detour: DNS server $_token detour $_privateDetail includes a direct option. Choose a proxy-only outbound',
+        '包含直连',
+      ),
+      (
+        'Failed to generate DNS configuration: DNS leak protection requires an available remote DNS server.',
+        '远程 DNS',
+      ),
+      (
+        'TUN IPv6 address invalid: Host address must be filled in, not available',
+        'TUN IPv6',
+      ),
+      (
+        'Could not generate inbounds: Mixed entry port cannot connect to Ackwrap DNS port 1053  Conflict',
+        'Mixed 端口',
+      ),
+      (
+        'The device rules require TUN or TUN + Mixed to take over from Linux/ OpenWrt',
+        '设备规则',
+      ),
+      (
+        'Could not write the temporary configuration file: $_privateDetail',
+        '临时配置',
+      ),
+      (
+        'Could not generate routing configuration: GeoIP Database is not ready, please sync Geo data first',
+        '同步 Geo 数据库',
+      ),
+      (
+        'Failed to generate DNS configuration: DNS Hosts mapping 8 has an invalid configuration: $_token',
+        'DNS Hosts',
+      ),
+      ('Failed to save configuration generation parameters: $_token', '保存生成参数'),
+    ]) {
+      diagnostic = cause;
+      await check(expected);
+      useDiagnostic = false;
+    }
+    code = 'CONFIG_GENERATE_SETTINGS_ERROR';
+    await check('读取生成参数');
+    code = 'NO_ENABLED_NODES';
+    status = 409;
+    await check('没有可用节点');
+    code = 'INVALID_REQUEST';
+    status = 400;
+    await check('生成参数无效');
+    code = 'GENERATE_FAILED';
+    status = 500;
+    diagnostic = '$_privateDetail $_token';
+    await check('HTTP 500', known: false);
+    diagnostic = "TUN IPv6 address invalid: ${'x' * 8192}";
+    await check('HTTP 500', known: false);
+    diagnostic = 'TUN IPv6 address invalid: $_privateDetail';
+    code = 'UNRELATED';
+    await check('HTTP 500', known: false);
+  });
+
+  test(
+    'locates sing-box validation failures without exposing raw details',
+    () async {
+      var diagnostic = '';
+      final api = await _serve((request) async {
+        if (request.method == 'GET') return _json(request, _generateDefaults);
+        await request.drain<void>();
+        await _json(request, {
+          'valid': false,
+          'error': 'Inline core configuration verification failed: $diagnostic',
+        });
+      });
+      for (final (cause, expected) in [
+        (
+          'outbounds[2]: unknown outbound type: $_privateDetail',
+          'outbounds[2]',
+        ),
+        (
+          'initialize router: parse rule[3]: rule-set not found: $_token',
+          '找不到规则集',
+        ),
+        ('duplicate outbound/endpoint tag: $_privateDetail', '名称重复'),
+        ('initialize DNS server[0]: $_token', 'dns.servers[0]'),
+        ('dns rule[1]: server not found: $_token', '找不到引用的 DNS 服务器'),
+        ('inbounds[0].listen_port: $_token', 'inbounds[0].listen_port'),
+        ('outbounds[1].$_privateDetail: $_token', 'outbounds[1]'),
+        ('$_privateDetail $_token', '未通过 sing-box 校验'),
+      ]) {
+        diagnostic = cause;
+        await expectLater(
+          api.generateConfiguration(),
+          throwsA(
+            allOf(
+              isA<ConfigValidationException>(),
+              _safeError(message: expected),
+            ),
+          ),
+        );
+      }
+    },
+  );
+
   test('generates a loopback candidate without saving or reloading it', () async {
     final calls = <String>[];
     final bodies = <Map<String, Object?>>[];
@@ -664,7 +830,16 @@ void main() {
     );
     // Unexpected values for known fields must not be sent back for generation.
     defaults = {..._generateDefaults, 'inbound_port': '7443'};
-    await expectLater(api.generateConfiguration(), throwsA(_safeError()));
+    await expectLater(
+      api.generateConfiguration(),
+      throwsA(
+        _safeError().having(
+          configGenerationErrorMessage,
+          'invalid settings response',
+          contains('配置数据不完整'),
+        ),
+      ),
+    );
     await expectLater(
       api.generateConfiguration(mixedPort: 0),
       throwsA(_safeError()),
@@ -889,14 +1064,15 @@ Future<void> _json(
   await request.response.close();
 }
 
-Matcher _safeError({int? status, String message = ''}) => isA<ApiException>()
-    .having((error) => error.statusCode, 'statusCode', status)
-    .having(
-      (error) => error.message,
-      'message',
-      allOf(
-        contains(message),
-        isNot(contains(_privateDetail)),
-        isNot(contains(_token)),
-      ),
-    );
+TypeMatcher<ApiException> _safeError({int? status, String message = ''}) =>
+    isA<ApiException>()
+        .having((error) => error.statusCode, 'statusCode', status)
+        .having(
+          (error) => error.message,
+          'message',
+          allOf(
+            contains(message),
+            isNot(contains(_privateDetail)),
+            isNot(contains(_token)),
+          ),
+        );

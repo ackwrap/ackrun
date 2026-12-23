@@ -1,42 +1,23 @@
 part of 'settings_page.dart';
 
-class AppUpdateDialog extends StatefulWidget {
+// Closing this view only stops observation. The backend owns the install
+// and prevents a second submission, even across a panel restart.
+class AppUpdateDialog extends StatelessWidget {
   const AppUpdateDialog({super.key, required this.api});
 
   final DesktopSettingsApi api;
 
   @override
-  State<AppUpdateDialog> createState() => _AppUpdateDialogState();
-}
-
-class _AppUpdateDialogState extends State<AppUpdateDialog> {
-  bool _installing = false;
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_installing,
-    child: AckwrapDialog(
-      title: Text(strings.checkAckwrapUpdate),
-      size: AckwrapDialogSize.large,
-      closable: !_installing,
-      content: _UpdateStatusCard(
-        api: widget.api,
-        checkOnOpen: true,
-        onInstalling: (value) {
-          if (mounted && value != _installing) {
-            setState(() => _installing = value);
-          }
-        },
+  Widget build(BuildContext context) => AckwrapDialog(
+    title: Text(strings.checkAckwrapUpdate),
+    size: AckwrapDialogSize.large,
+    content: _UpdateStatusCard(api: api, checkOnOpen: true),
+    actions: [
+      AckwrapActionButton(
+        label: strings.close,
+        onPressed: () => Navigator.of(context).maybePop(),
       ),
-      actions: [
-        AckwrapActionButton(
-          label: strings.close,
-          onPressed: _installing
-              ? null
-              : () => Navigator.of(context).maybePop(),
-        ),
-      ],
-    ),
+    ],
   );
 }
 

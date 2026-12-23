@@ -1,0 +1,1344 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'ai_model_metadata.dart';
+
+/// A single cleaned, bounded preview message extracted from a local agent
+/// session file. Only kept in memory for local display and never transmitted.
+class AiLocalSessionMessage {
+  const AiLocalSessionMessage({required this.role, required this.text});
+
+  final String role; // 'user' or 'assistant'
+  final String text;
+}
+
+/// Read-only metadata & local usage analytics extracted from a native CLI
+/// session file ONLY when the user explicitly opts in to local session
+/// indexing. Raw bodies are never persisted or sent over the network.
+class AiLocalSessionEntry {
+  const AiLocalSessionEntry({
+    required this.client,
+    required this.sessionId,
+    required this.title,
+    required this.projectName,
+    required this.updatedAtMs,
+    required this.filePath,
+    this.projectPath = '',
+    this.gitBranch = '',
+    this.model = '',
+    this.models = const [],
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+    this.cacheWriteTokens = 0,
+    this.reasoningTokens = 0,
+    this.estimatedCostUsd = 0,
+    this.costKnown = false,
+    this.turns = 0,
+    this.toolCalls = 0,
+    this.startedAtMs = 0,
+    this.previewMessages = const [],
+    this.fromBackend = false,
+    this.localReport = false,
+    this.fileBytes = 0,
+    this.sharedStore = false,
+    this.metadataOnly = false,
+    this.cacheReported = false,
+    this.partial = false,
+    this.contextWindow = 0,
+    this.lastInput = 0,
+    this.peakInput = 0,
+    this.peakAtMs = 0,
+    this.repeatedTools = 0,
+    this.compactions = 0,
+    this.recentInputs = const [],
+    this.usage = const [],
+  });
+
+  factory AiLocalSessionEntry.fromJson(
+    Map<String, dynamic> map, {
+    String untitled = 'Untitled session',
+    bool localReport = false,
+  }) {
+    final rawMsgs = map['preview_messages'] as List? ?? const [];
+    final msgs = <AiLocalSessionMessage>[
+      for (final m in rawMsgs)
+        if (m is Map && (m['text'] as String? ?? '').trim().isNotEmpty)
+          AiLocalSessionMessage(
+            role: (m['role'] as String? ?? 'assistant').trim(),
+            text: (m['text'] as String).trim(),
+          ),
+    ];
+    final title = (map['title'] as String? ?? '').trim();
+    return AiLocalSessionEntry(
+      client: (map['client'] as String? ?? '').trim(),
+      sessionId: (map['session_id'] as String? ?? '').trim(),
+      title: title.isEmpty ? untitled : title,
+      projectName: (map['project_name'] as String? ?? '').trim(),
+      projectPath: (map['project_path'] as String? ?? '').trim(),
+      gitBranch: (map['git_branch'] as String? ?? '').trim(),
+      model: (map['model'] as String? ?? '').trim(),
+      models: List<String>.from(map['models'] ?? const []),
+      inputTokens: _intField(map['input_tokens']),
+      outputTokens: _intField(map['output_tokens']),
+      cacheReadTokens: _intField(map['cache_read_tokens']),
+      cacheWriteTokens: _intField(map['cache_write_tokens']),
+      reasoningTokens: _intField(map['reasoning_tokens']),
+      estimatedCostUsd: (map['estimated_cost_usd'] as num? ?? 0).toDouble(),
+      costKnown: map['cost_known'] == true,
+      turns: _intField(map['turns']),
+      toolCalls: _intField(map['tool_calls']),
+      startedAtMs: _intField(map['started_at_ms']),
+      updatedAtMs: _intField(map['updated_at_ms']),
+      filePath: (map['file_path'] as String? ?? '').trim(),
+      previewMessages: msgs,
+      fromBackend: !localReport,
+      localReport: localReport,
+      fileBytes: _intField(map['file_bytes']),
+      partial: map['partial'] == true,
+      sharedStore: map['shared_store'] == true,
+      metadataOnly: map['metadata_only'] == true,
+      cacheReported: map['cache_reported'] == true,
+      contextWindow: _intField(map['context_window']),
+      lastInput: _intField(map['last_input']),
+      peakInput: _intField(map['peak_input']),
+      peakAtMs: _intField(map['peak_at_ms']),
+      repeatedTools: _intField(map['repeated_tools']),
+      compactions: _intField(map['compactions']),
+      recentInputs: [
+        for (final n in map['recent_inputs'] as List? ?? const [])
+          if (n is num) n.toInt(),
+      ],
+      usage: [
+        for (final point in map['usage'] as List? ?? const [])
+          if (point is Map)
+            AiLocalSessionEntry.fromJson({
+              'client': map['client'],
+              'session_id': map['session_id'],
+              'project_name': map['project_name'],
+              'project_path': map['project_path'],
+              'git_branch': map['git_branch'],
+              'model': map['model'],
+              ...Map<String, dynamic>.from(point),
+              'updated_at_ms': point['at_ms'],
+              'usage': null,
+            }, localReport: localReport),
+      ],
+    );
+  }
+
+  final String client;
+  final String sessionId;
+  final String title;
+  final String projectName;
+  final int updatedAtMs;
+  final String filePath;
+  final String projectPath;
+  final String gitBranch;
+  final String model;
+  final List<String> models;
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheWriteTokens;
+  final int reasoningTokens;
+  final double estimatedCostUsd;
+  final bool costKnown;
+  final int turns;
+  final int toolCalls;
+  final int startedAtMs;
+  final List<AiLocalSessionMessage> previewMessages;
+  final bool fromBackend;
+  final bool localReport;
+  final int fileBytes,
+      contextWindow,
+      lastInput,
+      peakInput,
+      peakAtMs,
+      repeatedTools,
+      compactions;
+  final bool sharedStore, partial, metadataOnly, cacheReported;
+  final List<int> recentInputs;
+  // Only model/day counter slices. No preview text is duplicated.
+  final List<AiLocalSessionEntry> usage;
+  int? get contextPercent => contextWindow > 0 && lastInput > 0
+      ? (lastInput * 100 / contextWindow).round()
+      : null;
+  String get identity => '$client\u0000$sessionId';
+
+  int get totalTokens =>
+      inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens;
+}
+
+class AiLocalUsageBucket {
+  const AiLocalUsageBucket({
+    required this.key,
+    required this.label,
+    this.secondary = '',
+    required this.members,
+    required this.turns,
+    required this.toolCalls,
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.cacheReadTokens,
+    required this.cacheWriteTokens,
+    required this.reasoningTokens,
+    required this.costUsd,
+    required this.lastUpdatedMs,
+  });
+
+  final String key;
+  final String label;
+  final String secondary;
+  final Set<AiLocalSessionEntry> members;
+  int get sessions => members.length;
+  final int turns;
+  final int toolCalls;
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheWriteTokens;
+  final int reasoningTokens;
+  final double costUsd;
+  final int lastUpdatedMs;
+
+  int get totalTokens =>
+      inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens;
+}
+
+class AiLocalUsageDay {
+  const AiLocalUsageDay({
+    required this.day,
+    required this.sessions,
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.cacheReadTokens,
+    required this.cacheWriteTokens,
+    required this.costUsd,
+  });
+
+  final String day;
+  final int sessions;
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheWriteTokens;
+  final double costUsd;
+
+  int get totalTokens =>
+      inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens;
+}
+
+class AiLocalUsageSummary {
+  const AiLocalUsageSummary({
+    required this.sessions,
+    required this.activeProjects,
+    required this.activeBranches,
+    required this.turns,
+    required this.toolCalls,
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.cacheReadTokens,
+    required this.cacheWriteTokens,
+    required this.reasoningTokens,
+    required this.estimatedCostUsd,
+    required this.pricedSessions,
+    this.undatedTokens = 0,
+    required this.byClient,
+    required this.byProject,
+    required this.byBranch,
+    required this.byModel,
+    this.byDate = const [],
+    required this.days,
+  });
+
+  final int sessions;
+  final int activeProjects;
+  final int activeBranches;
+  final int turns;
+  final int toolCalls;
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheWriteTokens;
+  final int reasoningTokens;
+  final double estimatedCostUsd;
+  final int pricedSessions;
+  final int undatedTokens;
+  final List<AiLocalUsageBucket> byClient;
+  final List<AiLocalUsageBucket> byProject;
+  final List<AiLocalUsageBucket> byBranch;
+  final List<AiLocalUsageBucket> byModel;
+  final List<AiLocalUsageBucket> byDate;
+  final List<AiLocalUsageDay> days;
+
+  int get totalTokens =>
+      inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens;
+}
+
+String _readBoundedHead(
+  File file, {
+  int maxBytes = 64 * 1024,
+  bool tail = false,
+}) {
+  RandomAccessFile? raf;
+  try {
+    raf = file.openSync();
+    final len = raf.lengthSync();
+    final toRead = len < maxBytes ? len : maxBytes;
+    if (toRead <= 0) return '';
+    if (tail) raf.setPositionSync(len - toRead);
+    final bytes = raf.readSync(toRead);
+    return utf8.decode(bytes, allowMalformed: true);
+  } catch (_) {
+    return '';
+  } finally {
+    try {
+      raf?.closeSync();
+    } catch (_) {}
+  }
+}
+
+final _idOnly = RegExp(
+  r'^(?:rollout-.*-)?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$|^ses_[a-z0-9]+$',
+  caseSensitive: false,
+);
+final _context = RegExp(
+  r'<(environment_context|permissions instructions|app-context|system-reminder|local-command-caveat|local-command-stdout|turn_aborted|user_shell_command|ide_opened_file|ide_selection)\b[^>]*>[\s\S]*?</\1>',
+  caseSensitive: false,
+);
+
+String _cleanSnippet(Object? raw, {int maxChars = 100}) {
+  if (raw is! String) return '';
+  var s = raw.trim();
+  if (s.startsWith('# AGENTS.md instructions') ||
+      s.startsWith('<INSTRUCTIONS>')) {
+    return '';
+  }
+  s = s.replaceAll(_context, ' ').trim();
+  final marker = RegExp(
+    r'^#{1,4}\s*My request(?: for Codex)?\s*:\s*',
+    multiLine: true,
+    caseSensitive: false,
+  ).firstMatch(s);
+  if (marker != null) s = s.substring(marker.end).trim();
+  if (s.startsWith('<') ||
+      s.startsWith('# Files mentioned') ||
+      s.startsWith('# Context from my IDE') ||
+      _idOnly.hasMatch(s)) {
+    return '';
+  }
+  final line = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return line.length <= maxChars
+      ? line
+      : '${String.fromCharCodes(line.runes.take(maxChars - 1))}…';
+}
+
+// Codex appends renames to this file. Follow the last usable name per ID.
+// Reference: yetone/magpie internal/sessions/codex_titles.go @ 3b79fa0 (MIT).
+Map<String, String> _codexTitles(Directory dir) {
+  final file = File('${dir.path}${Platform.pathSeparator}session_index.jsonl');
+  final titles = <String, String>{};
+  if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
+      FileSystemEntityType.file) {
+    return titles;
+  }
+  final raw = _readBoundedHead(file, maxBytes: 8 << 20, tail: true);
+  for (final line in const LineSplitter().convert(raw)) {
+    try {
+      final row = jsonDecode(line);
+      if (row is! Map || row['id'] is! String) continue;
+      final title = _cleanSnippet(row['thread_name']);
+      if (title.isNotEmpty && title != row['id']) {
+        titles[(row['id'] as String).toLowerCase()] = title;
+      }
+    } on FormatException {
+      continue;
+    }
+  }
+  return titles;
+}
+
+String _baseName(String path) {
+  final clean = path.replaceAll('\\', '/').replaceFirst(RegExp(r'/+$'), '');
+  if (clean.isEmpty) return '';
+  final idx = clean.lastIndexOf('/');
+  return idx >= 0 ? clean.substring(idx + 1) : clean;
+}
+
+String _extractText(Object? content) {
+  if (content is String) return content;
+  if (content is List) {
+    final buf = StringBuffer();
+    for (final item in content) {
+      if (item is Map &&
+          (item['type'] == null ||
+              item['type'] == 'text' ||
+              item['type'] == 'input_text' ||
+              item['type'] == 'output_text')) {
+        final t = item['text'];
+        if (t is String && t.trim().isNotEmpty) {
+          if (buf.isNotEmpty) buf.write(' ');
+          buf.write(t.trim());
+        }
+      }
+    }
+    return buf.toString();
+  }
+  return '';
+}
+
+int _intField(Object? v) {
+  if (v is int) return v < 0 ? 0 : v;
+  if (v is num) {
+    final i = v.toInt();
+    return i < 0 ? 0 : i;
+  }
+  return 0;
+}
+
+int _parseTimestampMs(Object? raw) {
+  if (raw is int) return raw > 1000000000000 ? raw : raw * 1000;
+  if (raw is num) {
+    final v = raw.toInt();
+    return v > 1000000000000 ? v : v * 1000;
+  }
+  if (raw is String && raw.trim().isNotEmpty) {
+    final dt = DateTime.tryParse(raw.trim());
+    if (dt != null) return dt.millisecondsSinceEpoch;
+  }
+  return 0;
+}
+
+/// Read-only `.git/HEAD` branch lookup walking up at most 4 parent levels.
+/// Never spawns a git subprocess.
+String _readGitBranchForDir(String dirPath, Map<String, String> cache) {
+  final key = dirPath.trim();
+  if (key.isEmpty || key.startsWith(r'\\') || key.startsWith('//')) return '';
+  final cached = cache[key];
+  if (cached != null) return cached;
+
+  var branch = '';
+  try {
+    var current = Directory(key);
+    for (var depth = 0; depth < 4; depth++) {
+      if (!current.existsSync()) break;
+      final dotGitPath = '${current.path}${Platform.pathSeparator}.git';
+      final entityType = FileSystemEntity.typeSync(
+        dotGitPath,
+        followLinks: false,
+      );
+      File? headFile;
+      if (entityType == FileSystemEntityType.directory) {
+        headFile = File('$dotGitPath${Platform.pathSeparator}HEAD');
+      } else if (entityType == FileSystemEntityType.file) {
+        final pointer = _readBoundedHead(File(dotGitPath), maxBytes: 1024);
+        final match = RegExp(
+          r'^gitdir:\s*(.+)$',
+          multiLine: true,
+        ).firstMatch(pointer);
+        if (match != null) {
+          final target = match.group(1)!.trim();
+          if (target.startsWith(r'\\') || target.startsWith('//')) break;
+          final resolved =
+              target.startsWith('/') ||
+                  RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(target)
+              ? target
+              : '${current.path}${Platform.pathSeparator}$target';
+          headFile = File('$resolved${Platform.pathSeparator}HEAD');
+        }
+      }
+      if (headFile != null && headFile.existsSync()) {
+        final head = _readBoundedHead(headFile, maxBytes: 256).trim();
+        if (head.startsWith('ref:')) {
+          final ref = head.substring(4).trim();
+          branch = ref.startsWith('refs/heads/')
+              ? ref.substring('refs/heads/'.length)
+              : ref;
+        } else if (head.length >= 7) {
+          branch = head.substring(0, 7);
+        }
+        break;
+      }
+      final parent = current.parent;
+      if (parent.path == current.path) break;
+      current = parent;
+    }
+  } catch (_) {
+    branch = '';
+  }
+  cache[key] = branch;
+  return branch;
+}
+
+void _appendPreview(
+  List<AiLocalSessionMessage> target,
+  String role,
+  String snippet, {
+  int maxCount = 6,
+}) {
+  if (snippet.isEmpty) return;
+  if (target.isNotEmpty &&
+      target.last.role == role &&
+      target.last.text == snippet) {
+    return;
+  }
+  if (target.length < maxCount) {
+    target.add(AiLocalSessionMessage(role: role, text: snippet));
+  } else if (maxCount >= 4) {
+    // Keep the first 2 messages (opening intent) and slide the tail window.
+    target.removeAt(2);
+    target.add(AiLocalSessionMessage(role: role, text: snippet));
+  }
+}
+
+class _TokenAccumulator {
+  int input = 0;
+  int output = 0;
+  int cacheRead = 0;
+  int cacheWrite = 0;
+  int reasoning = 0;
+  double knownCost = 0;
+  bool hasKnownCost = false;
+}
+
+class _ClaudeMessageUsage {
+  int input = 0;
+  int output = 0;
+  int cacheRead = 0;
+  int cacheWrite = 0;
+  String model = '';
+}
+
+/// Scans standard local CLI session folders (Codex, Claude Code, OpenCode,
+/// Gemini CLI) in read-only bounded mode. Never invoked unless the user opts
+/// in.
+List<AiLocalSessionEntry> scanLocalNativeSessions({
+  Directory? homeDirectoryOverride,
+  String query = '',
+  int maxFiles = 200,
+  String untitled = 'Untitled session',
+}) {
+  final home =
+      homeDirectoryOverride?.path ??
+      Platform.environment['USERPROFILE'] ??
+      Platform.environment['HOME'] ??
+      '';
+  if (home.isEmpty) return const [];
+  final sep = Platform.pathSeparator;
+  final root = home.endsWith('/') || home.endsWith('\\')
+      ? home.substring(0, home.length - 1)
+      : home;
+
+  final results = <AiLocalSessionEntry>[];
+  if (maxFiles <= 0) return const [];
+  final codex = Directory('$root$sep.codex');
+  final names = _codexTitles(codex);
+  final seen = <(String, String)>{};
+  final branchCache = <String, String>{};
+  final candidates = <({File file, String client, int time, int size})>[];
+
+  void add(
+    Directory dir,
+    String client,
+    String ext, {
+    bool Function(File)? predicate,
+  }) {
+    if (!dir.existsSync()) return;
+    try {
+      for (final entry in dir.listSync(recursive: true, followLinks: false)) {
+        if (entry is! File || !entry.path.endsWith(ext)) continue;
+        if (predicate != null && !predicate(entry)) continue;
+        final stat = entry.statSync();
+        if (stat.size > 0) {
+          candidates.add((
+            file: entry,
+            client: client,
+            time: stat.modified.millisecondsSinceEpoch,
+            size: stat.size,
+          ));
+        }
+      }
+    } on FileSystemException {
+      return;
+    }
+  }
+
+  add(Directory('${codex.path}${sep}sessions'), 'codex', '.jsonl');
+  add(Directory('$root$sep.claude${sep}projects'), 'claude-code', '.jsonl');
+  add(
+    Directory('$root$sep.gemini${sep}tmp'),
+    'gemini-cli',
+    '.json',
+    predicate: (f) {
+      final normalized = f.path.replaceAll('\\', '/');
+      return normalized.contains('/chats/') &&
+          _baseName(normalized).startsWith('session-');
+    },
+  );
+
+  // Modern Antigravity CLI transcripts (~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl)
+  final agyBrainDir = Directory(
+    '$root$sep.gemini${sep}antigravity-cli${sep}brain',
+  );
+  if (agyBrainDir.existsSync()) {
+    try {
+      for (final sub in agyBrainDir.listSync(followLinks: false)) {
+        if (sub is! Directory) continue;
+        final transcript = File(
+          '${sub.path}$sep.system_generated${sep}logs${sep}transcript.jsonl',
+        );
+        if (transcript.existsSync()) {
+          final stat = transcript.statSync();
+          if (stat.size > 0) {
+            candidates.add((
+              file: transcript,
+              client: 'agy',
+              time: stat.modified.millisecondsSinceEpoch,
+              size: stat.size,
+            ));
+          }
+        }
+      }
+    } on FileSystemException {
+      // Ignore unreadable brain directory.
+    }
+  }
+
+  candidates.sort((a, b) => b.time.compareTo(a.time));
+
+  for (final entry in candidates.take(maxFiles)) {
+    final parsed = _parseSessionFile(
+      file: entry.file,
+      client: entry.client,
+      fileTimeMs: entry.time,
+      fileSize: entry.size,
+      codexTitles: names,
+      branchCache: branchCache,
+      untitled: untitled,
+      maxPreviewMessages: 6,
+    );
+    if (parsed == null) continue;
+    if (!seen.add((parsed.client, parsed.sessionId))) continue;
+    results.add(parsed);
+  }
+  results.sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+
+  return filterLocalSessions(results, query);
+}
+
+/// On-demand bounded reader for a single local session file when the user
+/// opens the preview modal. Returns a fuller list of cleaned conversation
+/// snippets without persisting or uploading anything.
+List<AiLocalSessionMessage> loadLocalSessionPreview(
+  AiLocalSessionEntry entry, {
+  int maxMessages = 18,
+}) {
+  final file = File(entry.filePath);
+  if (!file.existsSync()) return entry.previewMessages;
+  final stat = file.statSync();
+  if (stat.size <= 0) return entry.previewMessages;
+  final parsed = _parseSessionFile(
+    file: file,
+    client: entry.client,
+    fileTimeMs: entry.updatedAtMs,
+    fileSize: stat.size,
+    codexTitles: const {},
+    branchCache: {},
+    untitled: entry.title,
+    maxPreviewMessages: maxMessages,
+    previewMaxChars: 360,
+  );
+  if (parsed == null || parsed.previewMessages.isEmpty) {
+    return entry.previewMessages;
+  }
+  return parsed.previewMessages;
+}
+
+AiLocalSessionEntry? _parseSessionFile({
+  required File file,
+  required String client,
+  required int fileTimeMs,
+  required int fileSize,
+  required Map<String, String> codexTitles,
+  required Map<String, String> branchCache,
+  required String untitled,
+  required int maxPreviewMessages,
+  int previewMaxChars = 180,
+}) {
+  var updated = fileTimeMs;
+  var started = 0;
+  var cwd = '';
+  var gitBranch = '';
+  var id = _baseName(file.path).replaceFirst(RegExp(r'\.jsonl?$'), '');
+  if (id.length >= 36 && _idOnly.hasMatch(id)) {
+    id = id.substring(id.length - 36);
+  }
+  var title = '';
+  var first = '';
+  final models = <String>{};
+  var lastModel = '';
+  final tokens = _TokenAccumulator();
+  var turns = 0;
+  var toolCalls = 0;
+  final preview = <AiLocalSessionMessage>[];
+
+  void recordModel(Object? raw) {
+    if (raw is! String) return;
+    final m = raw.trim();
+    if (m.isEmpty || m.startsWith('<')) return;
+    lastModel = m;
+    models.add(m);
+  }
+
+  if (client == 'agy') {
+    // brain/<conversation-id>/.system_generated/logs/transcript.jsonl
+    final segs = file.path.replaceAll('\\', '/').split('/');
+    final brainIdx = segs.lastIndexOf('brain');
+    if (brainIdx >= 0 && brainIdx + 1 < segs.length) {
+      id = segs[brainIdx + 1];
+    }
+    final raw = _readBoundedHead(file, maxBytes: 512 << 10);
+    if (raw.isEmpty) return null;
+    for (final line in const LineSplitter().convert(raw)) {
+      if (line.trim().isEmpty) continue;
+      try {
+        final row = jsonDecode(line);
+        if (row is! Map) continue;
+        final ts = _parseTimestampMs(row['timestamp']);
+        if (ts > 0) {
+          if (started == 0 || ts < started) started = ts;
+          if (ts > updated) updated = ts;
+        }
+        if (cwd.isEmpty && row['cwd'] is String) cwd = row['cwd'] as String;
+        final role = (row['role'] ?? '').toString();
+        final txt = _extractText(row['text'] ?? row['content']);
+        if (role == 'user') {
+          final short = _cleanSnippet(txt);
+          if (short.isNotEmpty) {
+            turns++;
+            if (first.isEmpty) first = short;
+            _appendPreview(
+              preview,
+              'user',
+              _cleanSnippet(txt, maxChars: previewMaxChars),
+              maxCount: maxPreviewMessages,
+            );
+          }
+        } else if (role == 'assistant' || role == 'model') {
+          _appendPreview(
+            preview,
+            'assistant',
+            _cleanSnippet(txt, maxChars: previewMaxChars),
+            maxCount: maxPreviewMessages,
+          );
+        }
+      } on FormatException {
+        continue;
+      }
+    }
+  } else if (client == 'gemini-cli') {
+    try {
+      final obj = jsonDecode(_readBoundedHead(file, maxBytes: 1 << 20));
+      if (obj is! Map) return null;
+      if (obj['sessionId'] is String &&
+          (obj['sessionId'] as String).isNotEmpty) {
+        id = obj['sessionId'] as String;
+      }
+      if (obj['cwd'] is String) cwd = obj['cwd'] as String;
+      if (obj['gitBranch'] is String) {
+        gitBranch = (obj['gitBranch'] as String).trim();
+      }
+      final sTs = _parseTimestampMs(obj['startTime']);
+      final uTs = _parseTimestampMs(obj['lastUpdated']);
+      if (sTs > 0) started = sTs;
+      if (uTs > 0) updated = uTs;
+      final msgs = obj['messages'];
+      if (msgs is List) {
+        for (final rawMsg in msgs) {
+          if (rawMsg is! Map) continue;
+          final type = (rawMsg['type'] ?? rawMsg['role'] ?? '').toString();
+          recordModel(rawMsg['model']);
+          final text = _extractText(rawMsg['content']);
+          final cleaned = _cleanSnippet(text, maxChars: previewMaxChars);
+          if (type == 'user') {
+            turns++;
+            if (first.isEmpty && cleaned.isNotEmpty) {
+              first = _cleanSnippet(text);
+            }
+            _appendPreview(
+              preview,
+              'user',
+              cleaned,
+              maxCount: maxPreviewMessages,
+            );
+          } else if (type == 'gemini' ||
+              type == 'assistant' ||
+              type == 'model') {
+            _appendPreview(
+              preview,
+              'assistant',
+              cleaned,
+              maxCount: maxPreviewMessages,
+            );
+          }
+          if (rawMsg['toolCalls'] is List) {
+            toolCalls += (rawMsg['toolCalls'] as List).length;
+          }
+          if (rawMsg['tokens'] case final Map t) {
+            final rawIn = _intField(t['input']);
+            final cached = _intField(t['cached']);
+            tokens.input += rawIn >= cached ? rawIn - cached : rawIn;
+            tokens.cacheRead += cached;
+            tokens.output += _intField(t['output']);
+            tokens.reasoning += _intField(t['thoughts']);
+          }
+        }
+      }
+    } on FormatException {
+      return null;
+    }
+  } else {
+    final codexClient = client == 'codex';
+    var codexHasTotalUsage = false;
+    var codexLastTotalIn = 0;
+    var codexLastTotalOut = 0;
+    var codexLastTotalCache = 0;
+    var codexLastTotalReasoning = 0;
+    var codexDeltaIn = 0;
+    var codexDeltaOut = 0;
+    var codexDeltaCache = 0;
+    var codexDeltaReasoning = 0;
+    final claudeByMsgId = <String, _ClaudeMessageUsage>{};
+    var claudeAnonymousIdx = 0;
+
+    void scan(String raw) {
+      for (final line in const LineSplitter().convert(raw)) {
+        if (line.isEmpty) continue;
+        try {
+          final row = jsonDecode(line);
+          if (row is! Map) continue;
+          final ts = _parseTimestampMs(row['timestamp']);
+          if (ts > 0) {
+            if (started == 0 || ts < started) started = ts;
+            if (ts > updated) updated = ts;
+          }
+          final payload = row['payload'];
+          if (row['type'] == 'session_meta' && payload is Map) {
+            if (payload['id'] is String &&
+                (payload['id'] as String).isNotEmpty) {
+              id = payload['id'] as String;
+            }
+            if (payload['cwd'] is String) cwd = payload['cwd'] as String;
+            if (payload['git'] case {'branch': final String b}
+                when b.trim().isNotEmpty) {
+              gitBranch = b.trim();
+            }
+            recordModel(payload['model']);
+          }
+          if (row['type'] == 'turn_context' && payload is Map) {
+            if (cwd.isEmpty && payload['cwd'] is String) {
+              cwd = payload['cwd'] as String;
+            }
+            recordModel(payload['model']);
+          }
+          if (row['sessionId'] is String &&
+              (row['sessionId'] as String).isNotEmpty) {
+            id = row['sessionId'] as String;
+          }
+          if (cwd.isEmpty && row['cwd'] is String) cwd = row['cwd'] as String;
+          if (gitBranch.isEmpty &&
+              row['gitBranch'] is String &&
+              (row['gitBranch'] as String).trim().isNotEmpty) {
+            gitBranch = (row['gitBranch'] as String).trim();
+          }
+
+          if (codexClient) {
+            if (title.isEmpty) {
+              title = codexTitles[id.toLowerCase()] ?? '';
+            }
+            if (row['type'] == 'event_msg' && payload is Map) {
+              final pType = payload['type'];
+              if (pType == 'token_count' && payload['info'] is Map) {
+                final info = payload['info'] as Map;
+                if (info['total_token_usage'] case final Map u) {
+                  codexHasTotalUsage = true;
+                  final rawIn = _intField(u['input_tokens']);
+                  final cached = _intField(u['cached_input_tokens']);
+                  codexLastTotalIn = rawIn >= cached ? rawIn - cached : rawIn;
+                  codexLastTotalCache = cached;
+                  codexLastTotalOut = _intField(u['output_tokens']);
+                  codexLastTotalReasoning = _intField(
+                    u['reasoning_output_tokens'],
+                  );
+                } else if (info['last_token_usage'] case final Map u) {
+                  final rawIn = _intField(u['input_tokens']);
+                  final cached = _intField(u['cached_input_tokens']);
+                  codexDeltaIn += rawIn >= cached ? rawIn - cached : rawIn;
+                  codexDeltaCache += cached;
+                  codexDeltaOut += _intField(u['output_tokens']);
+                  codexDeltaReasoning += _intField(
+                    u['reasoning_output_tokens'],
+                  );
+                }
+              } else if (pType == 'user_message') {
+                final txt = _extractText(payload['message']);
+                final short = _cleanSnippet(txt);
+                if (first.isEmpty && short.isNotEmpty) first = short;
+                if (short.isNotEmpty) {
+                  turns++;
+                  _appendPreview(
+                    preview,
+                    'user',
+                    _cleanSnippet(txt, maxChars: previewMaxChars),
+                    maxCount: maxPreviewMessages,
+                  );
+                }
+              } else if (pType == 'agent_message') {
+                final txt = _extractText(payload['message']);
+                _appendPreview(
+                  preview,
+                  'assistant',
+                  _cleanSnippet(txt, maxChars: previewMaxChars),
+                  maxCount: maxPreviewMessages,
+                );
+              }
+            } else if (row['type'] == 'response_item' && payload is Map) {
+              final pType = payload['type'];
+              if (pType == 'function_call' || pType == 'custom_tool_call') {
+                toolCalls++;
+              } else if (payload['role'] == 'user') {
+                final txt = _extractText(payload['content']);
+                final short = _cleanSnippet(txt);
+                if (first.isEmpty && short.isNotEmpty) first = short;
+                if (short.isNotEmpty) {
+                  if (turns == 0) turns++;
+                  _appendPreview(
+                    preview,
+                    'user',
+                    _cleanSnippet(txt, maxChars: previewMaxChars),
+                    maxCount: maxPreviewMessages,
+                  );
+                }
+              } else if (payload['role'] == 'assistant') {
+                final txt = _extractText(payload['content']);
+                _appendPreview(
+                  preview,
+                  'assistant',
+                  _cleanSnippet(txt, maxChars: previewMaxChars),
+                  maxCount: maxPreviewMessages,
+                );
+              }
+            }
+          } else {
+            // Claude Code JSONL
+            if (row['type'] == 'custom-title') {
+              final name = _cleanSnippet(row['customTitle']);
+              if (name.isNotEmpty) title = name;
+            }
+            if (row['type'] == 'assistant' && row['message'] is Map) {
+              final msg = row['message'] as Map;
+              recordModel(msg['model']);
+              final content = msg['content'];
+              if (content is List) {
+                for (final block in content) {
+                  if (block is Map && block['type'] == 'tool_use') {
+                    toolCalls++;
+                  }
+                }
+              }
+              final txt = _extractText(content);
+              _appendPreview(
+                preview,
+                'assistant',
+                _cleanSnippet(txt, maxChars: previewMaxChars),
+                maxCount: maxPreviewMessages,
+              );
+              if (msg['usage'] case final Map u) {
+                final msgId = (msg['id'] ?? row['requestId'] ?? '')
+                    .toString()
+                    .trim();
+                final slotKey = msgId.isNotEmpty
+                    ? msgId
+                    : 'anon_${claudeAnonymousIdx++}';
+                final rec = _ClaudeMessageUsage()
+                  ..input = _intField(u['input_tokens'])
+                  ..output = _intField(u['output_tokens'])
+                  ..cacheRead = _intField(u['cache_read_input_tokens'])
+                  ..cacheWrite = _intField(u['cache_creation_input_tokens'])
+                  ..model = (msg['model'] as String? ?? '').trim();
+                claudeByMsgId[slotKey] = rec;
+              }
+            } else if (row['isMeta'] != true) {
+              final userContent = switch (row) {
+                {'type': 'user', 'message': {'content': final c}} => c,
+                {'role': 'user', 'content': final c} => c,
+                _ => null,
+              };
+              if (userContent != null) {
+                final txt = _extractText(userContent);
+                final short = _cleanSnippet(txt);
+                if (short.isNotEmpty) {
+                  turns++;
+                  if (first.isEmpty) first = short;
+                  _appendPreview(
+                    preview,
+                    'user',
+                    _cleanSnippet(txt, maxChars: previewMaxChars),
+                    maxCount: maxPreviewMessages,
+                  );
+                }
+              }
+            }
+          }
+        } on FormatException {
+          continue;
+        }
+      }
+    }
+
+    const fullReadLimit = 2 << 20; // 2 MiB bounded full scan for accurate usage
+    if (fileSize <= fullReadLimit) {
+      final raw = _readBoundedHead(file, maxBytes: fullReadLimit);
+      if (raw.isEmpty) return null;
+      scan(raw);
+    } else {
+      final head = _readBoundedHead(file, maxBytes: 256 << 10);
+      if (head.isEmpty) return null;
+      scan(head);
+      scan(_readBoundedHead(file, maxBytes: 256 << 10, tail: true));
+    }
+
+    if (codexClient) {
+      if (codexHasTotalUsage) {
+        tokens.input = codexLastTotalIn;
+        tokens.output = codexLastTotalOut;
+        tokens.cacheRead = codexLastTotalCache;
+        tokens.reasoning = codexLastTotalReasoning;
+      } else {
+        tokens.input = codexDeltaIn;
+        tokens.output = codexDeltaOut;
+        tokens.cacheRead = codexDeltaCache;
+        tokens.reasoning = codexDeltaReasoning;
+      }
+    } else {
+      var perMsgCost = 0.0;
+      var anyPriced = false;
+      for (final rec in claudeByMsgId.values) {
+        tokens.input += rec.input;
+        tokens.output += rec.output;
+        tokens.cacheRead += rec.cacheRead;
+        tokens.cacheWrite += rec.cacheWrite;
+        final est = estimateLocalModelCostUsd(
+          modelId: rec.model.isNotEmpty ? rec.model : lastModel,
+          inputTokens: rec.input,
+          outputTokens: rec.output,
+          cacheReadTokens: rec.cacheRead,
+          cacheWriteTokens: rec.cacheWrite,
+        );
+        if (est != null) {
+          perMsgCost += est;
+          anyPriced = true;
+        }
+      }
+      if (anyPriced) {
+        tokens.knownCost = perMsgCost;
+        tokens.hasKnownCost = true;
+      }
+    }
+  }
+
+  if (id.isEmpty) return null;
+  if (title.isEmpty || title == id) title = first;
+  if (title.isEmpty || title == id) title = untitled;
+  if (gitBranch.isEmpty && cwd.isNotEmpty) {
+    gitBranch = _readGitBranchForDir(cwd, branchCache);
+  }
+  if (!tokens.hasKnownCost &&
+      lastModel.isNotEmpty &&
+      (tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite) >
+          0) {
+    final est = estimateLocalModelCostUsd(
+      modelId: lastModel,
+      inputTokens: tokens.input,
+      outputTokens: tokens.output,
+      cacheReadTokens: tokens.cacheRead,
+      cacheWriteTokens: tokens.cacheWrite,
+    );
+    if (est != null) {
+      tokens.knownCost = est;
+      tokens.hasKnownCost = true;
+    }
+  }
+
+  final modelList = models.toList()..sort();
+  return AiLocalSessionEntry(
+    client: client,
+    sessionId: id,
+    title: title,
+    projectName: _baseName(cwd),
+    projectPath: cwd,
+    gitBranch: gitBranch,
+    model: lastModel,
+    models: modelList,
+    updatedAtMs: updated,
+    fileBytes: fileSize,
+    partial: fileSize > (2 << 20),
+    startedAtMs: started > 0 ? started : updated,
+    filePath: file.path,
+    inputTokens: tokens.input,
+    outputTokens: tokens.output,
+    cacheReadTokens: tokens.cacheRead,
+    cacheWriteTokens: tokens.cacheWrite,
+    reasoningTokens: tokens.reasoning,
+    estimatedCostUsd: tokens.knownCost,
+    costKnown: tokens.hasKnownCost,
+    turns: turns,
+    toolCalls: toolCalls,
+    previewMessages: preview,
+  );
+}
+
+List<AiLocalSessionEntry> filterLocalSessions(
+  List<AiLocalSessionEntry> results,
+  String query,
+) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return results;
+  return results
+      .where(
+        (e) =>
+            e.title.toLowerCase().contains(q) ||
+            e.projectName.toLowerCase().contains(q) ||
+            e.projectPath.toLowerCase().contains(q) ||
+            e.usage.any((v) => v.model.toLowerCase().contains(q)) ||
+            e.usage.any(
+              (v) =>
+                  v.updatedAtMs > 0 &&
+                  _dayKey(DateTime.fromMillisecondsSinceEpoch(v.updatedAtMs)) ==
+                      q,
+            ) ||
+            (e.usage.isEmpty &&
+                e.updatedAtMs > 0 &&
+                _dayKey(DateTime.fromMillisecondsSinceEpoch(e.updatedAtMs)) ==
+                    q) ||
+            e.gitBranch.toLowerCase().contains(q) ||
+            e.model.toLowerCase().contains(q) ||
+            e.models.any((m) => m.toLowerCase().contains(q)) ||
+            e.sessionId.toLowerCase().contains(q) ||
+            e.client.toLowerCase().contains(q),
+      )
+      .toList();
+}
+
+String _dayKey(DateTime dt) =>
+    '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
+class _MutableBucket {
+  _MutableBucket({required this.key, required this.label, this.secondary = ''});
+
+  final String key;
+  final String label;
+  final String secondary;
+  final members = <AiLocalSessionEntry>{};
+  int get sessions => members.length;
+  int turns = 0;
+  int toolCalls = 0;
+  int inputTokens = 0;
+  int outputTokens = 0;
+  int cacheReadTokens = 0;
+  int cacheWriteTokens = 0;
+  int reasoningTokens = 0;
+  double costUsd = 0;
+  int lastUpdatedMs = 0;
+
+  void add(AiLocalSessionEntry e, int at, AiLocalSessionEntry session) {
+    members.add(session);
+    turns += e.turns;
+    toolCalls += e.toolCalls;
+    inputTokens += e.inputTokens;
+    outputTokens += e.outputTokens;
+    cacheReadTokens += e.cacheReadTokens;
+    cacheWriteTokens += e.cacheWriteTokens;
+    reasoningTokens += e.reasoningTokens;
+    if (e.costKnown) costUsd += e.estimatedCostUsd;
+    if (at > lastUpdatedMs) lastUpdatedMs = at;
+  }
+
+  AiLocalUsageBucket freeze() => AiLocalUsageBucket(
+    key: key,
+    label: label,
+    secondary: secondary,
+    members: members,
+    turns: turns,
+    toolCalls: toolCalls,
+    inputTokens: inputTokens,
+    outputTokens: outputTokens,
+    cacheReadTokens: cacheReadTokens,
+    cacheWriteTokens: cacheWriteTokens,
+    reasoningTokens: reasoningTokens,
+    costUsd: costUsd,
+    lastUpdatedMs: lastUpdatedMs,
+  );
+}
+
+/// Aggregates local agent sessions across clients, projects, Git branches,
+/// models and calendar days within the requested rolling window (`days <= 0`
+/// includes all scanned sessions).
+AiLocalUsageSummary summarizeLocalSessions(
+  List<AiLocalSessionEntry> items, {
+  int days = 30,
+  DateTime? now,
+}) {
+  final clock = now ?? DateTime.now();
+  final cutoffMs = days <= 0
+      ? 0
+      : DateTime(
+          clock.year,
+          clock.month,
+          clock.day - (days - 1),
+        ).millisecondsSinceEpoch;
+
+  final byClient = <String, _MutableBucket>{};
+  final byProject = <String, _MutableBucket>{};
+  final byBranch = <(String, String), _MutableBucket>{};
+  final byModel = <String, _MutableBucket>{};
+  final byDay = <String, _MutableBucket>{};
+
+  var sessions = 0;
+  var turns = 0;
+  var toolCalls = 0;
+  var inputTokens = 0;
+  var outputTokens = 0;
+  var cacheReadTokens = 0;
+  var cacheWriteTokens = 0;
+  var reasoningTokens = 0;
+  var estimatedCostUsd = 0.0;
+  var pricedSessions = 0;
+
+  var undatedTokens = 0;
+  for (final session in items) {
+    final singleDay =
+        session.startedAtMs <= 0 ||
+        _dayKey(DateTime.fromMillisecondsSinceEpoch(session.startedAtMs)) ==
+            _dayKey(DateTime.fromMillisecondsSinceEpoch(session.updatedAtMs));
+    var counted = false;
+    var priced = false;
+    for (final e in session.usage.isEmpty ? [session] : session.usage) {
+      // Cross-day store totals are useful for lifetime views but carry no
+      // trustworthy daily timestamp. Do not charge them to the last day.
+      final at = session.usage.isNotEmpty && e.updatedAtMs > 0
+          ? e.updatedAtMs
+          : singleDay
+          ? session.updatedAtMs
+          : 0;
+      if (at <= 0) undatedTokens += e.totalTokens;
+      if (cutoffMs > 0 && at < cutoffMs) continue;
+      if (!counted) sessions++;
+      counted = true;
+      turns += e.turns;
+      toolCalls += e.toolCalls;
+      inputTokens += e.inputTokens;
+      outputTokens += e.outputTokens;
+      cacheReadTokens += e.cacheReadTokens;
+      cacheWriteTokens += e.cacheWriteTokens;
+      reasoningTokens += e.reasoningTokens;
+      if (e.costKnown) {
+        estimatedCostUsd += e.estimatedCostUsd;
+        if (!priced) pricedSessions++;
+        priced = true;
+      }
+
+      (byClient[e.client] ??= _MutableBucket(
+        key: e.client,
+        label: e.client,
+      )).add(e, at, session);
+
+      if (e.projectName.isNotEmpty) {
+        final projectKey = e.projectPath.isNotEmpty
+            ? e.projectPath
+            : e.projectName;
+        (byProject[projectKey] ??= _MutableBucket(
+          key: e.projectName,
+          label: e.projectName,
+          secondary: e.projectPath,
+        )).add(e, at, session);
+      }
+
+      if (e.gitBranch.isNotEmpty) {
+        final bKey = (
+          e.projectPath.isEmpty ? e.projectName : e.projectPath,
+          e.gitBranch,
+        );
+        (byBranch[bKey] ??= _MutableBucket(
+          key: e.gitBranch,
+          label: e.gitBranch,
+          secondary: e.projectName,
+        )).add(e, at, session);
+      }
+
+      if (e.model.isNotEmpty) {
+        (byModel[e.model] ??= _MutableBucket(
+          key: e.model,
+          label: e.model,
+        )).add(e, at, session);
+      }
+
+      if (at <= 0) continue;
+      final dayStr = _dayKey(DateTime.fromMillisecondsSinceEpoch(at));
+      (byDay[dayStr] ??= _MutableBucket(
+        key: dayStr,
+        label: dayStr,
+      )).add(e, at, session);
+    }
+  }
+
+  List<AiLocalUsageBucket> sortedBuckets(Map<Object, _MutableBucket> map) {
+    final list = [for (final b in map.values) b.freeze()];
+    list.sort((a, b) {
+      final tok = b.totalTokens.compareTo(a.totalTokens);
+      if (tok != 0) return tok;
+      final cost = b.costUsd.compareTo(a.costUsd);
+      if (cost != 0) return cost;
+      final sess = b.sessions.compareTo(a.sessions);
+      if (sess != 0) return sess;
+      return b.lastUpdatedMs.compareTo(a.lastUpdatedMs);
+    });
+    return list;
+  }
+
+  final dayList = [
+    for (final b in byDay.values)
+      AiLocalUsageDay(
+        day: b.key,
+        sessions: b.sessions,
+        inputTokens: b.inputTokens,
+        outputTokens: b.outputTokens,
+        cacheReadTokens: b.cacheReadTokens,
+        cacheWriteTokens: b.cacheWriteTokens,
+        costUsd: b.costUsd,
+      ),
+  ]..sort((a, b) => a.day.compareTo(b.day));
+
+  return AiLocalUsageSummary(
+    sessions: sessions,
+    activeProjects: byProject.length,
+    activeBranches: byBranch.length,
+    turns: turns,
+    toolCalls: toolCalls,
+    inputTokens: inputTokens,
+    outputTokens: outputTokens,
+    cacheReadTokens: cacheReadTokens,
+    cacheWriteTokens: cacheWriteTokens,
+    reasoningTokens: reasoningTokens,
+    estimatedCostUsd: estimatedCostUsd,
+    pricedSessions: pricedSessions,
+    undatedTokens: undatedTokens,
+    byClient: sortedBuckets(byClient),
+    byProject: sortedBuckets(byProject),
+    byBranch: sortedBuckets(byBranch),
+    byModel: sortedBuckets(byModel),
+    byDate: [for (final d in dayList.reversed) byDay[d.day]!.freeze()],
+    days: dayList,
+  );
+}

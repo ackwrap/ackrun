@@ -391,7 +391,6 @@ class _AckTierP2PPolicyPanelState extends State<_AckTierP2PPolicyPanel> {
             ],
           ),
         ),
-        if (_loading || _busy) const LinearProgressIndicator(),
         if (_error case final error?) _ackTierError(error),
       ],
     );

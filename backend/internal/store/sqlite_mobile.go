@@ -3,6 +3,7 @@
 package store
 
 import (
+	"database/sql"
 	"net/url"
 
 	// Use the platform libc on mobile. The translated Linux driver can issue
@@ -18,4 +19,10 @@ const (
 
 func sqliteDataSource(path, options string) string {
 	return (&url.URL{Scheme: "file", Path: path, RawQuery: options}).String()
+}
+
+// OpenReadOnlySQLite opens an external SQLite database in strict read-only mode.
+func OpenReadOnlySQLite(path string) (*sql.DB, error) {
+	dsn := sqliteDataSource(path, "mode=ro&_busy_timeout=2000&_query_only=1")
+	return sql.Open(sqliteDriver, dsn)
 }

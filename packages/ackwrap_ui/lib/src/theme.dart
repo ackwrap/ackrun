@@ -35,6 +35,7 @@ class AckwrapThemes {
 enum AckwrapButtonSize {
   small(28, 12, 13),
   regular(32, 14, 13),
+  field(34, 12, 13),
   large(36, 16, 14),
   action(32, 12, 13),
   toolbar(28, 12, 13),
@@ -119,7 +120,9 @@ ButtonStyle _buttonStyle(
     ),
     shape: WidgetStatePropertyAll(
       RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(t.radiusButton),
+        borderRadius: BorderRadius.circular(
+          size == AckwrapButtonSize.field ? t.radiusSmall : t.radiusButton,
+        ),
       ),
     ),
     foregroundColor: WidgetStateProperty.resolveWith((states) {

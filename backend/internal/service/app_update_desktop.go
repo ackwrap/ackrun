@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
@@ -162,7 +164,7 @@ func (svc *AppUpdateService) launchDesktopInstaller(pkg string) error {
 	installer := desktopUpdateProcess(command[0], args)
 	startErr := svc.launchProtectedInstaller(func() error {
 		if svc.goos == "windows" {
-			return startDesktopInstaller(installer)
+			return svc.startDesktopInstaller(installer, path, pkg)
 		}
 		return installer.Run()
 	})
@@ -173,11 +175,37 @@ func (svc *AppUpdateService) launchDesktopInstaller(pkg string) error {
 	return nil
 }
 
-func startDesktopInstaller(process *exec.Cmd) error {
+func (svc *AppUpdateService) startDesktopInstaller(process *exec.Cmd, script, pkg string) error {
+	lock := svc.paths.AppUpdateLockPath()
+	original, err := os.Stat(lock)
+	if err != nil {
+		return err
+	}
 	if err := process.Start(); err != nil {
 		return err
 	}
-	// Only reap the launcher. The system package manager runs separately.
-	go func() { _ = process.Wait() }()
+	// Starting PowerShell does not guarantee that it could load the script.
+	// After the script claims its lock it alone owns the installer and cleanup.
+	go func() {
+		waitErr := process.Wait()
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		current, err := os.Stat(lock)
+		if err != nil || !os.SameFile(original, current) {
+			return
+		}
+		data, err := os.ReadFile(lock)
+		if err != nil || strings.TrimSpace(string(data)) == "installing" {
+			return
+		}
+		err = errors.New("The Windows update script exited before starting the installer")
+		if waitErr != nil {
+			err = fmt.Errorf("%w: %v", err, waitErr)
+		}
+		svc.recordUpdateFailure(err)
+		os.Remove(script)
+		os.Remove(pkg)
+		os.Remove(lock)
+	}()
 	return nil
 }

@@ -248,18 +248,13 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                     4 * _gap +
                     _PuppyChase.minimumTrackWidth <=
                 constraints.maxWidth;
-        final puppy = t.glass
-            ? LinearProgressIndicator(
-                minHeight: 2,
-                semanticsLabel: widget.chaseProgressLabel,
-              )
-            : LayoutBuilder(
-                builder: (context, constraints) => _PuppyChase(
-                  trackWidth: constraints.maxWidth,
-                  visible: session.windowVisible,
-                  progressLabel: widget.chaseProgressLabel,
-                ),
-              );
+        final puppy = LayoutBuilder(
+          builder: (context, constraints) => _PuppyChase(
+            trackWidth: constraints.maxWidth,
+            visible: session.windowVisible,
+            progressLabel: widget.chaseProgressLabel,
+          ),
+        );
         final statusGroup = Wrap(
           spacing: _gap,
           runSpacing: 6,
@@ -362,7 +357,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
             ),
           ],
         );
-        return puppyInline || (t.glass && widget.chaseProgressLabel == null)
+        return puppyInline || t.glass
             ? toolbar
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

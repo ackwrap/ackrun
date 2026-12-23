@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -54,6 +55,20 @@ func loadServerConfig() (serverConfig, error) {
 }
 
 func main() {
+	// Run as the signed-in desktop user, without starting the server or
+	// resolving any other account's home directory.
+	if len(os.Args) == 2 && (os.Args[1] == "local-agent-report" || os.Args[1] == "local-agent-preview") {
+		var preview io.Reader
+		if os.Args[1] == "local-agent-preview" {
+			preview = os.Stdin
+		}
+		if err := service.WriteLocalAgentReport(os.Stdout, preview); err != nil {
+			fmt.Fprintln(os.Stderr, "Local agent scan failed")
+			os.Exit(1)
+		}
+		return
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "network-repair" {
 		force := len(os.Args) == 3 && (os.Args[2] == "--force" || os.Args[2] == "--force-reset")
 		reset := len(os.Args) == 3 && os.Args[2] == "--force-reset"
@@ -89,6 +104,7 @@ func main() {
 	case len(os.Args) == 2 && os.Args[1] == "--system-service":
 		err = runSystemService(ctx)
 	case len(os.Args) == 2 && (os.Args[1] == "service-install" ||
+		os.Args[1] == "service-prepare-upgrade" || os.Args[1] == "service-cleanup-panels" ||
 		os.Args[1] == "service-stop" || os.Args[1] == "service-remove"):
 		err = manageSystemService(os.Args[1])
 	default:

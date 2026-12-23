@@ -17,7 +17,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
 
-  for (final width in [1440, 420]) {
+  for (final width in [1440, 900, 420]) {
     testWidgets('edit bound proxy strategies over loopback at $width px', (
       tester,
     ) async {
@@ -104,6 +104,18 @@ void main() {
           ),
           'device picker',
         );
+        if (width >= 640) {
+          final label = find.descendant(
+            of: _key('node-group-picker-select:${RuleStrategyFixture.nodeB}'),
+            matching: find.text('选择'),
+          );
+          final box = tester.renderObject<RenderBox>(label);
+          expect(
+            box.size.width,
+            greaterThanOrEqualTo(box.getMaxIntrinsicWidth(double.infinity) - .1),
+            reason: 'The select label must fit on one line at $width px',
+          );
+        }
         expect(
           tester
               .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))

@@ -8,6 +8,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "managed_panel_connection.h"
+#include "utils.h"
 
 namespace {
 
@@ -16,8 +17,20 @@ constexpr UINT kFinishWorkbenchClose = WM_APP + 4;
 constexpr UINT_PTR kWorkbenchCloseTimer = 1;
 constexpr UINT kWorkbenchCloseTimeoutMs = 12000;
 
+// The GUI may predate a package manager's PATH update. Read just Path
+// when the workbench rescans, without mutating the process environment.
+std::string SavedPath(HKEY root, const wchar_t* key) {
+  std::wstring path(32768, L'\0');
+  DWORD size = static_cast<DWORD>(path.size() * sizeof(wchar_t));
+  if (RegGetValueW(root, key, L"Path", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                   nullptr, path.data(), &size) != ERROR_SUCCESS) {
+    return {};
+  }
+  return Utf8FromUtf16(path.c_str());
+}
+
 std::string StringArgument(const flutter::EncodableMap& values,
-                           const char* key) {
+                           const std::string& key) {
   const auto entry = values.find(flutter::EncodableValue(key));
   const auto* text = entry == values.end()
                          ? nullptr
@@ -74,6 +87,14 @@ bool FlutterWindow::OnCreate() {
           &flutter::StandardMethodCodec::GetInstance());
   window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     const auto& method = call.method_name();
+    if (method == "aiClientPath") {
+      const auto machine = SavedPath(
+          HKEY_LOCAL_MACHINE,
+          LR"(SYSTEM\CurrentControlSet\Control\Session Manager\Environment)");
+      const auto user = SavedPath(HKEY_CURRENT_USER, L"Environment");
+      result->Success(flutter::EncodableValue(machine + ";" + user));
+      return;
+    }
     const HWND window = GetHandle();
     if (method == "managedServiceConnection") {
       const auto connection = ReadManagedPanelConnection();
@@ -99,7 +120,17 @@ bool FlutterWindow::OnCreate() {
           std::exchange(workbench_launch_, flutter::EncodableValue()));
       return;
     }
-    if (method == "setDesktopLanguage" && !main_window_) {
+    if (method == "showAiWindow" && !main_window_) {
+      tray_.ShowWindowFromTray();
+      result->Success();
+      return;
+    }
+    if ((method == "setDesktopLanguage" || method == "aiNotify" ||
+         method == "aiNotificationPermission") && !main_window_) {
+      if (method == "aiNotificationPermission") {
+        result->Success(flutter::EncodableValue(true));
+        return;
+      }
       const auto* arguments = call.arguments();
       const auto* labels = arguments
                                ? std::get_if<flutter::EncodableMap>(arguments)
@@ -108,6 +139,24 @@ bool FlutterWindow::OnCreate() {
         result->Error("invalid_arguments");
         return;
       }
+      if (method == "aiNotify") {
+        result->Success(flutter::EncodableValue(tray_.Notify(
+            Utf16Label(StringArgument(*labels, "title")),
+            Utf16Label(StringArgument(*labels, "body")),
+            StringArgument(*labels, "target"))));
+        return;
+      }
+      DesktopTray::AiMenu items;
+      for (int i = 0; i < 64; ++i) {
+        auto text = Utf16Label(StringArgument(*labels, "aiLabel" + std::to_string(i)));
+        if (text.empty()) break;
+        items.emplace_back(std::move(text), StringArgument(*labels, "aiAction" + std::to_string(i)));
+      }
+      tray_.SetAiMenu(Utf16Label(StringArgument(*labels, "aiTitle")), std::move(items),
+                      [this](std::string op) {
+        if (window_channel_) window_channel_->InvokeMethod(
+            "aiAction", std::make_unique<flutter::EncodableValue>(std::move(op)));
+      });
       tray_.SetLabels(Utf16Label(StringArgument(*labels, "open")),
                       Utf16Label(StringArgument(*labels, "stop")),
                       Utf16Label(StringArgument(*labels, "quit")));
@@ -232,13 +281,15 @@ void FlutterWindow::PrepareWorkbenchClose(HWND window) {
     PostMessageW(window, kFinishWorkbenchClose, 0, 0);
     return;
   }
+  const auto finish = [window]() {
+    PostMessageW(window, kFinishWorkbenchClose, 0, 0);
+  };
   window_channel_->InvokeMethod(
       "prepareSshWorkbenchClose", nullptr,
       std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
-          [window](const auto*) {
-            PostMessageW(window, kFinishWorkbenchClose, 0, 0);
-          },
-          nullptr, nullptr));
+          [finish](const auto*) { finish(); },
+          [finish](const auto&, const auto&, const auto*) { finish(); },
+          finish));
 }
 
 LRESULT

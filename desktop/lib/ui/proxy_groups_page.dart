@@ -204,15 +204,20 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
       );
     }
 
+    final names = <String>{};
     var policyCount = 0;
     var nodeGroupCount = 0;
     for (final group in groups) {
+      names.add(group.name);
       if (group.isPolicyGroup) {
         policyCount++;
       } else {
         nodeGroupCount++;
       }
     }
+
+    _groupKeys.removeWhere((name, _) => !names.contains(name));
+    _expanded.removeWhere((name, _) => !names.contains(name));
 
     final term = _search.text.trim().toLowerCase();
     bool matches(String text) => text.toLowerCase().contains(term);
@@ -365,14 +370,6 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
       children: [
         toolbar,
         const SizedBox(height: 10),
-        if (session.pendingAction case final action?)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: LinearProgressIndicator(
-              minHeight: 2,
-              semanticsLabel: strings.inProgress(action.toString()),
-            ),
-          ),
         Expanded(child: body),
       ],
     );

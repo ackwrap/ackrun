@@ -53,6 +53,7 @@ type SingboxService struct {
 	mu                   sync.Mutex
 	lifecycleMu          sync.Mutex
 	networkLifecycleMu   sync.Mutex
+	retryStartup         bool // lifecycleMu, a failed launch released its resources
 	stopping             bool
 	closing              atomic.Bool
 	embeddedCallUntil    atomic.Pointer[time.Time]
@@ -61,6 +62,7 @@ type SingboxService struct {
 	afterStart           func(context.Context) error
 	beforeStop           func()
 	transitionGuard      coreTransitionGuard
+	ipv6Guard            tunIPv6Guard
 	localTrafficFirewall localTrafficFirewall
 	mobileVPN            MobileVPN
 	mobileSession        *mobileVPNSession
@@ -85,7 +87,7 @@ var (
 
 func NewSingboxService(p *paths.Paths, rt *RealtimeService, logs *CoreLogService, s *store.Store) *SingboxService {
 	mesh := acktier.NewManager(p.AckTierStatePath(), controlPlaneDialer(10*time.Second))
-	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, ackTier: mesh, embeddedCore: embeddedLibrary{}, dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p), localTrafficFirewall: newLocalTrafficFirewall(p)}
+	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, ackTier: mesh, embeddedCore: embeddedLibrary{}, dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p), ipv6Guard: newTUNIPv6Guard(p), localTrafficFirewall: newLocalTrafficFirewall(p)}
 }
 
 // SetRuleSetContentService wires the shared content service during application
@@ -154,7 +156,15 @@ func (svc *SingboxService) Start() (*model.ActionResponse, error) {
 	}
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
-	return svc.startAppliedCore()
+	svc.recheckFailedStartup()
+	if svc.IsRunning() {
+		return nil, errors.New("The embedded core is running or not yet confirmed closed")
+	}
+	plan, err := svc.prepareManualLaunch()
+	if err != nil {
+		return nil, err
+	}
+	return svc.startAndSync(plan)
 }
 
 // Caller holds lifecycleMu.
@@ -318,6 +328,11 @@ func (svc *SingboxService) markStarted(response *model.ActionResponse) (*model.A
 		if !svc.isRunning() || svc.stopping {
 			return errors.New("sing-box exited before startup completed")
 		}
+		if !svc.embeddedRun.blockIPv6 && svc.ipv6Guard != nil {
+			if err := svc.ipv6Guard.disable(); err != nil {
+				return err
+			}
+		}
 		// finishCoreLaunch has already recorded the applied snapshot.
 		if err := svc.writeCoreRecoveryIntent(recoverRunning); err != nil {
 			return err
@@ -465,6 +480,14 @@ func (svc *SingboxService) checkCoreStartPermissions(plan *coreLaunchConfig) err
 		return nil
 	}
 	err := svc.embeddedCore.CheckTUNStartPermissions()
+	if err == nil && plan.blockIPv6 {
+		if svc.ipv6Guard == nil {
+			return errors.New("IPv4-only TUN requires IPv6 protection")
+		}
+		if guardErr := svc.ipv6Guard.preflight(); guardErr != nil {
+			err = fmt.Errorf("Cannot protect IPv6 traffic while starting an IPv4-only TUN: %w", guardErr)
+		}
+	}
 	if err != nil && !svc.IsRunning() {
 		// A rejected replacement must not mark a live core as failed.
 		return svc.reportEmbeddedFailure(err)
@@ -499,6 +522,8 @@ func (svc *SingboxService) shouldActivateDNSMasqTakeover(tunState activeTUNState
 func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	svc.recheckFailedStartup()
+	svc.retryStartup = false
 	if !svc.IsRunning() {
 		// A failed restore can leave no live instance but still have a running
 		// intent. A manual stop must cancel that intent as well.
@@ -510,7 +535,7 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 		if err := svc.writeCoreRecoveryIntent(recoverStopped); err != nil {
 			return nil, err
 		}
-		if err := errors.Join(svc.releaseLocalTrafficProtectionAfterStop(), svc.closeMobileVPNTunnel()); err != nil {
+		if err := errors.Join(svc.releaseAfterManualStop(), svc.closeMobileVPNTunnel()); err != nil {
 			return nil, err
 		}
 		return &model.ActionResponse{Success: true, Message: "service already stopped"}, nil
@@ -521,9 +546,24 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 	response, err := svc.stop("manual stop request")
 	closeErr := svc.closeMobileVPNTunnel()
 	if err == nil {
-		err = svc.releaseLocalTrafficProtectionAfterStop()
+		// stopEmbedded releases the instance lease. Reacquire it before
+		// removing protection in case another backend has taken ownership.
+		var release func()
+		if release, err = tryLockEmbeddedCore(svc.paths.EmbeddedCoreLockPath()); err == nil {
+			defer release()
+			err = svc.releaseAfterManualStop()
+		}
 	}
 	return response, errors.Join(err, closeErr)
+}
+
+func (svc *SingboxService) releaseAfterManualStop() error {
+	if svc.ipv6Guard != nil {
+		if err := svc.withNetworkLifecycleLock(svc.ipv6Guard.disable); err != nil {
+			return err
+		}
+	}
+	return svc.releaseLocalTrafficProtectionAfterStop()
 }
 
 // BeginShutdown interrupts startup before the application waits for its
@@ -684,19 +724,25 @@ func (svc *SingboxService) routeTableStatePath() string {
 }
 
 func (svc *SingboxService) Restart() (*model.ActionResponse, error) {
-	return svc.restartWithReason("manual restart request")
+	return svc.restartWithReason("manual restart request", true)
 }
 
 func (svc *SingboxService) ScheduledRestart() (*model.ActionResponse, error) {
-	return svc.restartWithReason("scheduled restart")
+	return svc.restartWithReason("scheduled restart", false)
 }
 
-func (svc *SingboxService) restartWithReason(reason string) (*model.ActionResponse, error) {
+func (svc *SingboxService) restartWithReason(reason string, manual bool) (*model.ActionResponse, error) {
 	if err := svc.prepareStartConfig(); err != nil {
 		return nil, err
 	}
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	if manual {
+		svc.recheckFailedStartup()
+		if svc.retryStartup && !svc.IsRunning() {
+			return svc.startAppliedCore()
+		}
+	}
 	return svc.restart(reason)
 }
 
@@ -807,6 +853,7 @@ func (svc *SingboxService) reloadConfig(prepare func() (*coreLaunchConfig, error
 		return nil, errors.New("Ackwrap is closing")
 	}
 	logging.Info("core.reload_config", "reloading sing-box config")
+	svc.recheckFailedStartup()
 	running := svc.IsRunning()
 	if !running {
 		// Approving a stopped configuration can still change nftables.
@@ -944,7 +991,7 @@ func embeddedStartupErrorMessage(message string) string {
 		return "OpenWrt Transparency Agent startup failed: sing-box cannot configure nftables/fw4, please confirm that running in root or CAP_NET_ADMIN and using fw4/nftables; core error:" + message
 	}
 	if strings.Contains(lower, "configure tun interface") && (strings.Contains(lower, "operation not permitted") || strings.Contains(lower, "permission denied")) {
-		return "TUN mode startup failed: lack of permission to create TUN and modify route, run or grant CAP_NET_ADMIN as root"
+		return "TUN interface configuration denied. Check IPv4/IPv6 support for new interfaces and network permissions"
 	}
 	return message
 }

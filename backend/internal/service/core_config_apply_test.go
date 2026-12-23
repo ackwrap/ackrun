@@ -9,7 +9,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
-func TestSavedPolicyRequiresExplicitCoreReload(t *testing.T) {
+func TestManualStartUsesSavedPolicyWithoutChangingRecovery(t *testing.T) {
 	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) {
 		return embeddedInstanceFixture{}, nil
 	}})
@@ -73,15 +73,115 @@ func TestSavedPolicyRequiresExplicitCoreReload(t *testing.T) {
 	if _, err := core.Stop(); err != nil {
 		t.Fatal(err)
 	}
+	boot, err := core.prepareCoreLaunch(false)
+	if err != nil || bytes.Contains(boot.runtimeData, []byte("unapplied.example")) {
+		t.Fatalf("recovery consumed the selection: %v", err)
+	}
 	if _, err := core.Start(); err != nil {
 		t.Fatal(err)
 	}
-	check(false)
+	check(true)
 	if _, err := core.ReloadConfig(); err != nil {
 		t.Fatal(err)
 	}
 	check(true)
 	if _, err := core.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestManualStartReconcilesSavedSelectionWithPendingChanges(t *testing.T) {
+	core := newEmbeddedServiceFixture(t, `{"inbounds":[{"type":"mixed","listen":"127.0.0.1","listen_port":10001}]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) {
+		return autoPolicyFixture{}, nil
+	}})
+	db, err := openTestStoreErr(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	core.store = db
+	if err := db.SetProxyMode("rule"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetInboundMode("mixed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.PreserveSelectedCoreConfig(); err != nil {
+		t.Fatal(err)
+	}
+	g := NewConfigGeneratorService(db, core.paths, core)
+	svc := NewConfigReconcileService(g, nil)
+	defer svc.Close()
+	svc.reconcile("settings.update")
+	if svc.State().Status != "confirmation_required" {
+		t.Fatalf("expected an unmanaged file review: %+v", svc.State())
+	}
+	save := func() {
+		t.Helper()
+		if result, err := g.GenerateCurrent(); err != nil || !result.Valid {
+			t.Fatalf("generate: %v", err)
+		}
+		if err := g.Apply("config.json"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	if _, err := svc.Start(core); err != nil {
+		t.Fatal(err)
+	}
+	if mixedInboundPort(core.embeddedRun.config) == 10001 || svc.State().Status != "succeeded" {
+		t.Fatalf("stale runtime or review: %+v", svc.State())
+	}
+	if _, err := core.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	// An ordinary stop/start must preserve later automatic updates.
+	routes := NewRouteRuleService(db, core.paths, nil)
+	rule, err := routes.Create(&model.RouteRuleRequest{Name: "New", Enabled: true, RuleType: "domain_suffix", Values: []string{"new.example"}, Outbound: "block"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.reconcile("rules.create")
+	if _, err := svc.Start(core); err != nil || !bytes.Contains(core.embeddedRun.config, []byte("new.example")) {
+		t.Fatalf("start rolled back a newer publication: %v", err)
+	}
+	if _, err := core.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := routes.Delete(rule.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Re-saving the original content is a new explicit selection.
+	save()
+	saved, err := os.ReadFile(core.paths.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(core.paths.ConfigPath, []byte(`{"inbounds":[]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Start(core); err == nil || core.IsRunning() {
+		t.Fatal("started after a saved file no longer matched its manifest")
+	}
+	if err := os.WriteFile(core.paths.ConfigPath, saved, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Start(core); err != nil || bytes.Contains(core.embeddedRun.config, []byte("new.example")) {
+		t.Fatalf("retry ignored a new save: %v", err)
+	}
+	if _, err := core.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(core.paths.ConfigPath, []byte(`{"inbounds":[]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReloadSelected(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Start(core); err != nil || mixedInboundPort(core.embeddedRun.config) != 0 {
+		t.Fatalf("explicit reload of an edited file did not persist: %v", err)
+	}
+	if _, err := core.Stop(); err != nil {
 		t.Fatal(err)
 	}
 }

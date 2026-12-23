@@ -14,6 +14,36 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
+func TestManualStartReviewsSavedDevicePolicyBeforeStarting(t *testing.T) {
+	core, g, _, _, devices := protectedPublicationFixture(t)
+	svc := NewConfigReconcileService(g, nil)
+	defer svc.Close()
+	setDeviceDirectDomains(t, g.store, devices[0], "selected.example")
+	svc.reconcile("rules.update")
+	savePolicyCandidate(t, g)
+	if _, err := svc.Start(core); !errors.Is(err, ErrConfigConfirmation) || core.IsRunning() {
+		t.Fatalf("started with unapproved or outdated policy: %v", err)
+	}
+	pending := svc.State()
+	if !pending.Selected || pending.Status != "confirmation_required" || pending.Revision == "" || pending.Changes.AllowLists == 0 {
+		t.Fatalf("missing selection review: %+v", pending)
+	}
+	boot, err := core.prepareCoreLaunch(false)
+	if err != nil || bytes.Contains(boot.runtimeData, []byte("selected.example")) {
+		t.Fatalf("approved snapshot changed before confirmation: %v", err)
+	}
+	if _, err := svc.Resolve(pending.Revision); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := core.prepareManualLaunch()
+	if err != nil || !bytes.Contains(plan.runtimeData, []byte("selected.example")) {
+		t.Fatalf("selected configuration missing after confirmation: %v", err)
+	}
+	if svc.State().Status != "succeeded" {
+		t.Fatalf("obsolete review left after confirmation: %+v", svc.State())
+	}
+}
+
 func TestAutomaticDeviceConfirmationIsBoundToRevision(t *testing.T) {
 	core, g, guard, _, devices := protectedPublicationFixture(t)
 	before, err := os.ReadFile(g.paths.AppliedCoreConfigPath())

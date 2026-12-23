@@ -10,6 +10,57 @@ import (
 	"testing"
 )
 
+func TestTUNIPv6GuardFailsClosedBeforeReplacingCore(t *testing.T) {
+	for _, scenario := range []string{"foreign", "unowned", "inet", "ip6", "ip", "invalid", "missing"} {
+		t.Run(scenario, func(t *testing.T) {
+			g := &nftTUNIPv6Guard{path: filepath.Join(t.TempDir(), "guard")}
+			g.run = func(input string, args ...string) ([]byte, error) {
+				switch strings.Join(args, " ") {
+				case "-j list tables":
+					if scenario == "missing" {
+						return nil, os.ErrNotExist
+					}
+					if scenario == "foreign" || scenario == "unowned" {
+						owner := tunIPv6Owner
+						if scenario == "foreign" {
+							owner = "other"
+						}
+						return []byte(`{"nftables":[{"table":{"family":"inet","name":"ackwrap_tun_ipv6","comment":"` + owner + `"}}]}`), nil
+					}
+				case "-j list flowtables":
+					if scenario == "inet" || scenario == "ip6" || scenario == "ip" {
+						return []byte(`{"nftables":[{"flowtable":{"family":"` + scenario + `","name":"test","table":"test"}}]}`), nil
+					}
+				case "-c -f -":
+					if scenario == "invalid" {
+						return nil, errors.New("rule rejected")
+					}
+				case "-s -j list table inet ackwrap_tun_ipv6":
+					return []byte(`{"nftables":[{"table":{"comment":"` + tunIPv6Owner + `"}}]}`), nil
+				default:
+					t.Fatalf("preflight attempted a write: %v", args)
+				}
+				return []byte(`{"nftables":[]}`), nil
+			}
+			core := newEmbeddedServiceFixture(t, `{}`, embeddedCoreFixture{})
+			core.ipv6Guard = g
+			live := &embeddedRun{}
+			core.embeddedRun = live
+			err := core.checkCoreStartPermissions(&coreLaunchConfig{network: activeTUNState{Enabled: true}, blockIPv6: true})
+			if (err == nil) != (scenario == "ip") || core.embeddedRun != live || core.lastError != "" {
+				t.Fatalf("incorrect preflight or live core disturbed: %v", err)
+			}
+			core.embeddedRun = nil
+			if _, err := os.Stat(g.path); !os.IsNotExist(err) {
+				t.Fatal("preflight claimed ownership")
+			}
+			if _, err := g.fingerprint(); err == nil {
+				t.Fatal("empty nft table accepted as protection")
+			}
+		})
+	}
+}
+
 func TestNFTTransitionGuardOwnershipOffloadAndAtomicRules(t *testing.T) {
 	for _, scenario := range []string{"new", "existing", "foreign", "offload", "apply-failure", "remove-failure"} {
 		t.Run(scenario, func(t *testing.T) {

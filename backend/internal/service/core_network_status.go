@@ -40,6 +40,9 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 		} else {
 			status.TUN = verifyNativeCoreTUN(config)
 		}
+		if run.blockIPv6 && core.ipv6Guard.verify() != nil {
+			status.TUN = model.RuntimeNetworkCheck{Status: "error", Message: "IPv6 TUN protection is unavailable or has changed"}
+		}
 	}
 	if run.dnsmasqTakeover {
 		status.DNSMasq = model.RuntimeNetworkCheck{Status: "unknown", Message: "The current platform cannot verify dnsmasq forwarding"}

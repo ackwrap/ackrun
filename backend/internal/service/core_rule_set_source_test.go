@@ -513,7 +513,9 @@ func TestEmbeddedRuleSetRefreshUsesCurrentCacheAndKeepsValidRules(t *testing.T) 
 		t.Fatalf("unexpected subscription cache: %v", err)
 	}
 	block.Store(true)
-	if err := os.Remove(bad.CachedPath); err != nil {
+	// Point the fixture at a missing file. The restarted instance may still
+	// have the old path open for refresh, which prevents deletion on Windows.
+	if _, err := db.UpdateRouteRuleSubscriptionSyncResult(sub.ID, bad.CachedPath+".missing"); err != nil {
 		t.Fatal(err)
 	}
 	select {

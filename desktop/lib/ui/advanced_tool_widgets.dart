@@ -66,7 +66,12 @@ class AdvancedToolSection extends StatelessWidget {
                     Text(description, style: theme.textTheme.bodySmall),
                   ],
                 ),
-                Wrap(spacing: 8, runSpacing: 6, children: actions),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: actions,
+                ),
               ],
             ),
             const Divider(height: 1),
@@ -91,6 +96,7 @@ class AdvancedEditDialog<T> extends StatefulWidget {
     this.canSubmit = true,
     this.variant = AckwrapButtonVariant.primary,
     this.size = AckwrapDialogSize.medium,
+    this.actionSize = AckwrapButtonSize.action,
   });
 
   final String title;
@@ -101,6 +107,7 @@ class AdvancedEditDialog<T> extends StatefulWidget {
   final bool canSubmit;
   final AckwrapButtonVariant variant;
   final AckwrapDialogSize size;
+  final AckwrapButtonSize actionSize;
 
   @override
   State<AdvancedEditDialog<T>> createState() => _AdvancedEditDialogState<T>();
@@ -150,10 +157,12 @@ class _AdvancedEditDialogState<T> extends State<AdvancedEditDialog<T>> {
       ),
       actions: [
         AckwrapActionButton(
+          size: widget.actionSize,
           label: strings.cancel,
           onPressed: _saving ? null : () => Navigator.pop(context),
         ),
         AckwrapActionButton(
+          size: widget.actionSize,
           label: _saving ? strings.working : (widget.label ?? strings.save),
           variant: widget.variant,
           onPressed: _saving || !widget.canSubmit ? null : _submit,

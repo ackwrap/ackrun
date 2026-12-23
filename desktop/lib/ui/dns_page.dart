@@ -38,7 +38,6 @@ class _DnsPageState extends State<DnsPage> {
   DnsGlobalSettings? _global;
   bool _reading = false;
   bool _writing = false;
-  bool _sorting = false;
   int _readRevision = 0;
 
   bool get _canWrite => !_reading && !_writing;
@@ -60,7 +59,6 @@ class _DnsPageState extends State<DnsPage> {
       _rules = null;
       _global = null;
       _writing = false;
-      _sorting = false;
     }
     if (changedApi || widget.refreshRevision != oldWidget.refreshRevision) {
       _refresh();
@@ -188,7 +186,6 @@ class _DnsPageState extends State<DnsPage> {
     final revision = _readRevision;
     setState(() {
       _writing = true;
-      _sorting = true;
       apply(preview);
     });
     try {
@@ -215,10 +212,7 @@ class _DnsPageState extends State<DnsPage> {
       _refresh();
     } finally {
       if (mounted && identical(api, widget.api)) {
-        setState(() {
-          _writing = false;
-          _sorting = false;
-        });
+        setState(() => _writing = false);
       }
     }
   }
@@ -401,7 +395,6 @@ class _DnsPageState extends State<DnsPage> {
         servers = _servers,
         hosts = _hosts,
         rules = _rules;
-    final t = AckwrapTokens.of(context);
     return AckwrapScrollbar(
       controller: _scroll,
       child: SingleChildScrollView(
@@ -513,14 +506,6 @@ class _DnsPageState extends State<DnsPage> {
                           : null,
                     ),
             ),
-            if ((_reading || _sorting) && servers != null)
-              LinearProgressIndicator(
-                minHeight: 2,
-                color: t.accent,
-                semanticsLabel: _sorting
-                    ? strings.savingDnsSorting
-                    : strings.refreshingDns,
-              ),
           ],
         ),
       ),

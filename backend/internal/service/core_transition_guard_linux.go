@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/ackwrap/acktier/pkg/types"
@@ -30,23 +31,33 @@ type nftTransitionGuard struct {
 	offload   *fw4OffloadPause
 }
 
+func runCoreNFT(input string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), linuxNetworkCommandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "nft", args...)
+	cmd.Stdin = strings.NewReader(input)
+	return cmd.CombinedOutput()
+}
+
 func newCoreTransitionGuard(p *paths.Paths) coreTransitionGuard {
-	g := &nftTransitionGuard{statePath: p.CoreTransitionGuardPath(), run: func(input string, args ...string) ([]byte, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), linuxNetworkCommandTimeout)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "nft", args...)
-		cmd.Stdin = strings.NewReader(input)
-		return cmd.CombinedOutput()
-	}}
+	g := &nftTransitionGuard{statePath: p.CoreTransitionGuardPath(), run: runCoreNFT}
 	g.offload = newFW4OffloadPause(p, g.run)
 	return g
 }
 
 func (g *nftTransitionGuard) inspect(checkOffload bool) (present bool, flows []byte, err error) {
-	output, err := g.run("", "-j", "list", "tables")
+	present, err = ownedCoreTable(g.run, transitionGuardTable, transitionGuardOwner, legacyTransitionGuardOwner)
+	if err == nil && checkOffload {
+		flows, err = readNFTFlowtables(g.run)
+	}
+	return present, flows, err
+}
+
+func ownedCoreTable(run func(string, ...string) ([]byte, error), name string, owners ...string) (bool, error) {
+	output, err := run("", "-j", "list", "tables")
 	if err != nil {
 		// Enable classifies a missing nft only when no recovery state is pending.
-		return false, nil, err
+		return false, err
 	}
 	var ruleset struct {
 		NFTables []struct {
@@ -58,20 +69,17 @@ func (g *nftTransitionGuard) inspect(checkOffload bool) (present bool, flows []b
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal(output, &ruleset); err != nil || ruleset.NFTables == nil {
-		return false, nil, errors.New("Could not parse the nftables table list")
+		return false, errors.New("Could not parse the nftables table list")
 	}
 	for _, object := range ruleset.NFTables {
-		if table := object.Table; table != nil && table.Family == "inet" && table.Name == transitionGuardTable {
-			if table.Comment != transitionGuardOwner && table.Comment != legacyTransitionGuardOwner {
-				return false, nil, errors.New("The leak-proof list name is occupied by non-Ackwrap rules")
+		if table := object.Table; table != nil && table.Family == "inet" && table.Name == name {
+			if !slices.Contains(owners, table.Comment) {
+				return false, errors.New("The leak-proof list name is occupied by non-Ackwrap rules")
 			}
-			present = true
+			return true, nil
 		}
 	}
-	if checkOffload {
-		flows, err = readNFTFlowtables(g.run)
-	}
-	return present, flows, err
+	return false, nil
 }
 
 func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...string) error {

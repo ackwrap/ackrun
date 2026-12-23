@@ -621,9 +621,7 @@ class _RuleSubscriptionContentState extends State<_RuleSubscriptionContent> {
       future: _request,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return LinearProgressIndicator(
-            semanticsLabel: strings.readingRuleSet,
-          );
+          return Text(strings.readingRuleSet);
         }
         if (snapshot.hasError) {
           return AckwrapNotice(

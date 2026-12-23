@@ -32,7 +32,7 @@ void main() {
       });
       await tester.pumpWidget(
         MaterialApp(
-          builder: (context, child) => WindowsFramedContent(child: child!),
+          builder: (context, child) => DesktopFramedContent(child: child!),
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
@@ -49,7 +49,7 @@ void main() {
       await tester.tap(find.text('Open dialog'));
       await tester.pumpAndSettle();
       expect(find.text('Fixture'), findsOneWidget);
-      final width = tester.getSize(find.byType(WindowsFramedContent)).width;
+      final width = tester.getSize(find.byType(DesktopFramedContent)).width;
       for (final (label, inset) in [
         ('最小化', 66.0),
         ('最大化 / 还原', 42.0),

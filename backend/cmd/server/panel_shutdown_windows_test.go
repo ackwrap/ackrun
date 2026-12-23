@@ -6,6 +6,7 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 func TestUninstallTargetsOnlyInstalledWindowsPanels(t *testing.T) {
@@ -174,4 +175,47 @@ func TestStopWindowsPanelDefersTerminateAccessUntilTimeout(t *testing.T) {
 			t.Fatalf("unexpected terminate flow: opened=%v termHandle=%v", opened, termHandle)
 		}
 	})
+}
+
+func TestUpgradeAfterPartialUninstall(t *testing.T) {
+	calls := 0
+	_, err := openManagedService(func(name string) (*mgr.Service, error) {
+		calls++
+		if calls == 1 {
+			return nil, windows.ERROR_SERVICE_MARKED_FOR_DELETE
+		}
+		return nil, windows.ERROR_SERVICE_DOES_NOT_EXIST
+	})
+	if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) || calls != 2 {
+		t.Fatal(err, calls)
+	}
+	for _, tc := range []struct {
+		states []svc.State
+		want   string
+	}{
+		{[]svc.State{svc.StopPending, svc.Stopped}, "stopped"},
+		{[]svc.State{svc.StartPending, svc.Running}, "running"},
+	} {
+		state, err := upgradeServiceState(&uninstallServiceStub{states: tc.states})
+		if err != nil || state != tc.want {
+			t.Fatal(state, err)
+		}
+	}
+	if err := checkUpgradePaths(t.TempDir(), "1.6.4"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUninstallPanelExitedWhileRequestingQuit(t *testing.T) {
+	root := t.TempDir()
+	ops := windowsPanelProcessOps{
+		openProcess: func(uint32, bool, uint32) (windows.Handle, error) { return 42, nil },
+		closeHandle: func(windows.Handle) error { return nil },
+		imageName:   func(windows.Handle) (string, error) { return root + "\\Panel\\1.6.2\\ackwrap_desktop.exe", nil },
+		requestQuit: func(uint32) error { return windows.ERROR_ACCESS_DENIED },
+		waitExit:    func(windows.Handle, uint32) (uint32, error) { return windows.WAIT_OBJECT_0, nil },
+	}
+	if err := stopWindowsPanelWithOps(root, 42, ops); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -36,6 +36,9 @@ func (svc *SingboxService) coreReloadUnchanged(plan *coreLaunchConfig) (bool, er
 func (svc *SingboxService) canReuseCoreNetwork(run *embeddedRun, plan *coreLaunchConfig, requireSnapshot bool) (bool, error) {
 	ready := false
 	err := svc.withNetworkLifecycleLock(func() error {
+		if run.blockIPv6 != plan.blockIPv6 || (run.blockIPv6 && svc.ipv6Guard.verify() != nil) {
+			return nil
+		}
 		if runtime.GOOS == "linux" {
 			if intent, err := svc.readCoreRecoveryIntent(); err != nil || intent != recoverRunning {
 				return nil

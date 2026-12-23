@@ -182,23 +182,15 @@ class McpClientInstaller {
     final existing = exists ? file.readAsStringSync() : '';
 
     final updated = switch (format) {
-      McpClientFormat.antigravity => _mergeJsonServer(
-        existing,
-        clientName,
-        {
-          'serverUrl': address,
-          'headers': {'Authorization': 'Bearer $token'},
-        },
-      ),
-      McpClientFormat.claudeCode => _mergeJsonServer(
-        existing,
-        clientName,
-        {
-          'type': 'http',
-          'url': address,
-          'headers': {'Authorization': 'Bearer $token'},
-        },
-      ),
+      McpClientFormat.antigravity => mergeJsonServer(existing, clientName, {
+        'serverUrl': address,
+        'headers': {'Authorization': 'Bearer $token'},
+      }),
+      McpClientFormat.claudeCode => mergeJsonServer(existing, clientName, {
+        'type': 'http',
+        'url': address,
+        'headers': {'Authorization': 'Bearer $token'},
+      }),
       McpClientFormat.codex => _mergeCodexToml(
         existing,
         clientName,
@@ -227,7 +219,7 @@ class McpClientInstaller {
     final existing = file.readAsStringSync();
     final String? updated = format == McpClientFormat.codex
         ? _removeCodexToml(existing, clientName)
-        : _removeJsonServer(existing, clientName);
+        : removeJsonServer(existing, clientName);
     if (updated == null) return false;
     final backupContent = _redactBackupContent(format, existing, clientName);
     await _atomicWriteWithBackup(
@@ -250,11 +242,12 @@ class McpClientInstaller {
     return servers is Map && servers.containsKey(clientName);
   }
 
-  static String _mergeJsonServer(
+  static String mergeJsonServer(
     String raw,
     String clientName,
-    Map<String, Object?> entry,
-  ) {
+    Map<String, Object?> entry, {
+    String group = 'mcpServers',
+  }) {
     final normalized = _stripBom(raw);
     final Map<String, Object?> root;
     if (normalized.trim().isEmpty) {
@@ -268,16 +261,23 @@ class McpClientInstaller {
       }
       root = Map<String, Object?>.from(decoded);
     }
-    final existingServers = root['mcpServers'];
+    final existingServers = root[group];
+    if (root.containsKey(group) && existingServers is! Map) {
+      throw const FormatException('Invalid MCP configuration');
+    }
     final servers = existingServers is Map
         ? Map<String, Object?>.from(existingServers)
         : <String, Object?>{};
     servers[clientName] = entry;
-    root['mcpServers'] = servers;
+    root[group] = servers;
     return '${const JsonEncoder.withIndent('  ').convert(root)}\n';
   }
 
-  static String? _removeJsonServer(String raw, String clientName) {
+  static String? removeJsonServer(
+    String raw,
+    String clientName, {
+    String group = 'mcpServers',
+  }) {
     final normalized = _stripBom(raw);
     if (normalized.trim().isEmpty) return null;
     final decoded = jsonDecode(normalized);
@@ -287,13 +287,13 @@ class McpClientInstaller {
       );
     }
     final root = Map<String, Object?>.from(decoded);
-    final existingServers = root['mcpServers'];
+    final existingServers = root[group];
     if (existingServers is! Map || !existingServers.containsKey(clientName)) {
       return null;
     }
     final servers = Map<String, Object?>.from(existingServers)
       ..remove(clientName);
-    root['mcpServers'] = servers;
+    root[group] = servers;
     return '${const JsonEncoder.withIndent('  ').convert(root)}\n';
   }
 

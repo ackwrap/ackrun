@@ -44,6 +44,7 @@ type coreConfigSnapshot struct {
 	Manifest         *coreConfigManifest `json:"manifest,omitempty"`
 	BaseDigest       string              `json:"base_digest"`
 	NarrowAfterStart bool                `json:"narrow_after_start,omitempty"`
+	invalidSelection bool
 }
 
 func coreConfigDigest(data []byte) string {
@@ -284,6 +285,8 @@ func (svc *SingboxService) readSelectedCoreConfig() (*coreConfigSnapshot, error)
 			if manifest.Digest == digest && manifest.Policy != nil {
 				snapshot.Manifest = &manifest
 				snapshot.BaseDigest = coreConfigDigest(append([]byte(digest), data...))
+			} else {
+				snapshot.invalidSelection = true
 			}
 		}
 	}

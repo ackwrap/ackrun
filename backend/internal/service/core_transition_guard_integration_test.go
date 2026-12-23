@@ -19,7 +19,8 @@ import (
 
 // Run only inside a disposable network namespace:
 // unshare -n env ACKWRAP_NFT_GUARD_TEST=1 go test ... -run TestNFTGuardPackets
-func TestNFTGuardPackets(t *testing.T) {
+func requireIsolatedNetwork(t *testing.T) string {
+	t.Helper()
 	if os.Getenv("ACKWRAP_NFT_GUARD_TEST") != "1" {
 		t.Skip("requires root, nft/ip/python3 and an isolated network namespace")
 	}
@@ -31,6 +32,83 @@ func TestNFTGuardPackets(t *testing.T) {
 	if err != nil || self == host {
 		t.Fatal("refusing to alter the host network namespace")
 	}
+	return self
+}
+
+func TestTUNFamilyWithEmbeddedCore(t *testing.T) {
+	requireIsolatedNetwork(t)
+	// Only this disposable namespace has an uplink. The test never needs a
+	// remote peer, a DNS resolver or changes to the host's network policy.
+	run := func(name string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", name, err, out)
+		}
+	}
+	run("ip", "link", "set", "lo", "up")
+	run("ip", "link", "add", "fixture0", "type", "veth", "peer", "name", "fixture1")
+	run("ip", "link", "set", "fixture0", "up")
+	run("ip", "link", "set", "fixture1", "up")
+	run("ip", "addr", "add", "192.0.2.1/24", "dev", "fixture0")
+	run("ip", "-6", "addr", "add", "2001:db8::1/64", "dev", "fixture0", "nodad")
+	run("ip", "route", "add", "default", "via", "192.0.2.2")
+	inbound := generatedTUNInbound("linux", defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil)
+	inbound["dns_mode"] = "disabled"
+	deviceDNS := map[string]any{"type": "direct", "tag": deviceDNSInboundTag, "listen": "::", "listen_port": deviceDNSPort}
+	dnsRule := map[string]any{"inbound": deviceDNSInboundTag, "source_ip_cidr": []string{"192.0.2.5/32"}, "action": "hijack-dns"}
+	data, err := json.Marshal(map[string]any{
+		"inbounds": []any{inbound, deviceDNS},
+		"dns":      map[string]any{"servers": []any{map[string]any{"type": "local", "tag": "local"}}},
+		"route":    map[string]any{"auto_detect_interface": true, "rules": []any{dnsRule}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := newEmbeddedServiceFixture(t, string(data), embeddedLibrary{})
+	core.ipv6Guard = newTUNIPv6Guard(core.paths)
+	core.transitionGuard = newCoreTransitionGuard(core.paths)
+	core.deviceDNS = newDeviceDNSLifecycle(core.paths)
+	for _, scope := range []string{"default", "all", "enabled"} {
+		disabled := "1"
+		if scope == "enabled" {
+			disabled = "0"
+		}
+		if scope != "default" {
+			run("sysctl", "-qw", "net.ipv6.conf.all.disable_ipv6="+disabled)
+		}
+		run("sysctl", "-qw", "net.ipv6.conf.default.disable_ipv6="+disabled)
+		if _, err := core.Start(); err != nil {
+			t.Fatalf("start (%s): %v", scope, err)
+		}
+		if !core.deviceDNS.Active() {
+			t.Fatal("device DNS protection missing")
+		}
+		state, err := parseActiveTUNState(core.embeddedRun.config)
+		if err != nil || !state.ExpectedIPv4 || state.ExpectedIPv6 != (disabled == "0") || core.embeddedRun.blockIPv6 != (disabled == "1") {
+			t.Fatalf("runtime family selection failed: %+v %v", state, err)
+		}
+		if saved, err := parseActiveTUNState(core.embeddedRun.snapshot.Data); err != nil || !saved.ExpectedIPv6 {
+			t.Fatalf("lost saved IPv6 config: %v", err)
+		}
+		rollback, err := core.validateCoreLaunch(core.embeddedRun.snapshot, core.embeddedRun.config)
+		if err != nil || rollback.blockIPv6 != core.embeddedRun.blockIPv6 {
+			t.Fatalf("rollback changed IPv6 protection: %v", err)
+		}
+		if _, err := core.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		if present, err := ownedCoreTable(runCoreNFT, tunIPv6Table, tunIPv6Owner); err != nil || present {
+			t.Fatalf("guard after manual stop: present=%v err=%v", present, err)
+		}
+		value, err := os.ReadFile("/proc/sys/net/ipv6/conf/default/disable_ipv6")
+		if err != nil || strings.TrimSpace(string(value)) != disabled {
+			t.Fatalf("system IPv6 policy changed: %v", err)
+		}
+	}
+}
+
+func TestNFTGuardPackets(t *testing.T) {
+	self := requireIsolatedNetwork(t)
 	run := func(name string, args ...string) {
 		t.Helper()
 		if output, err := exec.Command(name, args...).CombinedOutput(); err != nil {
@@ -227,6 +305,63 @@ sys.exit(0 if ok==(sys.argv[3]=='pass') else 1)
 		check(lan, address, "0", "pass")
 		check("", address, "0", "pass")
 	}
+	t.Run("IPv4-only TUN", func(t *testing.T) {
+		g := newTUNIPv6Guard(&paths.Paths{DataDir: t.TempDir()})
+		if err := g.preflight(); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := g.enable(); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.verify(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, pid := range []string{"", lan} {
+			for _, protocol := range []string{"udp", "tcp"} {
+				check(pid, "198.51.100.2", "0", "pass", "15153", protocol)
+				check(pid, "2001:db8:2::2", "0", "drop", "15153", protocol)
+			}
+		}
+		if err := g.verify(); err != nil {
+			t.Fatal(err)
+		}
+		data, err := exec.Command("nft", "-j", "list", "table", "inet", tunIPv6Table).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stats struct {
+			NFTables []struct {
+				Rule struct {
+					Chain string
+					Expr  []struct{ Counter struct{ Packets int } }
+				}
+			}
+		}
+		if err := json.Unmarshal(data, &stats); err != nil {
+			t.Fatal(err)
+		}
+		drops := make(map[string]int)
+		for _, entry := range stats.NFTables {
+			for _, expr := range entry.Rule.Expr {
+				drops[entry.Rule.Chain] += expr.Counter.Packets
+			}
+		}
+		if drops["output"] == 0 || drops["forward"] == 0 {
+			t.Fatalf("missing IPv6 drops: %v", drops)
+		}
+		run("nft", "flush", "chain", "inet", tunIPv6Table, "output")
+		if g.verify() == nil {
+			t.Fatal("missing IPv6 protection reported as healthy")
+		}
+		if err := g.disable(); err != nil {
+			t.Fatal(err)
+		}
+		for _, pid := range []string{"", lan} {
+			check(pid, "2001:db8:2::2", "0", "pass")
+		}
+	})
 	checkLocal := func() {
 		t.Helper()
 		for _, address := range []string{"10.44.0.2", "fd44:1::2"} {

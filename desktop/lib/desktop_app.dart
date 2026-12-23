@@ -4,6 +4,7 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import 'ackwrap_api.dart';
+import 'ai_workbench/ai_tray.dart';
 import 'acktier_api.dart';
 import 'dashboard_probe_api.dart';
 import 'desktop_preferences.dart';
@@ -53,6 +54,7 @@ class AckwrapDesktopApp extends StatefulWidget {
     this.apiFactory,
     this.probe,
     this.requestCustomCaption = false,
+    this.useLinuxWindowFrame = false,
     this.useNativeTray = false,
     this.languagePreference,
     this.motionPreference,
@@ -67,6 +69,7 @@ class AckwrapDesktopApp extends StatefulWidget {
   final DesktopApiFactory? apiFactory;
   final DashboardProbe? probe;
   final bool requestCustomCaption;
+  final bool useLinuxWindowFrame;
   final bool useNativeTray;
   final DesktopLanguagePreference? languagePreference;
   final DesktopMotionPreference? motionPreference;
@@ -79,13 +82,15 @@ class AckwrapDesktopApp extends StatefulWidget {
 class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     with WidgetsBindingObserver {
   late final DesktopSession _session;
+  AiTrayController? _aiTray;
   late final AppLifecycleListener _lifecycle;
   final _themes = AckwrapThemes();
   final _toastHost = GlobalKey<AckwrapToastHostState>();
   Object? _toastOwner;
   late AckwrapAppearance _appearance =
       widget.themePreference?.value ?? AckwrapAppearance.system;
-  bool _customCaption = false;
+  bool _windowsCaption = false;
+  bool get _customCaption => _windowsCaption || widget.useLinuxWindowFrame;
   bool _foreground = true;
   late bool _simplifiedMotion = widget.motionPreference?.simplified ?? false;
   bool _savingMotion = false;
@@ -123,7 +128,18 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     WidgetsBinding.instance.addObserver(this);
     desktopLocaleChanges.addListener(_languageChanged);
     if (widget.useNativeTray) {
+      _aiTray = AiTrayController(
+        _session,
+        (message) => _toastHost.currentState?.show(
+          message,
+          kind: AckwrapToastKind.error,
+        ),
+      );
       ackwrapWindowChannel.setMethodCallHandler((call) async {
+        if (mounted && call.method == 'aiAction') {
+          await _aiTray?.select(call.arguments as String);
+          return;
+        }
         if (call.method != 'stopCore' || !mounted) return;
         if (_session.canRunCoreAction(CoreAction.stop)) {
           _session.runCoreAction(CoreAction.stop);
@@ -139,11 +155,11 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
       // The runner's platform handler is registered by the first frame.
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
-        if (widget.useNativeTray) await syncDesktopTrayLanguage();
+        await _aiTray?.start();
         if (!mounted || !widget.requestCustomCaption) return;
         final enabled = await enableCustomWindowsCaption();
         if (mounted && enabled) {
-          setState(() => _customCaption = true);
+          setState(() => _windowsCaption = true);
         }
       });
     }
@@ -160,7 +176,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
   void _languageChanged() {
     _toastHost.currentState?.clear();
     setState(() {});
-    if (widget.useNativeTray) unawaited(syncDesktopTrayLanguage());
+    _aiTray?.languageChanged();
   }
 
   void _updateWindowVisibility(AppLifecycleState? state) {
@@ -201,6 +217,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     desktopLocaleChanges.removeListener(_languageChanged);
     WidgetsBinding.instance.removeObserver(this);
     _lifecycle.dispose();
+    _aiTray?.dispose();
     _session.dispose();
     super.dispose();
   }
@@ -232,9 +249,12 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
           child: AckwrapToastHost(
             key: _toastHost,
             labelForKind: desktopToastLabel,
-            topOffset: 80 + (_customCaption ? windowsCaptionHeight : 0),
+            topOffset: 80 + (_customCaption ? desktopCaptionHeight : 0),
             child: _customCaption
-                ? WindowsFramedContent(child: child!)
+                ? DesktopFramedContent(
+                    linux: widget.useLinuxWindowFrame,
+                    child: child!,
+                  )
                 : child!,
           ),
         ),
@@ -242,6 +262,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     },
     home: AckwrapWorkspace(
       session: _session,
+      aiTray: _aiTray,
       windowPaintsBackdrop: _customCaption,
       probe: widget.probe,
       languagePreference: widget.languagePreference,
@@ -322,6 +343,7 @@ class AckwrapWorkspace extends StatefulWidget {
   const AckwrapWorkspace({
     super.key,
     required this.session,
+    this.aiTray,
     required this.changeTheme,
     required this.appearance,
     this.windowPaintsBackdrop = false,
@@ -334,6 +356,7 @@ class AckwrapWorkspace extends StatefulWidget {
   });
 
   final DesktopSession session;
+  final AiTrayController? aiTray;
   final DashboardProbe? probe;
   final DesktopLanguagePreference? languagePreference;
   final AckwrapAppearance appearance;
@@ -352,6 +375,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
   DesktopSession get session => widget.session;
   final _scaffold = GlobalKey<ScaffoldState>();
   int _refreshRevision = 0;
+  SettingsCategory _initialSettings = SettingsCategory.general;
   bool? _railExpanded;
   bool _advancedExpanded = false;
   bool _drawerOpen = false;
@@ -485,6 +509,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
       session: session,
     ),
     DesktopPage.settings => SettingsPage(
+      initialCategory: _initialSettings,
       key: ValueKey(session.connectionIdentity),
       api: _settings,
       endpoint: session.endpoint,
@@ -580,7 +605,23 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
               ),
             },
     DesktopPage.aiWorkbench => AiWorkbenchPage(
+      windowVisibility: session.windowVisibility,
+      tray: widget.aiTray,
+      onOpenMcpSettings: () {
+        _initialSettings = SettingsCategory.mcp;
+        session.goTo(DesktopPage.settings);
+      },
+      key: ValueKey(session.connectionIdentity),
+      call:
+          const {
+            'localhost',
+            '127.0.0.1',
+            '::1',
+          }.contains(session.endpoint?.host)
+          ? session.managementTransport?.callManagement
+          : null,
       refreshRevision: _refreshRevision,
+      realtimeEvents: session.workspaceUpdates,
     ),
     DesktopPage.ackTier => switch (_ackTier) {
       final api? => AckTierPage(
@@ -694,6 +735,9 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
         _bindWorkspace();
         final text = AppLocalizations.of(context) ?? strings;
         final page = session.page;
+        if (page != DesktopPage.settings) {
+          _initialSettings = SettingsCategory.general;
+        }
         final mobileHost = SystemVpnScope.maybeOf(context) != null;
         final advancedPages = _advancedPagesFor(mobileHost: mobileHost);
         if (mobileHost &&

@@ -274,6 +274,11 @@ const english: Record<string, string> = {
   "UUID / Reality 密钥": "UUID / Reality Key",
   "UUID / WebSocket 路径": "UUID / WebSocket Path",
   "UUID / 访问密码": "UUID/ Access Password",
+  "检查并更新所连接服务的版本。": "Check for updates to the connected service.",
+  "面板、后台服务和内嵌 sing-box 随桌面安装包一起更新。":
+    "The desktop package updates the panel, background service and embedded sing-box together.",
+  "安装时间较长，尚未确认结果。可稍后在更新设置中查看进度。":
+    "Installation is taking longer than expected. Check progress later in Update settings.",
   "WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。":
     "WebUI, backend and embedded sing-box are updated with the same OpenWrt IPK.",
   "客户端、后端和内嵌 sing-box 随同一个移动端安装包更新。":
@@ -1389,8 +1394,8 @@ const english: Record<string, string> = {
   未匹配流量: "Unmatched traffic",
   未启用: "Disabled",
   未命名设备: "Unnamed Device",
-  "未填写扩展名时自动补充 .json。保存不会更改已应用的配置。请在控制面板点击「重载配置」；若核心已停止，配置将在下次启动时生效。":
-    'Automatically adds . json if the extension is not completed. Save will not change the configuration that has been applied. Click on the control panel " Heavy Configuration " ; if the core has stopped, the configuration will be effective at the next start.',
+  "未填写扩展名时自动补充 .json。核心已停止时，手动启动会使用新保存的配置。运行中请点击「重载配置」。设备规则变更需先确认。":
+    "Adds .json if omitted. Start the stopped core to use the newly saved configuration, or reload a running core. Device rule changes require approval.",
   未安装: "Not installed",
   "未安装，请先安装": "Not installed, please install first",
   未就绪: "Not ready",
@@ -2280,8 +2285,8 @@ const english: Record<string, string> = {
   配置参考: "Configure Reference",
   "配置已保存，新 Token 已生效；旧 Token 已失效":
     "Configuration saved, new Token active; old Token disabled",
-  "配置已保存，请到控制面板点击「重载配置」应用":
-    'Configure saved, please go to the control panel and click the "reload" configuration application',
+  "配置已保存。请到控制面板启动核心，运行中请点击「重载配置」。":
+    "Configuration saved. Start the core from the Control Panel, or reload it if already running.",
   配置文件: "Configuration File",
   配置文件名: "Configure File Name",
   "配置校验失败: {0}": "Configuration verification failed: {0}",

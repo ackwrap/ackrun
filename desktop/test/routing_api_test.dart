@@ -25,6 +25,16 @@ void main() {
     final rules = await api.listRules();
     expect(rules.map((rule) => rule.id), [9, 3, 4, 1, 5, 6, 7, 8, 10, 2]);
     expect(rules.where((rule) => rule.canEdit).map((rule) => rule.id), [3]);
+    expect(rules.where((rule) => rule.canDelete).map((rule) => rule.id), [
+      3,
+      4,
+      1,
+      5,
+      6,
+      7,
+      8,
+      2,
+    ]);
     expect(rules.first.isSystemRule, isTrue);
     expect(rules[2].isDeviceRule, isTrue);
     expect(rules[2].directDomains, ['allowed.example']);
@@ -120,9 +130,43 @@ void main() {
     ]);
   });
 
+  test(
+    'rechecks device exclusions and system protection before deletion',
+    () async {
+      final device = _rule(
+        2,
+        type: 'source_ip_cidr',
+        outbound: 'proxy',
+        directDomains: ['allowed.example'],
+      );
+      var row = device;
+      final api = RoutingApi((method, path, {query, body}) async {
+        expect(method, 'GET');
+        return [row];
+      });
+      final original = (await api.listRules()).single;
+      for (row in [
+        {
+          ...device,
+          'direct_domains': ['changed.example'],
+        },
+        {...device, 'is_system': true},
+      ]) {
+        await expectLater(
+          api.deleteRule(original),
+          throwsA(isA<RouteRuleChanged>()),
+        );
+      }
+    },
+  );
+
   test('does not write protected or stale rows', () async {
     var reads = 0;
-    var rows = [_rule(1), _rule(2, type: 'source_ip_cidr')];
+    var rows = [
+      _rule(1),
+      _rule(3, isSystem: true),
+      _rule(2, type: 'source_ip_cidr'),
+    ];
     final api = RoutingApi((method, path, {query, body}) async {
       expect(method, 'GET');
       reads++;
@@ -131,7 +175,7 @@ void main() {
     final rules = await api.listRules();
     final ordinary = rules.first;
     final device = rules.last;
-    await expectLater(api.deleteRule(device), throwsUnsupportedError);
+    await expectLater(api.deleteRule(rules[1]), throwsUnsupportedError);
     await expectLater(api.setEnabled(device, false), throwsUnsupportedError);
     await expectLater(api.updateRule(device, _draft()), throwsUnsupportedError);
     expect(reads, 1);

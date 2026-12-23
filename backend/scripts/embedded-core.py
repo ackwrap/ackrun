@@ -63,9 +63,9 @@ def prepare(work: Path) -> Path:
     return source
 
 
-def run(work: Path, command: str, args: list[str], openwrt: bool) -> int:
+def run(work: Path, command: str, args: list[str], openwrt: bool, desktop: bool = False) -> int:
     env = {**os.environ, "GOWORK": "off"}
-    tags = TAGS
+    tags = TAGS + (",with_ai" if desktop else "")
     if openwrt:
         if env.get("GOOS") != "linux" or env.get("GOARCH") not in {"amd64", "arm64"} or env.get("CGO_ENABLED") != "1":
             raise ValueError("--openwrt requires the Linux musl CGO toolchain configured by build.py")
@@ -116,12 +116,14 @@ def append_link_flags(args: list[str], flags: str) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--openwrt", action="store_true", help="use the static OpenWrt build profile")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--desktop", action="store_true", help="include the desktop AI gateway")
+    target.add_argument("--openwrt", action="store_true", help="use the static OpenWrt build profile")
     parser.add_argument("command", choices=("build", "test", "vet", "run"))
     parser.add_argument("args", nargs=argparse.REMAINDER, help="arguments passed to Go (relative to backend/)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="ackwrap-embedded-core-") as directory:
-        return run(Path(directory), args.command, args.args or ["./..."], args.openwrt)
+        return run(Path(directory), args.command, args.args or ["./..."], args.openwrt, args.desktop)
 
 
 if __name__ == "__main__":

@@ -1,23 +1,30 @@
+import 'dart:async';
+
 import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/desktop_language.dart';
 
 const ackwrapWindowChannel = OptionalMethodChannel('ackwrap/window');
-const windowsCaptionHeight = 34.0;
+const desktopCaptionHeight = 34.0;
 const _controlsWidth = 84.0;
 
-Future<void> syncDesktopTrayLanguage() async {
+Future<bool> syncDesktopTrayLanguage([
+  Map<String, String> ai = const {},
+]) async {
   try {
     await ackwrapWindowChannel.invokeMethod<void>('setDesktopLanguage', {
       'locale': desktopLocale.toLanguageTag(),
       'open': strings.trayOpen,
       'stop': strings.stopCore,
       'quit': strings.trayQuit,
+      ...ai,
     });
+    return true;
   } on PlatformException {
-    // Flutter's window language is available without the native runner.
+    return false;
   }
 }
 
@@ -33,11 +40,17 @@ Future<bool> enableCustomWindowsCaption() async {
   }
 }
 
-class WindowsFramedContent extends StatelessWidget {
-  const WindowsFramedContent({super.key, required this.child, this.title});
+class DesktopFramedContent extends StatelessWidget {
+  const DesktopFramedContent({
+    super.key,
+    required this.child,
+    this.title,
+    this.linux = false,
+  });
 
   final Widget child;
   final String? title;
+  final bool linux;
 
   @override
   Widget build(BuildContext context) {
@@ -50,14 +63,14 @@ class WindowsFramedContent extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: windowsCaptionHeight),
+            padding: const EdgeInsets.only(top: desktopCaptionHeight),
             child: child,
           ),
           Positioned(
             top: 0,
             left: 0,
             right: 0,
-            child: _WindowTitleBar(title: title, glass: glass),
+            child: _WindowTitleBar(title: title, glass: glass, linux: linux),
           ),
         ],
       ),
@@ -66,10 +79,11 @@ class WindowsFramedContent extends StatelessWidget {
 }
 
 class _WindowTitleBar extends StatefulWidget {
-  const _WindowTitleBar({this.title, required this.glass});
+  const _WindowTitleBar({this.title, required this.glass, required this.linux});
 
   final String? title;
   final bool glass;
+  final bool linux;
 
   @override
   State<_WindowTitleBar> createState() => _WindowTitleBarState();
@@ -92,16 +106,45 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
     }
   }
 
+  Widget _dragRegion(BuildContext context) {
+    final title = widget.title == null
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(left: 13, right: 8),
+            child: Text(
+              widget.title!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          );
+    // Win32 already hit-tests the strip in window_chrome.cpp.
+    if (!widget.linux) return title;
+    return Listener(
+      onPointerDown: (event) {
+        if (event.buttons == kSecondaryMouseButton) {
+          unawaited(_command('showWindowMenu'));
+        }
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onPanStart: (_) => _command('startDrag'),
+        onDoubleTap: () => _command('toggleMaximize'),
+        child: SizedBox.expand(child: title),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Keep these bounds aligned with window_chrome.cpp. The rest of this
-    // strip is hit-tested by Win32, so dragging works through modal dialogs.
+    // Keep these bounds aligned with window_chrome.cpp.
     final theme = Theme.of(context);
     return Material(
       type: widget.glass ? MaterialType.transparency : MaterialType.canvas,
       color: widget.glass ? null : theme.scaffoldBackgroundColor,
       child: Container(
-        height: windowsCaptionHeight,
+        height: desktopCaptionHeight,
         width: double.infinity,
         decoration: widget.glass
             ? BoxDecoration(
@@ -119,19 +162,7 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
             : null,
         child: Row(
           children: [
-            Expanded(
-              child: widget.title == null
-                  ? const SizedBox.shrink()
-                  : Padding(
-                      padding: const EdgeInsets.only(left: 13, right: 8),
-                      child: Text(
-                        widget.title!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                    ),
-            ),
+            Expanded(child: _dragRegion(context)),
             SizedBox(
               width: _controlsWidth,
               child: MouseRegion(

@@ -534,7 +534,7 @@ class _AckTierConfigState extends State<_AckTierConfig> {
       return AdvancedToolScroll(
         children: [
           if (_error == null)
-            const LinearProgressIndicator()
+            Text(strings.loading)
           else ...[
             _ackTierError(_error),
             AckwrapActionButton(label: strings.refresh, onPressed: _load),

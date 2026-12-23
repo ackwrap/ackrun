@@ -68,6 +68,7 @@ def package_windows(backend: Path, client: Path, work: Path, output: Path, versi
 
     license_notice = work / "Licenses.txt"
     license_sections = [
+        ("AI Gateway — Third-party MIT License / AI 网关第三方 MIT 许可证", ROOT / "backend/internal/ai/gateway/AI-Gateway-LICENSE.txt"),
         ("Ackwrap — MIT License / MIT 许可证", ROOT / "LICENSE"),
         ("sing-box — Upstream license notice / 上游许可声明", ROOT / "sing-box" / "LICENSE"),
         ("Wintun — Driver license / 驱动许可", work / "Wintun-LICENSE.txt"),
@@ -101,6 +102,19 @@ def package_windows(backend: Path, client: Path, work: Path, output: Path, versi
     ], ROOT)
 
 
+def install_hook(source: Path, target: Path, package_format: str) -> None:
+    # A package's pre-install hook runs before its files are available.
+    # Embed the same transaction into both sides of the upgrade.
+    helpers = (PACKAGING / "desktop-upgrade.sh").read_text(encoding="utf-8")
+    helpers = f"package_format={package_format}\n{helpers}"
+    if package_format == "rpm":
+        helpers = helpers.replace("%", "%%")
+    script = source.read_text(encoding="utf-8").replace("# @upgrade@", helpers)
+    target.write_text(script, encoding="utf-8", newline="\n")
+    if package_format != "rpm":
+        target.chmod(0o755)
+
+
 def package_linux(backend: Path, client: Path, work: Path, output: Path, version: str) -> None:
     payload = work / "payload"
     source = PACKAGING / "linux"
@@ -108,17 +122,20 @@ def package_linux(backend: Path, client: Path, work: Path, output: Path, version
     shutil.copytree(client, payload / "usr/lib/ackwrap/panel", symlinks=True)
     install_file(source / "ackwrap.service", payload / "usr/lib/systemd/system/ackwrap.service")
     install_file(source / "setup-panel-access", payload / "usr/lib/ackwrap/setup-panel-access", executable=True)
+    install_file(ROOT / "backend/internal/ai/gateway/AI-Gateway-LICENSE.txt", payload / "usr/share/doc/ackwrap/AI-Gateway-LICENSE.txt")
     install_file(ROOT / "LICENSE", payload / "usr/share/doc/ackwrap/copyright")
     app_id = "com.ackwrap.ackwrap_desktop"
     install_file(source / f"{app_id}.desktop", payload / f"usr/share/applications/{app_id}.desktop")
     marker = payload / "usr/lib/ackwrap/package-format"
     package_version = version.replace("-", "~", 1)
     marker.write_text("rpm\n", encoding="ascii")
+    spec = work / "ackwrap.spec"
+    install_hook(source / "ackwrap.spec", spec, "rpm")
     run([
         "rpmbuild", "-bb", "--define", f"_topdir {work / 'rpm'}",
         "--define", f"ackwrap_payload {payload}",
         "--define", f"ackwrap_version {package_version}",
-        str(source / "ackwrap.spec"),
+        str(spec),
     ], ROOT)
     rpms = list((work / "rpm/RPMS/x86_64").glob("*.rpm"))
     if len(rpms) != 1:
@@ -132,8 +149,8 @@ def package_linux(backend: Path, client: Path, work: Path, output: Path, version
         (source / "deb/control").read_text(encoding="utf-8").replace("@VERSION@", package_version),
         encoding="utf-8",
     )
-    for name in ("postinst", "prerm", "postrm"):
-        install_file(source / "deb" / name, control / name, executable=True)
+    for name in ("preinst", "postinst", "prerm", "postrm"):
+        install_hook(source / "deb" / name, control / name, "deb")
     run([
         "dpkg-deb", "--root-owner-group", "--build", str(payload),
         str(output / f"ackwrap_{version}_linux_amd64.deb"),
@@ -144,6 +161,7 @@ def package_macos(backend: Path, client: Path, work: Path, output: Path, version
     payload = work / "payload"
     source = PACKAGING / "macos"
     install_file(backend, payload / "Library/Ackwrap/ackwrap", executable=True)
+    install_file(ROOT / "backend/internal/ai/gateway/AI-Gateway-LICENSE.txt", payload / "Library/Ackwrap/AI-Gateway-LICENSE.txt")
     install_file(ROOT / "LICENSE", payload / "Library/Ackwrap/LICENSE")
     install_file(source / "com.ackwrap.service.plist", payload / "Library/LaunchDaemons/com.ackwrap.service.plist")
     shutil.copytree(client, payload / "Applications/Ackwrap.app", symlinks=True)
@@ -156,8 +174,9 @@ def package_macos(backend: Path, client: Path, work: Path, output: Path, version
         bundle.update(BundleIsRelocatable=False, BundleIsVersionChecked=False, BundleOverwriteAction="upgrade")
     components.write_bytes(plistlib.dumps(bundles))
     scripts = work / "scripts"
+    scripts.mkdir()
     for name in ("preinstall", "postinstall"):
-        install_file(source / name, scripts / name, executable=True)
+        install_hook(source / name, scripts / name, "pkg")
     run([
         "pkgbuild", "--root", str(payload), "--component-plist", str(components),
         "--scripts", str(scripts), "--identifier", "com.ackwrap.installer",

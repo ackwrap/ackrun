@@ -359,9 +359,8 @@
 }
 
 @media (prefers-contrast: no-preference) and (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
-  /* The proxy workbench is teleported to body, outside .aw-app. */
-  :root[data-glass]
-    :is(.aw-app .aw-page-content, .aw-dialog:has(.aw-proxy-workbench)) {
+  /* Modal teleports to body, so its tables cannot inherit page surfaces. */
+  :root[data-glass] :is(.aw-app .aw-page-content, .aw-dialog) {
     --glass-inner: rgb(248 252 255 / 24%);
     --glass-inner-strong: rgb(248 252 255 / 42%);
     --glass-inner-hover: rgb(220 237 255 / 52%);
@@ -390,7 +389,9 @@
       -webkit-backdrop-filter: blur(16px);
       backdrop-filter: blur(16px);
     }
-    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    @supports not (
+      (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+    ) {
       .aw-activity-table thead {
         background: var(--bg-elevated) !important;
       }
@@ -433,28 +434,63 @@
     }
   }
   :root[data-glass][data-theme="dark"]
-    :is(.aw-app .aw-page-content, .aw-dialog:has(.aw-proxy-workbench)) {
+    :is(.aw-app .aw-page-content, .aw-dialog) {
     --glass-inner: rgb(12 26 46 / 24%);
     --glass-inner-strong: rgb(17 33 55 / 44%);
     --glass-inner-hover: rgb(138 188 240 / 18%);
   }
 
-  :root[data-glass] .aw-proxy-inline {
+  /* Reuse the parent glass instead of stacking light toolbar surfaces. */
+  :root[data-glass]
+    :is(
+      .aw-proxy-toolbar,
+      .aw-insight-filters,
+      .acktier-workbench .pol-main > .sub-bar
+    ) {
+    --glass-seg-thumb: color-mix(
+      in srgb,
+      var(--glass-aqua) 32%,
+      var(--glass-inner-strong)
+    );
+  }
+
+  :root[data-glass] .acktier-workbench .cockpit-root .pol-main > .sub-bar {
+    background: transparent;
+  }
+
+  :root[data-glass]
+    :is(
+      .aw-dialog .aw-insight-filters,
+      .acktier-workbench .pol-main > .sub-bar .seg-control
+    ) {
+    background: var(--glass-seg-track);
+    border-color: var(--glass-seg-track-border);
+    border-radius: var(--radius-pill);
+    button {
+      border-radius: inherit;
+    }
+    button:is([aria-pressed="true"], [aria-selected="true"]) {
+      background: var(--glass-seg-thumb);
+      color: var(--color-primary);
+      box-shadow: 0 1px 4px var(--glass-shadow);
+    }
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :root[data-glass] .aw-dialog {
+      --glass-fill: color-mix(in srgb, var(--bg-elevated) 36%, transparent);
+      --bg-hover: var(--glass-inner-hover);
+      --button-secondary-hover: var(--glass-inner-hover);
+    }
+  }
+
+  :root[data-glass] .aw-proxy-workbench {
     --proxy-node-bg: var(--glass-inner);
     --proxy-node-hover: var(--glass-inner-hover);
   }
 
-  :root[data-glass] .aw-dialog:has(.aw-proxy-workbench) {
-    --glass-fill: color-mix(in srgb, var(--bg-elevated) 36%, transparent);
+  :root[data-glass] .aw-dialog .aw-proxy-workbench {
     --glass-card-filter: none;
-    --proxy-node-bg: var(--glass-inner);
-    --proxy-node-hover: var(--glass-inner-hover);
-    --button-secondary-hover: var(--glass-inner-hover);
-    .aw-proxy-toolbar {
-      background: var(--glass-sheen), var(--glass-inner-strong);
-      -webkit-backdrop-filter: var(--glass-filter);
-      backdrop-filter: var(--glass-filter);
-    }
   }
 }
 
@@ -488,7 +524,9 @@
   backdrop-filter: var(--glass-card-filter) var(--card-lens,);
 }
 
-:root[data-glass] :is(.aw-dialog, .aw-proxy-inline) .aw-workbench-card-expanded {
+:root[data-glass]
+  :is(.aw-dialog, .aw-proxy-inline)
+  .aw-workbench-card-expanded {
   border-color: var(--card-hover-border);
 }
 
@@ -520,9 +558,7 @@
   }
 }
 
-:root[data-glass]
-  :is(.aw-app .aw-dashboard, .aw-proxy-workbench)
-  .aw-segmented {
+:root[data-glass] :is(.aw-app .aw-dashboard, .aw-proxy-toolbar) .aw-segmented {
   border-radius: 999px;
   background: var(--glass-seg-track);
   box-shadow: inset 0 0 0 1px var(--glass-seg-track-border);
@@ -555,12 +591,9 @@
   --glass-fill: color-mix(in srgb, var(--bg-sidebar) 88%, transparent);
 }
 
-:root[data-glass].aw-native-mobile .aw-dialog:has(.aw-proxy-workbench) {
+:root[data-glass].aw-native-mobile .aw-dialog {
   --glass-filter: none;
   --glass-fill: color-mix(in srgb, var(--bg-base) 90%, transparent);
-  .aw-proxy-toolbar {
-    background: var(--bg-elevated);
-  }
 }
 
 :root[data-glass].aw-native-mobile
