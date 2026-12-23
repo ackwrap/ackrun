@@ -13,7 +13,12 @@ import (
 const desktopUpdateScriptExtension = ".sh"
 
 //go:embed app_update_installer.sh
-var desktopUpdateScript string
+var desktopUpdateTemplate string
+
+//go:embed app_update_panel_linux.sh
+var linuxPanelHelpers string
+
+var desktopUpdateScript = strings.Replace(desktopUpdateTemplate, "# @linux-panel@", linuxPanelHelpers, 1)
 
 func desktopUpdateProcess(launcher string, args []string) *exec.Cmd {
 	name := strings.TrimSuffix(filepath.Base(args[0]), desktopUpdateScriptExtension)

@@ -1,7 +1,7 @@
 name: ackwrap_desktop
 description: "Native Flutter desktop client for Ackwrap."
 publish_to: 'none'
-version: 1.6.4+28
+version: 1.6.5+29
 
 environment:
   sdk: ^3.14.0

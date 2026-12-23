@@ -1584,12 +1584,15 @@ class AckwrapApi
               response.statusCode == HttpStatus.internalServerError) {
         throw await _generationHttpError(response);
       }
-      if (path case ['ai', ...]) {
+      if (path case ['app', 'update'] || ['ai', ...]) {
         String? code;
         try {
           final data = _decodeJson(await _readResponseBytes(response, 8192));
           if (data case {'error': {'code': final String value}}
-              when RegExp(r'^AI_[A-Z_]{1,64}$').hasMatch(value)) {
+              when (path.first == 'ai'
+                      ? RegExp(r'^AI_[A-Z_]{1,64}$')
+                      : RegExp(r'^APP_UPDATE_[A-Z_]{1,64}$'))
+                  .hasMatch(value)) {
             code = value;
           }
         } catch (_) {

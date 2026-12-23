@@ -1,6 +1,7 @@
 package model
 
 type AppUpdateStatus struct {
+	PackageType     string `json:"package_type"`
 	CurrentVersion  string `json:"current_version"`
 	LatestVersion   string `json:"latest_version"`
 	UpdateAvailable bool   `json:"update_available"`
@@ -23,6 +24,9 @@ type AppUpdateInstallResponse struct {
 }
 
 type AppUpdateInstallStatus struct {
+	PackageType    string `json:"package_type"`
+	Platform       string `json:"platform"`
+	Architecture   string `json:"architecture"`
 	CurrentVersion string `json:"current_version"`
 	Message        string `json:"message,omitempty"`
 	Updating       bool   `json:"updating"`

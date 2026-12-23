@@ -5,7 +5,7 @@ import 'dart:typed_data' show BytesBuilder;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, mapEquals;
 import 'package:flutter/services.dart';
 
@@ -260,23 +260,28 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   bool _liveReading = false;
   bool _historyDirty = false;
   bool _prefsLoaded = false;
+  int _pickerGeneration = 0;
   Future<void> _prefsQueue = Future<void>.value();
 
   void _persistPicker() {
     final call = widget.call;
-    if (call == null) return;
+    if (call == null || !_prefsLoaded) return;
+    final generation = _pickerGeneration;
     final next = {
       'favorites': _favoriteModels.toList(),
       'recent_models': _recentModels.toList(),
     };
     _prefsQueue = _prefsQueue.then((_) async {
+      if (generation != _pickerGeneration) return;
       try {
         await call(
           ManagementRoute.postAiWorkspace,
           body: {'action': 'model_preferences', 'settings': next},
         );
       } catch (e) {
-        if (mounted) setState(() => _error = advancedToolError(e));
+        if (mounted && generation == _pickerGeneration) {
+          setState(() => _error = advancedToolError(e));
+        }
       }
     });
   }
@@ -413,6 +418,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   AiLocalUsageBucket? _localSessionsBucket;
   int _localGeneration = 0, _previewRevision = 0;
   bool _localScanning = false, _localServer = false, _localSaving = false;
+  bool _localPrefsReady = false;
+  bool _localReportReady = false;
+  bool get _localBusy => _localScanning || _localSaving;
   String? _localError;
   LocalPreferences _localPrefs = const LocalPreferences();
   LocalInsights _insights = LocalInsights.analyze(
@@ -451,6 +459,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   void _toggleFavoriteModel(String key) {
+    if (!_prefsLoaded) {
+      setState(() => _error = strings.aiStoreFailed);
+      return;
+    }
     setState(() {
       if (!_favoriteModels.add(key)) _favoriteModels.remove(key);
     });
@@ -458,6 +470,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   void _recordRecentModel(String key) {
+    if (!_prefsLoaded) return;
     setState(() {
       _recentModels.remove(key);
       _recentModels.insert(0, key);
@@ -826,6 +839,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       _resetLocalSessions();
       _compactionsOnly = false;
       _prefsLoaded = false;
+      _pickerGeneration++;
+      _prefsQueue = Future<void>.value();
       _favoriteModels.clear();
       _recentModels.clear();
       _invalidateExitTests();
@@ -903,14 +918,18 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       }
       _setWorkbenchStatus(result);
       _scheduleRecovery();
-      if (!_prefsLoaded && result['workspace'] != null) {
+      if (!_prefsLoaded &&
+          result['workspace'] is Map &&
+          result['workspace_error'] != true) {
+        final favorites = List<String>.from(
+          workspaceSettings['favorites'] ?? [],
+        );
+        final recent = List<String>.from(
+          workspaceSettings['recent_models'] ?? [],
+        );
         _prefsLoaded = true;
-        _favoriteModels.addAll(
-          List<String>.from(workspaceSettings['favorites'] ?? []),
-        );
-        _recentModels.addAll(
-          List<String>.from(workspaceSettings['recent_models'] ?? []),
-        );
+        _favoriteModels.addAll(favorites);
+        _recentModels.addAll(recent);
       }
       if (running) _port.text = '${result['port']}';
       if (result['workspace_error'] == true) _error = strings.aiStoreFailed;
@@ -1253,22 +1272,23 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         _navigation(),
         if (localTab) ...[
           if (_localSessionsEnabled) ..._localNotices(),
-          if (_tab == _Tab.overview) ...[
-            _overviewLocalAgentsCard(),
-            if (_cliStatuses.isNotEmpty) _overviewClientsCard(),
+          if (!_localSessionsEnabled || _localReportReady) ...[
+            if (_tab == _Tab.overview) _overviewLocalAgentsCard(),
+            if (_tab == _Tab.sessions) _localSessionsSection(),
+            if (_tab == _Tab.insights) _localInsightsCard(),
+            if (_tab == _Tab.usage)
+              _AiLocalAgentsUsageCard(
+                enabled: _localSessionsEnabled,
+                summary: _localSummary(_localDays),
+                window: _localDays,
+                onPeriod: (days) => setState(() => _localDays = days),
+                onEnable: () => _toggleLocalSessions(true),
+                onRefresh: _localBusy ? null : _refreshLocalSessions,
+                onDrillDown: _openLocalSessionFiltered,
+              ),
           ],
-          if (_tab == _Tab.sessions) _localSessionsSection(),
-          if (_tab == _Tab.insights) _localInsightsCard(),
-          if (_tab == _Tab.usage)
-            _AiLocalAgentsUsageCard(
-              enabled: _localSessionsEnabled,
-              summary: _localSummary(_localDays),
-              window: _localDays,
-              onPeriod: (days) => setState(() => _localDays = days),
-              onEnable: () => _toggleLocalSessions(true),
-              onRefresh: _refreshLocalSessions,
-              onDrillDown: _openLocalSessionFiltered,
-            ),
+          if (_tab == _Tab.overview && _cliStatuses.isNotEmpty)
+            _overviewClientsCard(),
         ],
         if (_error != null) AckwrapNotice(message: _error!, isError: true),
         if (available && _rows(_status['alerts']).isNotEmpty)
@@ -1631,7 +1651,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         _aiAction(
           label: strings.aiLocalSessionsScan,
           icon: Icons.refresh_rounded,
-          onPressed: _localScanning ? null : _refreshLocalSessions,
+          onPressed: _localBusy ? null : _refreshLocalSessions,
         ),
         _aiAction(
           key: const ValueKey('ai-overview-insights'),
@@ -1929,7 +1949,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                           minWidth: 28,
                           minHeight: 28,
                         ),
-                        onPressed: () => _toggleFavoriteModel(favKey),
+                        key: ValueKey('ai-favorite-$favKey'),
+                        onPressed: _prefsLoaded
+                            ? () => _toggleFavoriteModel(favKey)
+                            : null,
                         icon: Icon(
                           isFav
                               ? Icons.star_rounded

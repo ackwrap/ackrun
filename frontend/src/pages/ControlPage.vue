@@ -32,6 +32,7 @@ import Toast from "@/components/ui/Toast.vue";
 import ControlCorePuppy from "./control/ControlCorePuppy.vue";
 import ControlRuntimeStats from "./control/ControlRuntimeStats.vue";
 import ControlUpdateDialog from "./control/ControlUpdateDialog.vue";
+import { appUpdating } from "./settings/appUpdateTask";
 import ControlNetworkProbes from "./control/ControlNetworkProbes.vue";
 import ControlRestartSchedule from "./ControlRestartSchedule.vue";
 import ControlMixedProxyDialog from "./control/ControlMixedProxyDialog.vue";
@@ -54,7 +55,6 @@ const loadError = ref("");
 type CoreAction = "start" | "stop" | "restart" | "reload" | "generate";
 const runtimeAction = ref<{ key: CoreAction; label: string } | null>(null);
 const modeChanging = ref(false);
-const appUpdating = ref(false);
 const mixedSaving = ref(false);
 const headerRow = ref<HTMLElement | null>(null);
 const statusGroup = ref<HTMLElement | null>(null);
@@ -173,6 +173,7 @@ const coreCommands = computed(
             run: startCoreWithNativeVpn,
             disabled:
               busy.value ||
+              !runtime.value ||
               nativeVpnBusy.value ||
               (!isNativeMobile && !configReady.value),
           },
@@ -245,6 +246,9 @@ async function refresh() {
       }),
     ]);
     if (cancelled) return;
+    if (results[0].status === "rejected") configStatus.value = null;
+    if (results[1].status === "rejected") inboundMode.value = "";
+    if (results[2].status === "rejected") proxyMode.value = "";
     const names = [
       translate("配置状态"),
       translate("入站模式"),
@@ -259,8 +263,13 @@ async function refresh() {
       .filter(Boolean)
       .join("；");
   } catch (error: any) {
-    if (!cancelled)
+    if (!cancelled) {
+      runtime.value = null;
+      configStatus.value = null;
+      inboundMode.value = "";
+      proxyMode.value = "";
       loadError.value = translate("运行状态加载失败: {0}", error.message);
+    }
   } finally {
     loading.value = false;
   }
@@ -272,6 +281,7 @@ async function action(
 ) {
   if (
     busy.value ||
+    (key !== "generate" && !runtime.value) ||
     ((key === "start" || key === "stop" || key === "restart") &&
       nativeVpnBusy.value)
   )
@@ -492,7 +502,6 @@ onBeforeUnmount(() => {
             <ControlUpdateDialog
               :disabled="busy && !appUpdating"
               @notify="notify"
-              @busy="appUpdating = $event"
             />
             <ControlMixedProxyDialog
               :proxy-port="runtime?.proxy_port || 0"

@@ -16,6 +16,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Modal from "@/components/ui/Modal.vue";
 import { useNarrowViewport } from "@/composables/useNarrowViewport";
 import { authenticatedFetch } from "@/services/apiAuth";
+import { requireCurrentDnsRow } from "./currentDnsRow";
 
 interface DNSModeSettings {
   fakeip_enabled: boolean;
@@ -49,6 +50,7 @@ interface ExceptionItem {
 
 interface ExceptionForm {
   id?: number;
+  original?: DNSRule;
   conditionType: "domain" | "domain_suffix";
   values: string;
   server: string;
@@ -62,6 +64,7 @@ const props = defineProps<{
   rules: DNSRule[];
   servers: DNSServer[];
   busy: boolean;
+  saveBlocked: boolean;
 }>();
 const emit = defineEmits<{
   save: [];
@@ -228,6 +231,7 @@ function openPreset() {
 function openEdit(item: ExceptionItem) {
   form.value = {
     id: item.rule.id,
+    original: item.rule,
     conditionType: item.conditionType,
     values: item.values.join("\n"),
     server: item.rule.server,
@@ -330,9 +334,7 @@ async function saveException() {
     return;
   }
 
-  const existing = current.id
-    ? localRules.value.find((rule) => rule.id === current.id)
-    : undefined;
+  const existing = current.original;
   const conditions = { [current.conditionType]: values };
   const payload = {
     enabled: current.enabled,
@@ -347,7 +349,8 @@ async function saveException() {
 
   saving.value = true;
   try {
-    if (current.id) {
+    if (existing) {
+      await requireCurrentDnsRow("rules", existing, () => emit("changed"));
       await request(`/api/v1/dns/rules/${current.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -359,7 +362,8 @@ async function saveException() {
       if (index >= 0) {
         localRules.value[index] = {
           ...localRules.value[index],
-          ...payload,
+          enabled: current.enabled,
+          server: current.server,
           conditions_json: JSON.stringify(conditions),
         };
       }
@@ -413,6 +417,7 @@ async function toggleException(item: ExceptionItem) {
   if (pendingRuleID.value !== null) return;
   pendingRuleID.value = item.rule.id;
   try {
+    await requireCurrentDnsRow("rules", item.rule, () => emit("changed"));
     await request(`/api/v1/dns/rules/${item.rule.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -439,6 +444,7 @@ async function confirmDelete() {
   if (!target || pendingRuleID.value !== null) return;
   pendingRuleID.value = target.rule.id;
   try {
+    await requireCurrentDnsRow("rules", target.rule, () => emit("changed"));
     await request(`/api/v1/dns/rules/${target.rule.id}`, { method: "DELETE" });
     localRules.value = localRules.value.filter(
       (rule) => rule.id !== target.rule.id,
@@ -603,9 +609,13 @@ const expanded = ref(false);
         </label>
       </div>
       <div class="mt-4 flex justify-end">
-        <Button variant="primary" :loading="busy" @click="$emit('save')">{{
-          translate("保存 DNS 模式")
-        }}</Button>
+        <Button
+          variant="primary"
+          :loading="busy"
+          :disabled="saveBlocked"
+          @click="$emit('save')"
+          >{{ translate("保存 DNS 模式") }}</Button
+        >
       </div>
       <div class="mt-5 border-t border-[var(--border-light)] pt-4">
         <h4 class="text-sm font-medium text-[var(--text-primary)]">

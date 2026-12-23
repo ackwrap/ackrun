@@ -6,6 +6,7 @@ import { BookOpen, Pencil, Plus, Trash2 } from "lucide-vue-next";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Modal from "@/components/ui/Modal.vue";
 import { authenticatedFetch } from "@/services/apiAuth";
+import { requireCurrentDnsRow } from "./currentDnsRow";
 
 interface DNSHost {
   id: number;
@@ -17,6 +18,7 @@ interface DNSHost {
 
 interface DNSHostForm {
   id?: number;
+  original?: DNSHost;
   domain: string;
   addresses: string;
   enabled: boolean;
@@ -67,6 +69,7 @@ function openCreate() {
 function openEdit(item: DNSHost) {
   form.value = {
     id: item.id,
+    original: item,
     domain: item.domain,
     addresses: item.addresses.join("\n"),
     enabled: item.enabled,
@@ -95,6 +98,8 @@ async function save() {
   }
   saving.value = true;
   try {
+    if (current.original)
+      await requireCurrentDnsRow("hosts", current.original, load);
     await request<DNSHost>(
       current.id ? `/api/v1/dns/hosts/${current.id}` : "/api/v1/dns/hosts",
       {
@@ -128,6 +133,7 @@ async function toggle(item: DNSHost) {
   if (pendingID.value) return;
   pendingID.value = item.id;
   try {
+    await requireCurrentDnsRow("hosts", item, load);
     await request<DNSHost>(`/api/v1/dns/hosts/${item.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -157,6 +163,7 @@ async function remove() {
   deleting.value = null;
   pendingID.value = item.id;
   try {
+    await requireCurrentDnsRow("hosts", item, load);
     await request(`/api/v1/dns/hosts/${item.id}`, { method: "DELETE" });
     emit("notify", translate("Hosts 映射已删除"), "success");
     await load();

@@ -77,6 +77,7 @@ const hosts = ref<SSHHost[]>([]);
 const credentials = ref<SSHCredential[]>([]);
 const exposures = ref<NodeExposure[]>([]);
 const loading = ref(true);
+const loadError = ref("");
 const saving = ref(false);
 const hideHostAddress = ref(false);
 const privacySaving = ref(false);
@@ -95,6 +96,8 @@ const preferredCredentialID = ref(0);
 const deletingCredential = ref<SSHCredential | null>(null);
 const hostKeyPrompt = ref<HostKeyPrompt | null>(null);
 const trustedKey = ref<{ host: SSHHost; key: SSHHostKey } | null>(null);
+const removingTrust = ref(false);
+let hostKeyGeneration = 0;
 const shareOpen = ref(false);
 const sharingHosts = ref<SSHHost[]>([]);
 const selectedHostIDs = ref<number[]>([]);
@@ -137,8 +140,21 @@ function show(text: string, type: "success" | "error" | "info" = "success") {
   messageType.value = type;
 }
 
+function discardHostPresentation() {
+  hosts.value = [];
+  editingHost.value = null;
+  hostFormOpen.value = false;
+  deletingHost.value = null;
+  sharingHosts.value = [];
+  shareOpen.value = false;
+  hostKeyPrompt.value = null;
+  closeHostKey();
+  closeDetails();
+}
+
 async function load() {
   const generation = ++loadGeneration;
+  closeHostKey();
   loading.value = true;
   try {
     const [hostItems, credentialItems, exposureItems, privacy] =
@@ -149,6 +165,18 @@ async function load() {
         sshApi.getPrivacySettings(),
       ]);
     if (generation !== loadGeneration || pageUnmounting) return;
+    if (
+      typeof privacy?.hide_host_address !== "boolean" ||
+      !Array.isArray(hostItems) ||
+      hostItems.some(
+        (host) => (host.host_hidden === true) !== privacy.hide_host_address,
+      )
+    ) {
+      throw new Error(translate("地址隐藏设置与主机列表不一致，请重新加载。"));
+    }
+    if (privacy.hide_host_address !== hideHostAddress.value)
+      discardHostPresentation();
+    loadError.value = "";
     hosts.value = hostItems;
     hideHostAddress.value = privacy.hide_host_address;
     const availableHostIDs = new Set(hostItems.map((host) => host.id));
@@ -158,40 +186,43 @@ async function load() {
     credentials.value = credentialItems;
     exposures.value = exposureItems;
   } catch (error) {
-    if (generation === loadGeneration)
-      show(
-        translate("加载 SSH 主机管理数据失败：{0}", errorMessage(error)),
-        "error",
-      );
+    if (generation !== loadGeneration || pageUnmounting) return;
+    discardHostPresentation();
+    loadError.value = translate(
+      "加载 SSH 主机管理数据失败：{0}",
+      errorMessage(error),
+    );
   } finally {
     if (generation === loadGeneration) loading.value = false;
   }
 }
 
 async function toggleAddressPrivacy() {
-  if (privacySaving.value || loading.value) return;
+  if (
+    privacySaving.value ||
+    loading.value ||
+    loadError.value ||
+    removingTrust.value ||
+    testingID.value ||
+    openingShellID.value ||
+    saving.value
+  )
+    return;
+  discardHostPresentation();
   privacySaving.value = true;
   try {
     const settings = await sshApi.updatePrivacySettings({
       hide_host_address: !hideHostAddress.value,
     });
     hideHostAddress.value = settings.hide_host_address;
-    ++loadGeneration;
-    // Discard old presentation data before fetching the newly masked hosts.
-    hosts.value = [];
-    editingHost.value = null;
-    deletingHost.value = null;
-    sharingHosts.value = [];
-    trustedKey.value = null;
-    hostKeyPrompt.value = null;
-    closeDetails();
-    await load();
   } catch (error) {
     show(
       translate("保存 SSH 地址隐藏设置失败：{0}", errorMessage(error)),
       "error",
     );
   } finally {
+    // The write may have reached the service even if its response was lost.
+    if (!pageUnmounting) await load();
     privacySaving.value = false;
   }
 }
@@ -320,20 +351,33 @@ async function trustHostKey() {
   }
 }
 
+function closeHostKey() {
+  ++hostKeyGeneration;
+  trustedKey.value = null;
+}
+
 async function showHostKey(host: SSHHost) {
+  if (privacySaving.value || removingTrust.value || loading.value) return;
+  const generation = ++hostKeyGeneration;
+  trustedKey.value = null;
   try {
-    trustedKey.value = { host, key: await sshApi.getHostKey(host.id) };
+    const key = await sshApi.getHostKey(host.id);
+    if (generation !== hostKeyGeneration || pageUnmounting) return;
+    trustedKey.value = { host, key };
   } catch (error) {
+    if (generation !== hostKeyGeneration || pageUnmounting) return;
     show(translate("读取 Host Key 失败：{0}", errorMessage(error)), "error");
   }
 }
 
 async function deleteHostKey() {
   const item = trustedKey.value;
-  if (!item) return;
+  if (!item || removingTrust.value) return;
+  removingTrust.value = true;
   try {
     await sshApi.deleteHostKey(item.host.id);
-    trustedKey.value = null;
+    if (pageUnmounting) return;
+    closeHostKey();
     show(translate("Host Key 信任已删除"));
     await load();
   } catch (error) {
@@ -341,6 +385,8 @@ async function deleteHostKey() {
       translate("删除 Host Key 信任失败：{0}", errorMessage(error)),
       "error",
     );
+  } finally {
+    removingTrust.value = false;
   }
 }
 
@@ -584,7 +630,15 @@ onBeforeUnmount(() => {
         >
           <Button
             class="shrink-0 max-sm:!w-8 max-sm:!px-0"
-            :disabled="loading || privacySaving"
+            :disabled="
+              loading ||
+              !!loadError ||
+              privacySaving ||
+              removingTrust ||
+              !!testingID ||
+              !!openingShellID ||
+              saving
+            "
             :loading="privacySaving"
             :aria-pressed="hideHostAddress"
             :aria-label="
@@ -603,6 +657,7 @@ onBeforeUnmount(() => {
           </Button>
           <Button
             v-if="tab === 'hosts'"
+            :disabled="loading || privacySaving || !!loadError"
             @click="
               sharingHosts = [];
               shareOpen = true;
@@ -621,6 +676,7 @@ onBeforeUnmount(() => {
           <Button
             v-if="tab === 'hosts'"
             variant="primary"
+            :disabled="loading || privacySaving || !!loadError"
             @click="openCreateHost"
           >
             <template #icon><Plus :size="14" /></template
@@ -628,6 +684,7 @@ onBeforeUnmount(() => {
           </Button>
           <Button
             v-else-if="tab === 'credentials'"
+            :disabled="loading || privacySaving || !!loadError"
             variant="primary"
             @click="openCreateCredential()"
           >
@@ -639,11 +696,21 @@ onBeforeUnmount(() => {
     </PageHeader>
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
 
+    <div
+      v-if="loadError && tab !== 'mcp'"
+      role="alert"
+      class="flex flex-wrap items-center gap-2 text-sm text-[var(--color-error)]"
+    >
+      <span class="min-w-0 break-words">{{ loadError }}</span>
+      <Button :loading="loading" @click="load">{{
+        translate("重新加载")
+      }}</Button>
+    </div>
     <SSHHostTable
-      v-if="tab === 'hosts'"
+      v-else-if="tab === 'hosts'"
       v-model:selected-ids="selectedHostIDs"
       :hosts="hosts"
-      :loading="loading"
+      :loading="loading || privacySaving"
       :testing-id="testingID"
       :opening-shell-id="openingShellID"
       :loading-details-id="loadingDetailsID"
@@ -891,7 +958,8 @@ onBeforeUnmount(() => {
       :open="!!trustedKey"
       :title="translate('已信任 Host Key')"
       size="md"
-      @close="trustedKey = null"
+      :closable="!removingTrust"
+      @close="closeHostKey"
     >
       <div class="flex items-center gap-3">
         <Fingerprint :size="24" class="text-[var(--color-success)]" />
@@ -912,10 +980,15 @@ onBeforeUnmount(() => {
         }}{{ formatTime(trustedKey?.key.last_seen_at) }}
       </p>
       <template #footer>
-        <Button variant="danger" @click="deleteHostKey">{{
-          translate("删除信任")
+        <Button
+          variant="danger"
+          :loading="removingTrust"
+          @click="deleteHostKey"
+          >{{ translate("删除信任") }}</Button
+        >
+        <Button :disabled="removingTrust" @click="closeHostKey">{{
+          translate("关闭")
         }}</Button>
-        <Button @click="trustedKey = null">{{ translate("关闭") }}</Button>
       </template>
     </Modal>
 

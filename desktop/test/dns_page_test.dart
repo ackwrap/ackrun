@@ -5,7 +5,7 @@ import 'package:ackwrap_desktop/dns_api.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/ui/dns_page.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -419,9 +419,10 @@ void main() {
       expect(find.textContaining('未确认 DNS 请求结果'), findsOneWidget);
       expect(find.textContaining(_rawError), findsNothing);
       expect(_textValue(tester, 'dns-server-subnet'), '2001:db8::/32');
+      // Initial list plus one check before the failed PUT. No draft reload.
       expect(
         fixture.readPaths.where((path) => path == 'dns/servers'),
-        hasLength(1),
+        hasLength(2),
       );
       fixture.writeError = null;
       await _tap(tester, 'dns-confirm-save');
@@ -442,9 +443,10 @@ void main() {
           'tls': {'server_name': 'resolver.example'},
         },
       });
+      // Retry rechecks the row, then refreshes only after success.
       expect(
         fixture.readPaths.where((path) => path == 'dns/servers'),
-        hasLength(2),
+        hasLength(4),
       );
       await _tap(tester, 'dns-edit-server-1');
       expect(_textValue(tester, 'dns-server-address-resolver'), 'bootstrap');
@@ -499,13 +501,67 @@ void main() {
       expect(fixture.writes.single.body?['priority'], 10);
       expect(
         fixture.readPaths.where((path) => path == 'dns/rules'),
-        hasLength(2),
+        hasLength(3),
       );
       await _tap(tester, 'dns-edit-rule-3');
       expect(_textValue(tester, 'dns-rule-values:2'), 'global');
       expect(tester.takeException(), isNull);
     });
   }
+
+  test(
+    'stale DNS items cannot update or delete another panel’s changes',
+    () async {
+      final data = _DnsFixture();
+      final api = DnsApi(data.request);
+      final server = (await api.listServers()).first;
+      final rule = (await api.listRules()).first;
+      final host = (await api.listHosts()).first;
+      data.servers![0] = {...data.servers!.first, 'options_json': '{"tls":{}}'};
+      data.rules![0] = {
+        ...data.rules!.first,
+        'conditions_json': '{"domain":["two.test"]}',
+      };
+      data.hosts.first['addresses'] = ['192.0.2.42'];
+      final rejected = throwsA(isA<DnsException>());
+      await expectLater(api.deleteServer(server), rejected);
+      await expectLater(api.setRuleEnabled(rule, server, false), rejected);
+      await expectLater(api.deleteRule(rule), rejected);
+      await expectLater(api.deleteHost(host), rejected);
+      expect(data.writes, isEmpty);
+      await api.setRuleEnabled((await api.listRules()).first, server, false);
+      expect(data.writes.single.body!['conditions'], {
+        'domain': ['two.test'],
+      });
+    },
+  );
+
+  test(
+    'stale DNS cards cannot replace settings changed by another panel',
+    () async {
+      final data = _DnsFixture();
+      final api = DnsApi(data.request);
+      final original = await api.getGlobal();
+      Future<void> save(DnsGlobalSettings settings) => api.saveGlobal(
+        settings,
+        enabled: true,
+        finalServer: settings.finalServer,
+        proxyFinalServer: settings.proxyFinalServer,
+        strategy: settings.strategy,
+        fakeIpEnabled: false,
+      );
+      data.global['fakeip_inet4_range'] = '198.19.0.0/16';
+      await expectLater(save(original), throwsA(isA<DnsException>()));
+      expect(data.writes, isEmpty);
+      final newer = await api.getGlobal();
+      data.global['disable_cache'] = !newer.disableCache;
+      await expectLater(save(newer), throwsA(isA<DnsException>()));
+      expect(data.writes, isEmpty);
+      await save(await api.getGlobal());
+      expect(data.writes.single.body!['fakeip_inet4_range'], '198.19.0.0/16');
+      expect(data.writes.single.body!['disable_cache'], !newer.disableCache);
+    },
+  );
 
   testWidgets('changes DNS mode only when explicitly saved', (tester) async {
     final fixture = _DnsFixture();

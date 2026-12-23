@@ -18,7 +18,7 @@ import 'package:ackwrap_desktop/ui/workspace_runtime_bar.dart';
 import 'package:ackwrap_desktop/ui/traffic_panel.dart';
 import 'package:ackwrap_desktop/ui/window_title_bar.dart';
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -3168,7 +3168,7 @@ void main() {
       final drawer = find.byType(Drawer);
       for (final label in ['订阅管理', '节点管理', '规则管理', 'DNS 管理', '配置生成', '设置']) {
         expect(
-          find.descendant(of: drawer, matching: find.byTooltip(label)),
+          find.descendant(of: drawer, matching: _byTooltip(label)),
           findsOneWidget,
         );
       }
@@ -3191,7 +3191,7 @@ void main() {
           findsOneWidget,
         );
       }
-      final logs = find.descendant(of: drawer, matching: find.byTooltip('日志'));
+      final logs = find.descendant(of: drawer, matching: _byTooltip('日志'));
       await tester.ensureVisible(logs);
       await tester.tap(logs);
       await tester.pumpAndSettle();
@@ -3242,13 +3242,20 @@ Future<void> _chooseCoreAction(WidgetTester tester, String label) async {
   await tester.pump();
 }
 
+Finder _byTooltip(String message) => find.byWidgetPredicate(
+  (widget) =>
+      (widget is Tooltip &&
+          (widget.message ?? widget.richMessage?.toPlainText()) == message) ||
+      (widget is RawTooltip && widget.semanticsTooltip == message),
+);
+
 Future<void> _navigate(WidgetTester tester, String label) async {
   final menu = find.byTooltip('展开导航');
   if (menu.evaluate().isNotEmpty) {
     await tester.tap(menu);
     await tester.pumpAndSettle();
   }
-  final destination = find.byTooltip(label).first;
+  final destination = _byTooltip(label).first;
   await tester.ensureVisible(destination);
   await tester.tap(destination);
   await tester.pumpAndSettle();

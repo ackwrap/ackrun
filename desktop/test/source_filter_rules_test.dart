@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:ackwrap_desktop/source_filter_rules_api.dart';
 import 'package:ackwrap_desktop/ui/source_filter_rules.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -15,7 +15,7 @@ import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/window_title_bar.dart';
 import 'package:ackwrap_desktop/ui/ai_workbench/ai_workbench_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 part 'ai_desktop_cases.dart';

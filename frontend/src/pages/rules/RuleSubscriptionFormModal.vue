@@ -6,7 +6,7 @@ import Modal from "@/components/ui/Modal.vue";
 import { MobileTimePicker } from "@/components/ui/mobilePickers";
 import type { RouteRuleSubscriptionRequest } from "@/services/types";
 
-defineProps<{ editing: boolean }>();
+defineProps<{ editing: boolean; saving: boolean }>();
 const form = defineModel<RouteRuleSubscriptionRequest>("form", {
   required: true,
 });
@@ -43,9 +43,10 @@ function submit() {
     :open="true"
     :title="editing ? translate('编辑规则订阅') : translate('新增规则订阅')"
     size="lg"
+    :closable="!saving"
     @close="$emit('close')"
   >
-    <div class="grid gap-3 sm:grid-cols-2">
+    <fieldset class="grid min-w-0 gap-3 sm:grid-cols-2" :disabled="saving">
       <label class="text-xs">
         {{ translate("名称") }}
         <input v-model="form.name" :placeholder="translate('订阅名称')" />
@@ -101,9 +102,12 @@ function submit() {
         {{ translate("星期 / 日期") }}
         <input v-model.number="form.sync_weekday" type="number" />
       </label>
-    </div>
+    </fieldset>
 
-    <div class="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+    <fieldset
+      :disabled="saving"
+      class="mt-4 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 text-xs"
+    >
       <label class="flex items-center gap-2">
         <input v-model="form.enabled" type="checkbox" />{{ translate("启用") }}
       </label>
@@ -128,16 +132,20 @@ function submit() {
           </option>
         </select>
       </label>
-    </div>
-
+    </fieldset>
     <template #footer>
       <button
         class="aw-action-button aw-action-neutral"
+        :disabled="saving"
         @click="$emit('close')"
       >
         {{ translate("取消") }}
       </button>
-      <button class="aw-action-button aw-action-success" @click="submit">
+      <button
+        class="aw-action-button aw-action-success"
+        :disabled="saving"
+        @click="submit"
+      >
         <Link2 :size="13" />{{ editing ? translate("更新") : translate("添加")
         }}{{ translate("订阅") }}
       </button>

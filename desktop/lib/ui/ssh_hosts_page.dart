@@ -1,5 +1,5 @@
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../ackwrap_api.dart' show ApiException, SshHostKeyChallenge;
@@ -79,7 +79,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
   Future<_SshWorkspace> _load() async {
     final hideAddress = await widget.api.getHideAddress();
     final hosts = await widget.api.listHosts();
-    if (hideAddress && hosts.any((host) => !host.addressHidden)) {
+    if (hosts.any((host) => host.addressHidden != hideAddress)) {
       throw ApiException(strings.addressHidingSettingsHaveChangedRefresh);
     }
     return (

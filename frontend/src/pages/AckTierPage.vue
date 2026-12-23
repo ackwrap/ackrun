@@ -22,6 +22,7 @@ type Action = "refresh" | "start" | "stop" | "restart" | "deleteEnrollment";
 const status = ref<AckTierStatus>();
 const pending = ref<Action | null>(null);
 const requestError = ref("");
+const statusError = ref("");
 const startDialog = ref<HTMLDialogElement>();
 const startDialogOpen = ref(false);
 const statusRegion = ref<HTMLDivElement>();
@@ -66,11 +67,21 @@ const modeLabel = computed(() => {
   return "";
 });
 const feedback = computed(
-  () => requestError.value || status.value?.error || "",
+  () => requestError.value || statusError.value || status.value?.error || "",
 );
 
+async function confirmStatus() {
+  try {
+    status.value = await advancedApi.getAckTierStatus();
+    statusError.value = "";
+  } catch (cause) {
+    status.value = undefined;
+    statusError.value = errorMessage(cause);
+  }
+}
+
 async function runAction(
-  action: Action,
+  action: "start" | "stop",
   request: () => Promise<AckTierStatus | undefined>,
 ) {
   if (pending.value) return;
@@ -80,33 +91,39 @@ async function runAction(
     const next = await request();
     if (!next) return;
     status.value = next;
+    statusError.value = "";
     if (action === "start") startDialog.value?.close();
-    if (action !== "refresh") void nextTick(() => statusRegion.value?.focus());
+    void nextTick(() => statusRegion.value?.focus());
   } catch (cause) {
     if (
       action === "start" &&
       cause instanceof ApiRequestError &&
       cause.code === "ACKTIER_AWAITING_OWNER"
     ) {
-      status.value = { status: "stopped", awaiting_authorization: true };
       startDialog.value?.close();
       void nextTick(() => statusRegion.value?.focus());
     } else {
       requestError.value = errorMessage(cause);
     }
-    if (action !== "refresh") {
-      const confirmed = await advancedApi
-        .getAckTierStatus()
-        .catch(() => undefined);
-      if (confirmed) status.value = confirmed;
-    }
+    await confirmStatus();
+  } finally {
+    pending.value = null;
+  }
+}
+
+async function refreshStatus(manual: boolean) {
+  if (pending.value) return;
+  pending.value = "refresh";
+  if (manual) requestError.value = "";
+  try {
+    await confirmStatus();
   } finally {
     pending.value = null;
   }
 }
 
 function refresh() {
-  return runAction("refresh", advancedApi.getAckTierStatus);
+  return refreshStatus(true);
 }
 
 function openStartDialog() {
@@ -121,6 +138,12 @@ async function startWithSavedSettings() {
   if (pending.value || !canStart.value) return;
   let needsConfiguration = false;
   await runAction("start", async () => {
+    // A saved P2P identity takes precedence over a previous center URL,
+    // matching the desktop Start action.
+    if (status.value?.p2p_saved) {
+      await advancedApi.p2pResume();
+      return advancedApi.getAckTierStatus();
+    }
     const [preferences, trustedNode] = await Promise.all([
       getAckTierPreferences(),
       getAckTierTrustedNodeStatus().catch(() => undefined),
@@ -134,10 +157,6 @@ async function startWithSavedSettings() {
     serverURL.value =
       pairedServer || pendingServer || preferences.server_url.trim();
     if (!serverURL.value) {
-      if (status.value?.p2p_saved) {
-        await advancedApi.p2pResume();
-        return advancedApi.getAckTierStatus();
-      }
       needsConfiguration = true;
       return;
     }
@@ -168,11 +187,13 @@ function start() {
 }
 
 function stop() {
+  if (!canStop.value) return;
   return runAction("stop", advancedApi.stopAckTier);
 }
 
 async function restartFromWorkbench() {
-  if (pending.value) throw new Error(translate("请等待当前操作完成。"));
+  if (pending.value || !status.value)
+    throw new Error(translate("请等待当前操作完成。"));
   pending.value = "restart";
   requestError.value = "";
   try {
@@ -180,10 +201,7 @@ async function restartFromWorkbench() {
     status.value = next;
     return { ok: true };
   } catch (cause) {
-    const confirmed = await advancedApi
-      .getAckTierStatus()
-      .catch(() => undefined);
-    if (confirmed) status.value = confirmed;
+    await confirmStatus();
     throw cause;
   } finally {
     pending.value = null;
@@ -191,7 +209,8 @@ async function restartFromWorkbench() {
 }
 
 async function deleteEnrollment() {
-  if (pending.value) throw new Error(translate("请等待当前操作完成。"));
+  if (pending.value || !status.value)
+    throw new Error(translate("请等待当前操作完成。"));
   pending.value = "deleteEnrollment";
   requestError.value = "";
   try {
@@ -204,18 +223,11 @@ async function deleteEnrollment() {
       await advancedApi.p2pDeleteEnrollment();
     }
     const result = await deleteAckTierEnrollment();
-    status.value = (await advancedApi
-      .getAckTierStatus()
-      .catch(() => undefined)) ?? {
-      status: "stopped",
-    };
+    await confirmStatus();
     serverURL.value = "";
     return result;
   } catch (cause) {
-    const confirmed = await advancedApi
-      .getAckTierStatus()
-      .catch(() => undefined);
-    if (confirmed) status.value = confirmed;
+    await confirmStatus();
     throw cause;
   } finally {
     pending.value = null;
@@ -223,19 +235,24 @@ async function deleteEnrollment() {
 }
 
 let statusTimer: ReturnType<typeof setInterval> | undefined;
+function pollStatus() {
+  if (
+    !document.hidden &&
+    !startDialogOpen.value &&
+    status.value?.status !== "unsupported"
+  ) {
+    void refreshStatus(false);
+  }
+}
 onMounted(() => {
   void refresh();
-  statusTimer = setInterval(() => {
-    if (
-      !document.hidden &&
-      !startDialogOpen.value &&
-      status.value?.interface_name
-    ) {
-      void refresh();
-    }
-  }, 10_000);
+  statusTimer = setInterval(pollStatus, 10_000);
+  document.addEventListener("visibilitychange", pollStatus);
 });
-onUnmounted(() => clearInterval(statusTimer));
+onUnmounted(() => {
+  clearInterval(statusTimer);
+  document.removeEventListener("visibilitychange", pollStatus);
+});
 </script>
 
 <template>
@@ -343,7 +360,11 @@ onUnmounted(() => clearInterval(statusTimer));
               @click="startWithSavedSettings"
             >
               <template #icon><Play :size="13" aria-hidden="true" /></template>
-              {{ translate("启动组网") }}
+              {{
+                status?.p2p_saved
+                  ? translate("启动已保存的 P2P 网络")
+                  : translate("启动组网")
+              }}
             </Button>
           </div>
         </section>
@@ -454,12 +475,19 @@ onUnmounted(() => clearInterval(statusTimer));
           role="alert"
           class="break-words text-sm text-[var(--color-error)] empty:hidden"
         >
-          {{ requestError }}
+          {{ feedback }}
         </p>
         <div class="flex flex-wrap justify-end gap-2">
           <Button :disabled="pending !== null" @click="startDialog?.close()">{{
             translate("取消")
           }}</Button>
+          <Button
+            v-if="!status"
+            type="button"
+            :loading="pending === 'refresh'"
+            @click="refresh"
+            >{{ translate("刷新本机状态") }}</Button
+          >
           <Button
             type="submit"
             variant="primary"

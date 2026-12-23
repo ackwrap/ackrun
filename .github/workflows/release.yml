@@ -9,7 +9,7 @@ on:
         description: "Release version without the v prefix"
         required: true
         type: string
-        default: "1.6.4"
+        default: "1.6.5"
       publish:
         description: "Publish all packages to GitHub Releases (main only)"
         type: boolean
@@ -31,9 +31,15 @@ jobs:
     name: Validate release inputs
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse_flutter: ${{ steps.checks.outputs.reuse_flutter }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - name: Check version and release authorization
         env:
@@ -53,6 +59,13 @@ jobs:
               exit 1
             }
           fi
+
+      - name: Check for matching devel Flutter tests
+        id: checks
+        if: inputs.publish && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release_checks.py
 
   openwrt:
     name: Build OpenWrt ${{ matrix.package_arch }}
@@ -123,7 +136,6 @@ jobs:
           - { target: windows, arch: amd64, runner: windows-2025 }
           - { target: linux, arch: amd64, runner: ubuntu-24.04 }
           - { target: macos, arch: arm64, runner: macos-15 }
-          - { target: macos, arch: amd64, runner: macos-15-intel }
     env:
       VERSION: ${{ inputs.version }}
       TARGET: ${{ matrix.target }}
@@ -136,7 +148,7 @@ jobs:
       - uses: ./.github/actions/setup-build
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: "3.50.1"
+          flutter-version: "3.50.4"
           channel: stable
           # Per-platform SDKs crowd out build dependencies in the shared cache.
           cache: false
@@ -161,7 +173,7 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw "Inno Setup installer exited with $($setup.ExitCode)" }
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $tool
       - name: Test desktop controls
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.validate.outputs.reuse_flutter != 'true'
         working-directory: desktop
         run: |
           flutter pub get
@@ -269,13 +281,14 @@ jobs:
       - uses: ./.github/actions/setup-build
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: "3.50.1"
+          flutter-version: "3.50.4"
           channel: stable
           cache: false
           pub-cache: true
       - name: Prepare Linux Flutter test dependencies
+        if: needs.validate.outputs.reuse_flutter != 'true'
         run: bash .github/scripts/flutter-test-deps.sh
-      - name: Check mobile app
+      - name: Prepare mobile dependencies
         run: |
           set -euo pipefail
           cd desktop
@@ -283,6 +296,10 @@ jobs:
           flutter gen-l10n
           cd ../mobile
           flutter pub get --enforce-lockfile
+      - name: Check mobile app
+        if: needs.validate.outputs.reuse_flutter != 'true'
+        working-directory: mobile
+        run: |
           flutter analyze --no-pub
           flutter test --no-pub
       - name: Locate runner Android tools
@@ -478,7 +495,6 @@ jobs:
             "dist/ackwrap_${VERSION}_windows_amd64.exe"
             "dist/ackwrap_${VERSION}_linux_amd64.deb"
             "dist/ackwrap_${VERSION}_linux_amd64.rpm"
-            "dist/ackwrap_${VERSION}_macos_amd64.pkg"
             "dist/ackwrap_${VERSION}_macos_arm64.pkg"
           )
           if [[ "$ANDROID" == true ]]; then

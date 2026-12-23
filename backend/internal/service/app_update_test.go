@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/buildinfo"
 	"github.com/ackwrap/ackrun/internal/model"
@@ -83,6 +84,17 @@ func TestFetchLatestAppRelease(t *testing.T) {
 	}
 }
 
+func TestLinuxDesktopStatusWithoutAssetOrExternalCheck(t *testing.T) {
+	svc := &AppUpdateService{goos: "linux", goarch: "amd64", managedService: true, paths: paths.ForDataDir(t.TempDir())}
+	local := svc.InstallStatus()
+	if local.PackageType != "desktop" || local.Platform != "linux" || local.Architecture != "amd64" {
+		t.Fatalf("wrong local platform: %+v", local)
+	}
+	if s := svc.statusForRelease(&appRelease{Version: local.CurrentVersion}); s.PackageType != "desktop" || s.AssetName != "" {
+		t.Fatalf("wrong platform without an update: %+v", s)
+	}
+}
+
 func TestAppUpdateStatusUsesOpenWrtFilenameAndDigest(t *testing.T) {
 	originalVersion := buildinfo.Version
 	buildinfo.Version = "1.0.0"
@@ -114,10 +126,88 @@ func TestAppUpdateStatusUsesOpenWrtFilenameAndDigest(t *testing.T) {
 				Name: name, Digest: test.digest, Size: 10, DownloadURL: "https://example.com/fixture.ipk",
 			}}}
 			status := service.statusForRelease(release)
-			if !status.UpdateAvailable || status.CanInstall != test.canInstall || status.AssetName != name || !strings.Contains(status.Message, test.message) {
+			if status.PackageType != "openwrt" || !status.UpdateAvailable || status.CanInstall != test.canInstall || status.AssetName != name || !strings.Contains(status.Message, test.message) {
 				t.Fatalf("%s status = %+v", pkgarch, status)
 			}
 		}
+	}
+}
+
+func TestAppUpdateRejectsReleaseMetadataRedirect(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/latest" {
+			t.Error("release metadata redirected away from the official endpoint")
+			return
+		}
+		http.Redirect(w, r, "/mirror", http.StatusFound)
+	}))
+	defer server.Close()
+	svc := &AppUpdateService{releaseAPIURL: server.URL + "/latest"}
+	if _, _, err := svc.check(context.Background()); err == nil || !strings.Contains(err.Error(), "302") {
+		t.Fatalf("expected refused metadata redirect, got %v", err)
+	}
+}
+
+func TestOpenWrtUpdateDownloadLogAndFailure(t *testing.T) {
+	before := buildinfo.Version
+	buildinfo.Version = "1.6.3"
+	t.Cleanup(func() { buildinfo.Version = before })
+	p := paths.ForDataDir(t.TempDir())
+	db := openTestStore(t)
+	if err := db.SetUpdateSettings(&model.UpdateSettings{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewAppUpdateService(db, p, nil, nil)
+	svc.goos, svc.goarch = "linux", "amd64"
+	svc.openWrtReleasePath = filepath.Join(p.DataDir, "openwrt_release")
+	if err := os.WriteFile(svc.openWrtReleasePath, []byte("DISTRIB_ID='OpenWrt'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	svc.lookPath = func(name string) (string, error) { return "/fixture/" + name, nil }
+	svc.launchInstaller = func(string) error { t.Fatal("unexpected installer launch"); return nil }
+	const name = "ackwrap_1.6.4-1_x86_64.ipk"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/latest" {
+			fmt.Fprintf(w, `{"tag_name":"v1.6.4","assets":[{"name":"%s","size":10,"digest":"sha256:%s","browser_download_url":"http://%s/package"}]}`, name, strings.Repeat("a", 64), r.Host)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	svc.releaseAPIURL = server.URL + "/latest"
+	if _, err := svc.InstallVersion(context.Background(), "1.6.5"); !errors.Is(err, ErrAppUpdateVersionChanged) {
+		t.Fatalf("unexpected error when release changed: %v", err)
+	}
+	if _, err := svc.Install(context.Background()); err == nil {
+		t.Fatal("expected download failure")
+	}
+	status := svc.InstallStatus()
+	if status.Updating || status.UpdateError == "" || !strings.Contains(status.InstallLog, "Preparing to install v1.6.4") || !strings.Contains(status.InstallLog, "Downloading "+name) {
+		t.Fatalf("unexpected update status: %+v", status)
+	}
+}
+
+func TestSlowMirrorLeavesTimeForVerifiedFallback(t *testing.T) {
+	data := []byte("mock package")
+	digest := sha256.Sum256(data)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			<-r.Context().Done()
+			return
+		}
+		w.Write(data)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	attempts := []updateRequestAttempt{
+		{name: "slow", client: server.Client(), url: server.URL + "/slow"},
+		{name: "fallback", client: server.Client(), url: server.URL + "/package"},
+	}
+	if err := downloadAppUpdateAsset(ctx, attempts, filepath.Join(t.TempDir(), "fixture"), appReleaseAsset{
+		Size: int64(len(data)), Digest: hex.EncodeToString(digest[:]),
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -144,7 +234,12 @@ func TestDownloadAppUpdateAssetVerifiesDigest(t *testing.T) {
 }
 
 type appUpdateCoreStub struct {
-	protect func() error
+	outbounds *updateOutbounds
+	protect   func() error
+}
+
+func (core *appUpdateCoreStub) updateOutbounds() (*updateOutbounds, error) {
+	return core.outbounds, nil
 }
 
 func (core *appUpdateCoreStub) withAppUpdateProtection(launch func() error) error {

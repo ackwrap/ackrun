@@ -421,6 +421,35 @@ void main() {
     },
   );
 
+  test('installation pins the confirmed version and preserves the conflict code only', () async {
+    final base = await _serve((request) async {
+      expect(request.method, 'POST');
+      expect(request.uri.path, '/api/v1/app/update');
+      expect(jsonDecode(await utf8.decoder.bind(request).join()), {
+        'expected_version': '1.6.4',
+      });
+      await _json(request, {
+        'error': {
+          'code': 'APP_UPDATE_VERSION_CHANGED',
+          'message': 'private fixture',
+        },
+      }, status: HttpStatus.conflict);
+    });
+    final api = DesktopSettingsApi(_api(base, token: _token).workspaceRequest);
+    await expectLater(
+      api.installAppUpdate('1.6.4'),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.code, 'code', 'APP_UPDATE_VERSION_CHANGED')
+            .having(
+              (e) => e.message,
+              'message',
+              isNot(contains('private fixture')),
+            ),
+      ),
+    );
+  });
+
   test('never follows HTTP or WebSocket redirects', () async {
     var redirectHits = 0;
     final target = await _serve((request) {

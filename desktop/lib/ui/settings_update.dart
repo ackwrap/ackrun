@@ -32,11 +32,15 @@ class _AppUpdatePane extends StatefulWidget {
 
 class _AppUpdatePaneState extends State<_AppUpdatePane> {
   final _status = GlobalKey();
-  final _preferences = GlobalKey();
+  final _preferences = GlobalKey<_UpdatePreferencesState>();
 
   @override
   Widget build(BuildContext context) {
-    final status = _UpdateStatusCard(key: _status, api: widget.api);
+    final status = _UpdateStatusCard(
+      key: _status,
+      api: widget.api,
+      preferencesPending: () => _preferences.currentState?.pending ?? false,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final preferences = _UpdatePreferences(

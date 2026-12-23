@@ -30,7 +30,7 @@ the [Dart API and management pages](../desktop/lib/) with
 live in [lib/](lib/).
 
 Install the [repository build prerequisites](../DEVELOPMENT.md), JDK 17 or 21,
-Gradle 9.3.1, Android SDK platforms 35 and 36, an Android NDK and Flutter 3.50.1
+Gradle 9.3.1, Android SDK platforms 35 and 36, an Android NDK and Flutter 3.50.4
 (Dart 3.14). Set `ANDROID_HOME`, `ANDROID_NDK_HOME` and `FLUTTER_ROOT`
 (or `flutter.sdk` in `mobile/android/local.properties` for Flutter).
 With the pinned submodules checked out, prepare dependencies from the repository
@@ -76,7 +76,7 @@ Leave **Include Android beta APKs** selected to analyze and test the mobile app 
 CI passes the workflow run number as `-PackwrapVersionCode` (local default: `1`).
 
 For local release-mode testing, stage the four unsigned APKs using the workflow's
-`unsigned/` names and run `VERSION=1.6.4 bash packaging/sign-android.sh test` from
+`unsigned/` names and run `VERSION=1.6.5 bash packaging/sign-android.sh test` from
 the repository root. The signed APKs go to `dist/`. Both shells reuse the local
 `mobile/android/.test-signing/ackwrap-test.p12`, created only when missing.
 Keep that ignored directory private and outside build cleanup. Use the same

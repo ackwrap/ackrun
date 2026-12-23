@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'ackwrap_api.dart';
 import 'l10n/desktop_language.dart';
@@ -188,7 +188,7 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
       title: title,
       locale: desktopLocale,
       supportedLocales: supportedDesktopLocales,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: desktopLocalizationDelegates,
       debugShowCheckedModeBanner: false,
       theme: ackwrapTheme(
         _dark ? Brightness.dark : Brightness.light,

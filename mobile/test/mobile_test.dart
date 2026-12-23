@@ -23,13 +23,19 @@ import 'package:ackwrap_desktop/workspace_request.dart';
 import 'package:ackwrap_mobile/main.dart';
 import 'package:ackwrap_mobile/vpn_controller.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 Future<DashboardProbeReading> _noopProbe(DashboardProbeTarget _) async =>
     (address: null, details: null, milliseconds: null);
+
+Finder _byTooltip(String message) => find.byWidgetPredicate(
+  (widget) =>
+      (widget is Tooltip &&
+          (widget.message ?? widget.richMessage?.toPlainText()) == message) ||
+      (widget is RawTooltip && widget.semanticsTooltip == message),
+);
 
 class _Api extends Fake
     implements
@@ -1230,13 +1236,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(strings.routeTracking), findsOneWidget);
 
-      final nextPage = find.byTooltip(desktopPaginationLabels.nextPage);
+      final nextPage = _byTooltip(desktopPaginationLabels.nextPage);
       await tester.ensureVisible(nextPage);
       await tester.tap(nextPage);
       await tester.pumpAndSettle();
       expect(find.text('JP Page2'), findsOneWidget);
 
-      final prevPage = find.byTooltip(desktopPaginationLabels.previousPage);
+      final prevPage = _byTooltip(desktopPaginationLabels.previousPage);
       await tester.ensureVisible(prevPage);
       await tester.tap(prevPage);
       await tester.pumpAndSettle();

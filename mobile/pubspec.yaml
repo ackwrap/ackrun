@@ -1,7 +1,7 @@
 name: ackwrap_mobile
 description: Ackwrap Flutter client for the Android VPN service.
 publish_to: none
-version: 1.6.4+6
+version: 1.6.5+7
 
 environment:
   sdk: ^3.14.0
@@ -14,6 +14,7 @@ dependencies:
     path: ../packages/ackwrap_ui
   flutter:
     sdk: flutter
+  material_ui: ^1.13.0
 
 dev_dependencies:
   flutter_test:

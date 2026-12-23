@@ -139,8 +139,9 @@ class _AckTierP2PPolicyPanelState extends State<_AckTierP2PPolicyPanel> {
       widget.onRefreshWorkbench();
       _ackTierSuccess(context, strings.ackTierP2PMemberApproved);
     } on tier.AppFailure catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = ApiException(error.detail ?? error.code));
+      }
     } catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {
@@ -176,8 +177,9 @@ class _AckTierP2PPolicyPanelState extends State<_AckTierP2PPolicyPanel> {
       widget.onRefreshWorkbench();
       _ackTierSuccess(context, strings.ackTierP2PMemberRevoked);
     } on tier.AppFailure catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = ApiException(error.detail ?? error.code));
+      }
     } catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {

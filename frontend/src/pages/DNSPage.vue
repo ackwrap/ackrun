@@ -10,13 +10,27 @@ import Toast from "@/components/ui/Toast.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import OrderButtons from "@/components/ui/OrderButtons.vue";
 import { authenticatedFetch } from "@/services/apiAuth";
+import { verifiedReorder } from "@/services/verifiedReorder";
 import { useTableRowSort } from "@/composables/useTableRowSort";
 import DNSRuleFormModal from "./dns/DNSRuleFormModal.vue";
 import DNSServerFormModal from "./dns/DNSServerFormModal.vue";
 import DNSModeCard from "./dns/DNSModeCard.vue";
 import DNSGlobalSettingsCard from "./dns/DNSGlobalSettingsCard.vue";
 import DNSHostsCard from "./dns/DNSHostsCard.vue";
+import { requireCurrentDnsRow } from "./dns/currentDnsRow";
+import {
+  conditions,
+  readDnsObject,
+  readMatches,
+  writeMatches,
+  type DnsRuleDraft,
+  dnsDefaults as defaults,
+  isDnsSettings,
+  sameDnsSettings,
+  sameDnsRow,
+} from "./dns/dnsDraft";
 interface Server {
+  options_json?: string;
   id: number;
   tag: string;
   enabled: boolean;
@@ -44,23 +58,7 @@ interface Col {
   name: string;
   enabled: boolean;
 }
-const defaults = {
-    enabled: true,
-    final: "dns_proxy",
-    proxy_final: "",
-    strategy: "prefer_ipv4",
-    disable_cache: false,
-    disable_expire: false,
-    independent_cache: false,
-    independent_cache_supported: true,
-    reverse_mapping: false,
-    cache_capacity: 4096,
-    client_subnet: "",
-    fakeip_enabled: false,
-    fakeip_inet4_range: "198.18.0.1/16",
-    fakeip_inet6_range: "fc00::/18",
-  },
-  servers = ref<Server[]>([]),
+const servers = ref<Server[]>([]),
   rules = ref<Rule[]>([]),
   collections = ref<Col[]>([]),
   global = ref({ ...defaults }),
@@ -70,14 +68,23 @@ const defaults = {
   message = ref(""),
   messageType = ref<"success" | "error">("success"),
   serverForm = ref<Partial<Server> | null>(null),
-  ruleForm = ref<any | null>(null),
+  serverSaving = ref(false),
+  ruleForm = ref<DnsRuleDraft | null>(null),
   ruleSaving = ref(false),
   globalSaving = ref(false),
+  globalError = ref(""),
+  confirmReload = ref(false),
   serverOrderPending = ref(false),
   ruleOrderPending = ref(false),
   deletingServer = ref<Server | null>(null),
   deletingRule = ref<Rule | null>(null),
   deletingBusy = ref(false);
+const serverBusy = computed(
+  () => serverSaving.value || serverOrderPending.value || deletingBusy.value,
+);
+const ruleBusy = computed(
+  () => ruleSaving.value || ruleOrderPending.value || deletingBusy.value,
+);
 const {
   tableBody: serverTableBody,
   displayItems: displayServers,
@@ -86,7 +93,7 @@ const {
   keydown: serverSortKeydown,
 } = useTableRowSort(
   () => servers.value,
-  () => serverOrderPending.value,
+  () => serverBusy.value,
   reorderServers,
   isLegacyFakeIPServer,
 );
@@ -107,18 +114,6 @@ const types = [
     "hosts",
     "dhcp",
     "rcode",
-  ],
-  conditions = [
-    "domain",
-    "domain_suffix",
-    "domain_keyword",
-    "domain_regex",
-    "geosite",
-    "query_type",
-    "network",
-    "protocol",
-    "clash_mode",
-    "rule_set",
   ],
   strategies = {
     prefer_ipv4: mobilePickerLabel("优先 IPv4") ?? "prefer_ipv4",
@@ -208,27 +203,56 @@ function refreshDraft<T extends object>(draft: T, previous: T, next: T) {
   }
 }
 
-async function load() {
+async function readGlobal() {
+  const data = await request("/api/v1/dns/global");
+  if (!isDnsSettings(data))
+    throw new Error(translate("DNS 全局设置不完整，已停止保存。"));
+  return data;
+}
+
+async function load(discardDrafts = false) {
   const revision = ++loadRevision;
+  if (discardDrafts) loading.value = true;
   try {
     const [a, b, c, d] = await Promise.all([
       request("/api/v1/dns/servers"),
       request("/api/v1/dns/rules"),
-      request("/api/v1/dns/global"),
+      readGlobal(),
       request("/api/v1/collections").catch(() => []),
     ]);
     if (revision !== loadRevision) return;
-    servers.value = Array.isArray(a) ? a : [];
-    rules.value = Array.isArray(b) ? b : [];
+    if (!serverOrderPending.value) servers.value = Array.isArray(a) ? a : [];
+    if (!ruleOrderPending.value) rules.value = Array.isArray(b) ? b : [];
     collections.value = Array.isArray(d) ? d : [];
-    const next = { ...defaults, ...c };
-    const previous = saved.value ?? defaults;
-    refreshDraft(global.value, previous, next);
-    refreshDraft(mode.value, modeFields(previous), modeFields(next));
-    saved.value = next;
+    if (discardDrafts || !saved.value) {
+      global.value = { ...c };
+      mode.value = modeFields(c);
+      saved.value = c;
+      globalError.value = "";
+      return;
+    }
+    if (globalError.value) return;
+    const previous = saved.value;
+    // A background reload must not make a conflicting draft look current.
+    if (
+      !sameDnsSettings(previous, c) &&
+      (!sameDnsSettings(global.value, previous) ||
+        Object.entries(modeFields(previous)).some(
+          ([key, value]) =>
+            mode.value[key as keyof typeof mode.value] !== value,
+        ))
+    ) {
+      globalError.value = translate(
+        "DNS 设置已在其他页面更改，未保存。请重新加载后核对。",
+      );
+      return;
+    }
+    refreshDraft(global.value, previous, c);
+    refreshDraft(mode.value, modeFields(previous), modeFields(c));
+    saved.value = c;
   } catch (e: any) {
     if (revision === loadRevision)
-      show(translate("加载失败: {0}", e.message), "error");
+      globalError.value = translate("加载失败: {0}", e.message);
   } finally {
     if (revision === loadRevision) loading.value = false;
   }
@@ -272,7 +296,8 @@ function isLegacyFakeIPRule(rule: Rule) {
   );
 }
 async function saveGlobal(section: "global" | "mode") {
-  if (globalSaving.value || !saved.value) return;
+  if (globalSaving.value || !saved.value || globalError.value) return;
+  const snapshot = saved.value;
   // The endpoint replaces the whole document, even for a single-card save.
   const payload =
     section === "mode"
@@ -281,11 +306,24 @@ async function saveGlobal(section: "global" | "mode") {
   if (!payload.fakeip_enabled) payload.reverse_mapping = true;
   globalSaving.value = true;
   try {
-    await request("/api/v1/dns/global", {
+    const current = await readGlobal();
+    if (!sameDnsSettings(current, snapshot)) {
+      globalError.value = translate(
+        "DNS 设置已在其他页面更改，未保存。请重新加载后核对。",
+      );
+      return;
+    }
+    const result = await request("/api/v1/dns/global", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    if (result?.success !== true) {
+      globalError.value = translate(
+        "保存请求已完成，但无法核实结果，请重新读取",
+      );
+      return;
+    }
     Object.assign(global.value, modeFields(payload));
     if (!payload.fakeip_enabled) global.value.reverse_mapping = true;
     saved.value = payload;
@@ -296,6 +334,12 @@ async function saveGlobal(section: "global" | "mode") {
   } finally {
     globalSaving.value = false;
   }
+}
+let originalServer: Server;
+let originalRule: Rule;
+function editServer(server: Server) {
+  originalServer = server;
+  serverForm.value = { ...server };
 }
 function newServer() {
   serverForm.value = {
@@ -310,15 +354,24 @@ function newServer() {
     client_subnet: "",
   };
 }
+function serverPayload({ options_json, ...server }: Partial<Server>) {
+  const options = readDnsObject(options_json || "{}");
+  if (!options)
+    throw new Error(translate("无法读取 DNS 服务器扩展选项，已取消修改"));
+  return { ...server, options };
+}
 async function saveServer() {
-  const s = serverForm.value!;
+  const s = serverForm.value;
+  if (!s || serverBusy.value) return;
+  serverSaving.value = true;
   try {
+    if (s.id) await requireCurrentDnsRow("servers", originalServer, load);
     await request(
       s.id ? `/api/v1/dns/servers/${s.id}` : "/api/v1/dns/servers",
       {
         method: s.id ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...s, options: {} }),
+        body: JSON.stringify(serverPayload(s)),
       },
     );
     show(s.id ? translate("DNS 服务器已更新") : translate("DNS 服务器已添加"));
@@ -326,9 +379,13 @@ async function saveServer() {
     await load();
   } catch (e: any) {
     show(translate("保存失败: {0}", e.message), "error");
+  } finally {
+    serverSaving.value = false;
   }
 }
 async function addPreset() {
+  if (serverSaving.value) return;
+  serverSaving.value = true;
   const x = presets[preset.value];
   try {
     await request("/api/v1/dns/servers", {
@@ -347,6 +404,8 @@ async function addPreset() {
     await load();
   } catch (e: any) {
     show(translate("加入内置 Server 失败: {0}", e.message), "error");
+  } finally {
+    serverSaving.value = false;
   }
 }
 function removeServer(s: Server) {
@@ -359,6 +418,7 @@ async function confirmRemoveServer() {
   deletingBusy.value = true;
   deletingServer.value = null;
   try {
+    await requireCurrentDnsRow("servers", s, load);
     await request(`/api/v1/dns/servers/${s.id}`, { method: "DELETE" });
     show(translate("DNS 服务器已删除"));
     await load();
@@ -369,15 +429,21 @@ async function confirmRemoveServer() {
   }
 }
 async function toggleServer(s: Server) {
+  if (serverBusy.value) return;
+  serverSaving.value = true;
   try {
+    const body = JSON.stringify(serverPayload({ ...s, enabled: !s.enabled }));
+    await requireCurrentDnsRow("servers", s, load);
     await request(`/api/v1/dns/servers/${s.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...s, enabled: !s.enabled, options: {} }),
+      body,
     });
     await load();
   } catch (e: any) {
     show(translate("状态更新失败: {0}", e.message), "error");
+  } finally {
+    serverSaving.value = false;
   }
 }
 function swapped<T>(items: T[], index: number, direction: -1 | 1) {
@@ -387,8 +453,27 @@ function swapped<T>(items: T[], index: number, direction: -1 | 1) {
   [next[index], next[target]] = [next[target], next[index]];
   return next;
 }
+function saveOrder<T extends Server | Rule>(
+  list: "servers" | "rules",
+  previous: T[],
+  ids: number[],
+) {
+  const url = `/api/v1/dns/${list}`;
+  return verifiedReorder<T>(
+    previous,
+    ids,
+    () => request(url),
+    () =>
+      request(`${url}/reorder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(ids),
+      }),
+    sameDnsRow,
+  );
+}
 async function reorderServers(ids: number[]) {
-  if (serverOrderPending.value) return;
+  if (serverBusy.value) return;
   const previous = servers.value;
   const byID = new Map(previous.map((server) => [server.id, server]));
   if (
@@ -406,21 +491,17 @@ async function reorderServers(ids: number[]) {
   servers.value = ids.map((id) => byID.get(id)!);
   ++loadRevision;
   try {
-    await request("/api/v1/dns/servers/reorder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(ids),
-    });
+    servers.value = await saveOrder("servers", previous, ids);
   } catch (e: any) {
     servers.value = previous;
     show(translate("DNS Server 排序失败: {0}", e.message), "error");
+    void load();
   } finally {
     serverOrderPending.value = false;
-    await load();
   }
 }
 async function moveRule(index: number, direction: -1 | 1) {
-  if (ruleOrderPending.value) return;
+  if (ruleBusy.value) return;
   const target = index + direction;
   if (
     target < 0 ||
@@ -432,20 +513,23 @@ async function moveRule(index: number, direction: -1 | 1) {
   const reordered = swapped(matchingRules.value, index, direction);
   if (!reordered) return;
   let nextRuleIndex = 0;
-  const next = rules.value.map((rule) =>
+  const previous = rules.value;
+  const next = previous.map((rule) =>
     hasLegacyOutboundCondition(rule) ? rule : reordered[nextRuleIndex++],
   );
   ruleOrderPending.value = true;
   rules.value = next;
+  ++loadRevision;
   try {
-    await request("/api/v1/dns/rules/reorder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(next.map((item) => item.id)),
-    });
+    rules.value = await saveOrder(
+      "rules",
+      previous,
+      next.map((item) => item.id),
+    );
   } catch (e: any) {
+    rules.value = previous;
     show(translate("DNS 规则排序失败: {0}", e.message), "error");
-    await load();
+    void load();
   } finally {
     ruleOrderPending.value = false;
   }
@@ -457,39 +541,29 @@ function newRule() {
     disable_cache: false,
     rewrite_ttl: 0,
     client_subnet: "",
-    condition_type: "domain_suffix",
-    values: "",
+    matches: [{ type: "domain_suffix", text: "" }],
   };
 }
 function editRule(r: Rule) {
-  let type = "domain_suffix",
-    values = "";
-  try {
-    const c = JSON.parse(r.conditions_json),
-      k = Object.keys(c)[0];
-    type = k;
-    values = Array.isArray(c[k]) ? c[k].join("\n") : String(c[k]);
-  } catch {}
-  ruleForm.value = { ...r, condition_type: type, values };
+  const matches = readMatches(r.conditions_json, r.rule_type);
+  if (!matches) {
+    show(translate("无法完整编辑此 DNS 规则，已保留原配置"), "error");
+    return;
+  }
+  originalRule = r;
+  ruleForm.value = { ...r, matches };
 }
 async function saveRule() {
-  if (ruleSaving.value) return;
+  if (ruleBusy.value || !ruleForm.value) return;
   const f = ruleForm.value,
-    v = f.values
-      .split("\n")
-      .map((x: string) => x.trim())
-      .filter(Boolean),
-    c: { [k: string]: any } = {
-      [f.condition_type]:
-        f.condition_type === "clash_mode" ? v[0] || "rule" : v,
-    },
+    c = writeMatches(f.matches),
     rewriteTTL = Number(f.rewrite_ttl || 0);
   if (!f.server) {
     show(translate("请选择 DNS Server"), "error");
     return;
   }
-  if (!v.length && f.condition_type !== "clash_mode") {
-    show(translate("请填写至少一个匹配值"), "error");
+  if (!c) {
+    show(translate("请检查匹配条件是否重复、缺少匹配值或格式错误"), "error");
     return;
   }
   if (!Number.isInteger(rewriteTTL) || rewriteTTL < 0) {
@@ -498,6 +572,7 @@ async function saveRule() {
   }
   ruleSaving.value = true;
   try {
+    if (f.id) await requireCurrentDnsRow("rules", originalRule, load);
     await request(f.id ? `/api/v1/dns/rules/${f.id}` : "/api/v1/dns/rules", {
       method: f.id ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
@@ -531,6 +606,7 @@ async function confirmRemoveRule() {
   deletingBusy.value = true;
   deletingRule.value = null;
   try {
+    await requireCurrentDnsRow("rules", r, load);
     await request(`/api/v1/dns/rules/${r.id}`, { method: "DELETE" });
     show(translate("DNS 规则已删除"));
     await load();
@@ -541,19 +617,27 @@ async function confirmRemoveRule() {
   }
 }
 async function toggleRule(r: Rule) {
+  if (ruleBusy.value) return;
+  ruleSaving.value = true;
   try {
+    const conditions = readDnsObject(r.conditions_json);
+    if (!conditions)
+      throw new Error(translate("无法完整编辑此 DNS 规则，已保留原配置"));
+    await requireCurrentDnsRow("rules", r, load);
     await request(`/api/v1/dns/rules/${r.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...r,
         enabled: !r.enabled,
-        conditions: JSON.parse(r.conditions_json || "{}"),
+        conditions,
       }),
     });
     await load();
   } catch (e: any) {
     show(translate("状态更新失败: {0}", e.message), "error");
+  } finally {
+    ruleSaving.value = false;
   }
 }
 onMounted(load);
@@ -565,13 +649,26 @@ onMounted(load);
     <div v-if="loading" class="py-20 text-center">
       {{ translate("加载中...") }}
     </div>
-    <template v-else
-      ><div class="grid gap-4 lg:grid-cols-2">
+    <div
+      v-if="!loading && globalError"
+      role="alert"
+      class="flex flex-wrap items-center gap-2 text-sm text-[var(--color-error)]"
+    >
+      <span class="min-w-0 break-words">{{ globalError }}</span>
+      <button
+        class="aw-action-button aw-action-neutral"
+        @click="saved ? (confirmReload = true) : load(true)"
+      >
+        {{ translate("重新加载") }}
+      </button>
+    </div>
+    <template v-if="!loading && saved">
+      <div class="grid gap-4 lg:grid-cols-2">
         <DNSGlobalSettingsCard
           v-model="global"
           :servers="servers"
           :strategies="strategies"
-          :busy="globalSaving || !saved"
+          :busy="globalSaving || !!globalError"
           @save="saveGlobal('global')"
         />
         <DNSModeCard
@@ -579,9 +676,10 @@ onMounted(load);
           :final-server="saved?.final ?? defaults.final"
           :rules="rules"
           :servers="servers"
-          :busy="globalSaving || !saved"
+          :busy="globalSaving"
+          :save-blocked="!!globalError"
           @save="saveGlobal('mode')"
-          @changed="load"
+          @changed="load()"
           @notify="show"
         />
       </div>
@@ -605,12 +703,14 @@ onMounted(load);
             </select>
             <button
               class="aw-action-button aw-action-neutral"
+              :disabled="serverBusy"
               @click="addPreset"
             >
               {{ translate("加入内置 Server") }}
             </button>
             <button
               class="aw-action-button aw-action-neutral"
+              :disabled="serverBusy"
               @click="newServer"
             >
               <Plus :size="13" />{{ translate("新增 Server") }}
@@ -653,7 +753,7 @@ onMounted(load);
                     v-if="!isLegacyFakeIPServer(s)"
                     type="button"
                     class="aw-action-button aw-action-neutral !h-7 !w-7 touch-none select-none !px-0 cursor-grab active:cursor-grabbing"
-                    :disabled="serverOrderPending"
+                    :disabled="serverBusy"
                     :title="translate('上下拖动排序，也可使用方向键')"
                     :aria-label="translate('调整 {0} 的顺序', s.tag)"
                     @pointerdown="startServerSort($event, s)"
@@ -708,6 +808,7 @@ onMounted(load);
                     :class="
                       s.enabled ? 'aw-action-success' : 'aw-action-neutral'
                     "
+                    :disabled="serverBusy"
                     @click="toggleServer(s)"
                   >
                     {{ s.enabled ? translate("启用") : translate("停用") }}
@@ -718,11 +819,13 @@ onMounted(load);
                     <button
                       v-if="!isLegacyFakeIPServer(s)"
                       class="aw-action-button aw-action-neutral"
-                      @click="serverForm = { ...s }"
+                      :disabled="serverBusy"
+                      @click="editServer(s)"
                     >
                       {{ translate("编辑") }}</button
                     ><button
                       class="aw-action-button aw-action-danger"
+                      :disabled="serverBusy"
                       @click="removeServer(s)"
                     >
                       <Trash2 :size="13" />{{ translate("删除") }}
@@ -796,7 +899,11 @@ onMounted(load);
               }}
             </p>
           </div>
-          <button class="aw-action-button aw-action-neutral" @click="newRule">
+          <button
+            class="aw-action-button aw-action-neutral"
+            :disabled="ruleBusy"
+            @click="newRule"
+          >
             <Plus :size="13" />{{ translate("新增规则") }}
           </button>
         </header>
@@ -828,13 +935,13 @@ onMounted(load);
                 <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <OrderButtons
                     :up-disabled="
-                      ruleOrderPending ||
+                      ruleBusy ||
                       i === 0 ||
                       isLegacyFakeIPRule(r) ||
                       isLegacyFakeIPRule(matchingRules[i - 1])
                     "
                     :down-disabled="
-                      ruleOrderPending ||
+                      ruleBusy ||
                       i === matchingRules.length - 1 ||
                       isLegacyFakeIPRule(r) ||
                       isLegacyFakeIPRule(matchingRules[i + 1])
@@ -874,6 +981,7 @@ onMounted(load);
                     :class="
                       r.enabled ? 'aw-action-success' : 'aw-action-neutral'
                     "
+                    :disabled="ruleBusy"
                     @click="toggleRule(r)"
                   >
                     {{ r.enabled ? translate("启用") : translate("停用") }}
@@ -884,11 +992,13 @@ onMounted(load);
                     <button
                       v-if="!isLegacyFakeIPRule(r)"
                       class="aw-action-button aw-action-neutral"
+                      :disabled="ruleBusy"
                       @click="editRule(r)"
                     >
                       {{ translate("编辑") }}</button
                     ><button
                       class="aw-action-button aw-action-danger"
+                      :disabled="ruleBusy"
                       @click="removeRule(r)"
                     >
                       {{ translate("删除") }}
@@ -927,11 +1037,12 @@ onMounted(load);
             </tbody>
           </table>
         </div>
-      </section></template
-    >
+      </section>
+    </template>
     <DNSServerFormModal
       v-if="serverForm"
       :form="serverForm"
+      :saving="serverSaving"
       :types="types"
       :strategies="strategies"
       :detours="detours"
@@ -950,6 +1061,16 @@ onMounted(load);
       :saving="ruleSaving"
       @close="ruleForm = null"
       @save="saveRule"
+    />
+    <ConfirmDialog
+      :open="confirmReload"
+      :title="translate('重新加载')"
+      :message="translate('重新加载会放弃当前未保存修改，确认继续？')"
+      @cancel="confirmReload = false"
+      @confirm="
+        confirmReload = false;
+        load(true);
+      "
     />
     <ConfirmDialog
       :open="!!deletingServer"

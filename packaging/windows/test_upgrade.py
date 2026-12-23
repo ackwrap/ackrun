@@ -65,6 +65,8 @@ begin
   begin
     LoadStringFromFile(ExpandConstant('{app}\state'), State);
     OldState := String(State);
+    if FileExists(ExpandConstant('{app}\open-panel')) then
+      PanelSessions := '2:S-1-5-21-123';
   end;
   Result := '';
   if FileExists(ExpandConstant('{app}\fail')) and (Operation = 'service-install') and (Content = 'new') then
@@ -84,10 +86,12 @@ end;
         (cls.root / "wintun.dll").write_bytes(b"driver")
         subprocess.run([COMPILER, "/Q", "fixture.iss"], cwd=cls.root, check=True)
 
-    def run_setup(self, state="running", fail=False, blocked=False, interrupt=False, missing_backend=False):
+    def run_setup(self, state="running", fail=False, blocked=False, interrupt=False, missing_backend=False, panel_open=False):
         app = self.root / self._testMethodName
         app.mkdir()
         self.app = app
+        if panel_open:
+            (app / "open-panel").touch()
         self.panel = app / "Panel/1.2.3/ackwrap_desktop.exe"
         if state:
             (app / "state").write_text(state)
@@ -121,6 +125,12 @@ end;
     def test_fresh_install(self):
         self.assertEqual(self.run_setup(""), ["service-install new"])
 
+    def test_reopens_only_after_new_service_and_panel_are_ready(self):
+        self.assertEqual(self.run_setup(panel_open=True), [
+            "service-prepare-upgrade new", "service-install new", "service-cleanup-panels new",
+            "service-reopen-panels 2:S-1-5-21-123 new",
+        ])
+
     def test_upgrade(self):
         self.assertEqual(self.run_setup(), [
             "service-prepare-upgrade new", "service-install new", "service-cleanup-panels new",
@@ -135,7 +145,7 @@ end;
         self.assertEqual((self.app / "ackwrap.exe").read_bytes(), b"new")
 
     def test_rollback(self):
-        self.assertEqual(self.run_setup(fail=True), [
+        self.assertEqual(self.run_setup(fail=True, panel_open=True), [
             "service-prepare-upgrade new", "service-install new", "service-stop new", "service-install old",
         ])
         self.assertEqual((self.app / "ackwrap.exe").read_bytes(), b"old")

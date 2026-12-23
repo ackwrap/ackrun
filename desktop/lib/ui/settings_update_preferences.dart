@@ -14,6 +14,14 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
   final _mirror = TextEditingController();
   var _acceleration = UpdateAcceleration.direct;
 
+  bool get pending =>
+      _saving ||
+      (_saved != null &&
+          (_acceleration != _saved!.acceleration ||
+              (_acceleration == UpdateAcceleration.custom &&
+                  _mirror.text.trim().isNotEmpty &&
+                  _mirror.text.trim() != _saved!.mirror.trim())));
+
   @override
   Future<UpdateDownloadSettings> read(DesktopSettingsApi api) =>
       api.getUpdateDownloadSettings();

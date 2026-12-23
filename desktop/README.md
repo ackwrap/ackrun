@@ -58,7 +58,7 @@ The desktop follows the system language when possible and falls back to English.
 
 ## Development
 
-Use Flutter 3.50.1, Dart 3.14.0, and the Visual Studio [Desktop development with C++ workload](https://docs.flutter.dev/platform-integration/windows/setup). Initialize the pinned `acktier` submodule before resolving desktop dependencies (see [Development](../DEVELOPMENT.md)). If a local backend is needed, start it from `backend/` with a data directory free of other Ackwrap processes.
+Use Flutter 3.50.4, Dart 3.14.4, and the Visual Studio [Desktop development with C++ workload](https://docs.flutter.dev/platform-integration/windows/setup). Initialize the pinned `acktier` submodule before resolving desktop dependencies (see [Development](../DEVELOPMENT.md)). If a local backend is needed, start it from `backend/` with a data directory free of other Ackwrap processes.
 
 ```powershell
 $env:ACKWRAP_LISTEN_ADDR = '127.0.0.1:18080'

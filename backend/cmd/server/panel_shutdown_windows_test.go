@@ -72,6 +72,32 @@ func TestWindowsUninstallWaitsForServiceStop(t *testing.T) {
 	}
 }
 
+func TestRememberOnlyVerifiedInstalledWindowsPanels(t *testing.T) {
+	const root = `C:\Program Files\Ackwrap`
+	for image, want := range map[string]bool{
+		root + `\Panel\1.6.4\ackwrap_desktop.exe`: true,
+		`D:\other\ackwrap_desktop.exe`:            false,
+	} {
+		remembered := false
+		ops := windowsPanelProcessOps{
+			openProcess: func(uint32, bool, uint32) (windows.Handle, error) { return 1, nil },
+			closeHandle: func(windows.Handle) error { return nil },
+			imageName:   func(windows.Handle) (string, error) { return image, nil },
+			beforeQuit:  func(pid uint32) { remembered = pid == 42 },
+			requestQuit: func(uint32) error {
+				if !remembered {
+					t.Fatal("panel not recorded before quit")
+				}
+				return nil
+			},
+			waitExit: func(windows.Handle, uint32) (uint32, error) { return windows.WAIT_OBJECT_0, nil },
+		}
+		if err := stopWindowsPanelWithOps(root, 42, ops); err != nil || remembered != want {
+			t.Fatalf("remembered=%t want=%t err=%v", remembered, want, err)
+		}
+	}
+}
+
 func TestStopWindowsPanelDefersTerminateAccessUntilTimeout(t *testing.T) {
 	const root = "C:\\Program Files\\Ackwrap"
 	const inspectAccess = windows.PROCESS_QUERY_LIMITED_INFORMATION

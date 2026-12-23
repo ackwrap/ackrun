@@ -23,6 +23,7 @@ const props = defineProps<{
   rules: RouteRule[];
   subscriptions: RouteRuleSubscription[];
   sorting: boolean;
+  saving: boolean;
   strategyLoadingId: number | null;
 }>();
 const emit = defineEmits<{
@@ -42,7 +43,7 @@ const emit = defineEmits<{
 }>();
 const { tableBody, displayRules, draggingId, start, keydown } = useRuleSort(
   () => props.rules,
-  () => props.sorting,
+  () => props.sorting || props.saving,
   (ids) => emit("reorder", ids),
 );
 
@@ -179,7 +180,7 @@ function actionLabel(rule: RouteRule) {
     </p>
     <div
       class="rule-list-wrap aw-data-table-wrap aw-mobile-table-wrap mt-4"
-      :aria-busy="sorting"
+      :aria-busy="sorting || saving"
     >
       <table
         class="rule-list-table aw-data-table aw-fold-table aw-with-lead aw-with-metric sm:min-w-[1040px] sm:table-fixed"
@@ -232,7 +233,7 @@ function actionLabel(rule: RouteRule) {
                   v-if="!isAdBlock(r) && !isFinalStrategy(r)"
                   type="button"
                   class="aw-action-button aw-action-neutral !h-7 !w-7 touch-none select-none !px-0 cursor-grab active:cursor-grabbing"
-                  :disabled="sorting"
+                  :disabled="sorting || saving"
                   :title="translate('上下拖动排序，也可使用方向键')"
                   :aria-label="translate('调整 {0} 的顺序', r.name)"
                   @pointerdown="start($event, r)"
@@ -289,7 +290,9 @@ function actionLabel(rule: RouteRule) {
               <button
                 class="aw-action-button"
                 :class="r.enabled ? 'aw-action-success' : 'aw-action-neutral'"
-                :disabled="isAdBlock(r) || isFinalStrategy(r)"
+                :disabled="
+                  sorting || saving || isAdBlock(r) || isFinalStrategy(r)
+                "
                 :title="statusToggleTitle(r)"
                 @click="$emit('toggle', r)"
               >
@@ -301,6 +304,7 @@ function actionLabel(rule: RouteRule) {
                 <button
                   v-if="!r.is_system || isFinalStrategy(r)"
                   class="aw-action-button aw-action-neutral"
+                  :disabled="sorting || saving"
                   @click="$emit('edit', r)"
                 >
                   <Edit3 :size="13" />{{ translate("编辑") }}
@@ -312,7 +316,7 @@ function actionLabel(rule: RouteRule) {
                     !isFinalStrategy(r)
                   "
                   class="aw-action-button aw-action-neutral"
-                  :disabled="strategyLoadingId !== null"
+                  :disabled="sorting || saving || strategyLoadingId !== null"
                   @click="$emit('editStrategy', r)"
                 >
                   <RefreshCw
@@ -325,6 +329,7 @@ function actionLabel(rule: RouteRule) {
                 <button
                   v-if="!r.is_system"
                   class="aw-action-button aw-action-danger"
+                  :disabled="sorting || saving"
                   @click="$emit('remove', r)"
                 >
                   <Trash2 :size="13" />{{ translate("删除") }}

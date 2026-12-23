@@ -90,21 +90,35 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
       const LinearProgressIndicator(),
       Text(strings.aiLocalScanBusy),
     ],
-    if (_tab != _Tab.overview && (_localServer || _localScanning))
+    if (!_localReportReady ||
+        (_tab != _Tab.overview && (_localServer || _localScanning)))
       Wrap(
         spacing: 8,
         runSpacing: 6,
-        children: [if (_localServer) _serverScanButton(), _stopScanButton()],
+        children: [
+          if (!_localReportReady && !_localScanning)
+            _aiAction(
+              key: const ValueKey('ai-local-sessions-scan'),
+              label: strings.aiLocalSessionsScan,
+              icon: Icons.refresh_rounded,
+              onPressed: _localBusy ? null : _refreshLocalSessions,
+            ),
+          if (_localServer || (available && _tab == _Tab.overview))
+            _serverScanButton(),
+          _stopScanButton(),
+        ],
       ),
   ];
 
   Future<void> _saveLocalPreferences(LocalPreferences next) async {
-    if (_localSaving) return;
+    if (_localBusy || !_localPrefsReady) return;
+    final stamp = _localGeneration;
     _updateState(() => _localSaving = true);
     final file = _localPreferenceFile;
     try {
       await next.write(file);
       if (!mounted ||
+          stamp != _localGeneration ||
           !_localSessionsEnabled ||
           file?.path != _localPreferenceFile?.path) {
         return;
@@ -115,7 +129,9 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
         if (_localError == strings.aiLocalPrefFailed) _localError = null;
       });
     } catch (_) {
-      if (mounted) _updateState(() => _localError = strings.aiLocalPrefFailed);
+      if (mounted && stamp == _localGeneration) {
+        _updateState(() => _localError = strings.aiLocalPrefFailed);
+      }
     } finally {
       if (mounted) _updateState(() => _localSaving = false);
     }
@@ -128,7 +144,7 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
   ) {
     Widget button(String label, LocalView view) => TextButton(
       key: ValueKey('ai-local-mark-${view.name}'),
-      onPressed: _localSaving
+      onPressed: _localSaving || !_localPrefsReady
           ? null
           : () {
               Navigator.pop(dialog);
@@ -228,7 +244,7 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
     return InkWell(
       key: ValueKey('ai-local-finding-${item.client}-${item.sessionId}'),
       borderRadius: BorderRadius.circular(t.radiusSmall),
-      onTap: () => _showLocalSessionPreview(item),
+      onTap: _localBusy ? null : () => _showLocalSessionPreview(item),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
@@ -313,7 +329,7 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
           label: strings.aiLocalRules,
           key: const ValueKey('ai-local-rules'),
           icon: Icons.tune_rounded,
-          onPressed: _localSaving ? null : _editPolicy,
+          onPressed: _localBusy || !_localPrefsReady ? null : _editPolicy,
         ),
         _aiAction(
           label: strings.aiLocalOverviewSessions,
@@ -323,7 +339,7 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
         _aiAction(
           label: strings.aiLocalSessionsScan,
           icon: Icons.refresh_rounded,
-          onPressed: _localScanning ? null : _refreshLocalSessions,
+          onPressed: _localBusy ? null : _refreshLocalSessions,
         ),
       ],
       child: pending.isEmpty

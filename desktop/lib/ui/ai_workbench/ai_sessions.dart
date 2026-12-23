@@ -92,17 +92,24 @@ extension _ConversationReports on _AiWorkbenchPageState {
 
   void _resetLocalSessions() {
     _localReport.cancel();
-    _localSummaries.clear();
+    _clearLocalReport();
     _localGeneration++;
     _localSessionsEnabled = false;
     _localScanning = false;
     _localServer = false;
     _localError = null;
     _localSessionsQuery = '';
+    _localPrefs = const LocalPreferences();
+    _localPrefsReady = false;
+  }
+
+  void _clearLocalReport() {
+    _localReportReady = false;
+    _localSummaries.clear();
     _localSessionsItems = const [];
+    if (_localSessionsBucket != null) _localSessionsQuery = '';
     _localSessionsBucket = null;
     _insights = LocalInsights.analyze(const [], const LocalPreferences());
-    _localPrefs = const LocalPreferences();
   }
 
   File? get _localPreferenceFile {
@@ -117,27 +124,30 @@ extension _ConversationReports on _AiWorkbenchPageState {
       _resetLocalSessions();
       _localSessionsEnabled = enabled;
       _localServer = enabled && server;
-      if (enabled) {
-        try {
-          _localPrefs = LocalPreferences.read(_localPreferenceFile);
-        } catch (_) {
-          _localError = strings.aiLocalPrefFailed;
-        }
-      }
     });
     if (enabled) unawaited(_scanRecords());
   }
 
   void _refreshLocalSessions() {
-    if (_localSessionsEnabled && !_localScanning) {
-      _updateState(() => _localError = null);
+    if (_localSessionsEnabled && !_localBusy) {
       unawaited(_scanRecords());
     }
   }
 
   Future<void> _scanRecords() async {
     final stamp = ++_localGeneration;
-    _updateState(() => _localScanning = true);
+    _updateState(() {
+      _localScanning = true;
+      _localError = null;
+      try {
+        _localPrefs = LocalPreferences.read(_localPreferenceFile);
+        _localPrefsReady = true;
+        _insights = LocalInsights.analyze(_localSessionsItems, _localPrefs);
+      } catch (_) {
+        _localPrefsReady = false;
+        _localError = strings.aiLocalPrefFailed;
+      }
+    });
     try {
       final untitled = strings.aiSessionUntitled;
       final home = _nativeIntegrator.homeDirectoryOverride;
@@ -170,10 +180,14 @@ extension _ConversationReports on _AiWorkbenchPageState {
           _localSessionsBucket = null;
         }
         _insights = LocalInsights.analyze(parsed, _localPrefs);
+        _localReportReady = true;
       });
     } catch (_) {
       if (mounted && stamp == _localGeneration) {
-        _updateState(() => _localError = strings.aiLocalScanFailed);
+        _updateState(() {
+          _clearLocalReport();
+          _localError = strings.aiLocalScanFailed;
+        });
       }
     } finally {
       if (mounted && stamp == _localGeneration) {
@@ -191,6 +205,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
   }
 
   Future<void> _showLocalSessionPreview(AiLocalSessionEntry item) async {
+    if (_localBusy || !_localReportReady) return;
     final stamp = _localGeneration;
     final preview = ++_previewRevision;
     var messages = item.previewMessages;
@@ -393,7 +408,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
       _localSessionsQuery = q;
       _localSessionsBucket = null;
     }),
-    onRefresh: _refreshLocalSessions,
+    onRefresh: _localBusy ? null : _refreshLocalSessions,
     onCopyId: (id) => _copy(id, strings.aiSessionIdCopied),
     onPreview: _showLocalSessionPreview,
   );
@@ -934,7 +949,7 @@ class _AiLocalSessionsCard extends StatefulWidget {
   final AiLocalUsageBucket? bucket;
   final ValueChanged<bool> onToggle;
   final ValueChanged<String> onQueryChanged;
-  final VoidCallback onRefresh;
+  final VoidCallback? onRefresh;
   final ValueChanged<String> onCopyId;
   final ValueChanged<AiLocalSessionEntry> onPreview;
 
@@ -1088,7 +1103,9 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                 InkWell(
                   key: ValueKey('ai-local-session-${item.sessionId}'),
                   borderRadius: BorderRadius.circular(t.radiusSmall),
-                  onTap: () => widget.onPreview(item),
+                  onTap: widget.onRefresh == null
+                      ? null
+                      : () => widget.onPreview(item),
                   child: Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(

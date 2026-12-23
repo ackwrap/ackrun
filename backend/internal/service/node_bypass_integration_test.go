@@ -20,6 +20,11 @@ import (
 // DNS, real node credentials, host routing changes or a TUN device.
 func nodeBypassTestDNS(t *testing.T) string {
 	t.Helper()
+	return localTestDNS(t, "192.0.2.25", "2001:db8::25")
+}
+
+func localTestDNS(t *testing.T, ipv4, ipv6 string) string {
+	t.Helper()
 	listener, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -44,9 +49,9 @@ func nodeBypassTestDNS(t *testing.T) string {
 			header := dnsmessage.ResourceHeader{Name: question.Name, Class: dnsmessage.ClassINET, Type: question.Type, TTL: 30}
 			switch question.Type {
 			case dnsmessage.TypeA:
-				response.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AResource{A: [4]byte{192, 0, 2, 25}}}}
+				response.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AResource{A: netip.MustParseAddr(ipv4).As4()}}}
 			case dnsmessage.TypeAAAA:
-				response.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AAAAResource{AAAA: netip.MustParseAddr("2001:db8::25").As16()}}}
+				response.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AAAAResource{AAAA: netip.MustParseAddr(ipv6).As16()}}}
 			}
 			packet, err := response.Pack()
 			if err == nil {

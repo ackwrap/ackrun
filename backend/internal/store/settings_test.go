@@ -286,6 +286,27 @@ func TestMigrateDNSIndependentCacheAcrossCoreModes(t *testing.T) {
 	}
 }
 
+func TestUpdatePreferencesRollBackTogether(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.db.Exec(`CREATE TRIGGER fail_second_preference BEFORE INSERT ON app_settings
+		WHEN NEW.key LIKE 'update.%' AND EXISTS(SELECT 1 FROM app_settings WHERE key LIKE 'update.%')
+		BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	err = s.SetUpdateSettings(&model.UpdateSettings{Acceleration: "custom", CustomMirrorURL: "https://example.invalid"})
+	if err == nil {
+		t.Fatal("expected a write failure")
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM app_settings WHERE key LIKE 'update.%'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("partial preferences persisted: %d, %v", count, err)
+	}
+}
+
 func TestUpdateSettingsDefaultsToGHProxyAndPreservesCustomMirror(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "ackwrap.db"))
 	if err != nil {

@@ -9,24 +9,16 @@ import AppUpdatePanel from "../settings/AppUpdatePanel.vue";
 defineProps<{ disabled: boolean }>();
 const emit = defineEmits<{
   notify: [message: string, type?: "success" | "error" | "info"];
-  busy: [value: boolean];
 }>();
 const open = ref(false);
-const updating = ref(false);
 
 function close() {
   open.value = false;
-  setUpdating(false);
-}
-
-function setUpdating(value: boolean) {
-  updating.value = value;
-  emit("busy", value);
 }
 </script>
 
 <template>
-  <Button :disabled="disabled || updating" @click="open = true">
+  <Button :disabled="disabled" @click="open = true">
     <Download :size="14" />{{ translate("检查更新") }}
   </Button>
   <Modal
@@ -39,7 +31,6 @@ function setUpdating(value: boolean) {
       compact
       :disabled="disabled"
       @notify="(message, type) => emit('notify', message, type)"
-      @busy="setUpdating"
     />
     <template #footer>
       <Button @click="close">{{ translate("关闭") }}</Button>

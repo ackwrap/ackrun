@@ -1,5 +1,5 @@
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../ackwrap_api.dart' show ApiException;
 import 'workspace_page_insets.dart';
@@ -92,6 +92,7 @@ class AdvancedEditDialog<T> extends StatefulWidget {
     required this.content,
     required this.submit,
     required this.active,
+    this.validate,
     this.label,
     this.canSubmit = true,
     this.variant = AckwrapButtonVariant.primary,
@@ -104,6 +105,7 @@ class AdvancedEditDialog<T> extends StatefulWidget {
   final Widget Function(bool saving) content;
   final Future<T> Function() submit;
   final bool Function() active;
+  final bool Function()? validate;
   final bool canSubmit;
   final AckwrapButtonVariant variant;
   final AckwrapDialogSize size;
@@ -119,6 +121,10 @@ class _AdvancedEditDialogState<T> extends State<AdvancedEditDialog<T>> {
 
   Future<void> _submit() async {
     if (_saving || !widget.canSubmit || !widget.active()) return;
+    if (widget.validate?.call() == false) {
+      setState(() => _error = null);
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;

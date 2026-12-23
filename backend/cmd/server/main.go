@@ -103,6 +103,8 @@ func main() {
 		err = printServiceToken()
 	case len(os.Args) == 2 && os.Args[1] == "--system-service":
 		err = runSystemService(ctx)
+	case len(os.Args) == 3 && os.Args[1] == "service-reopen-panels":
+		err = manageSystemService(os.Args[1])
 	case len(os.Args) == 2 && (os.Args[1] == "service-install" ||
 		os.Args[1] == "service-prepare-upgrade" || os.Args[1] == "service-cleanup-panels" ||
 		os.Args[1] == "service-stop" || os.Args[1] == "service-remove"):

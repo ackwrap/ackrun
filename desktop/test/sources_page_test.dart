@@ -5,7 +5,7 @@ import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/source_nodes.dart';
 import 'package:ackwrap_desktop/ui/sources_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -419,7 +419,7 @@ void main() {
       expect(find.text('未命名节点'), findsOneWidget);
       expect(find.textContaining(_fakeNodeAddress), findsNothing);
 
-      await _tap(tester, find.byTooltip('下一页'));
+      await _tap(tester, _byTooltip('下一页'));
       expect(api.nodeReads.last.offset, 50);
       expect(find.text('第 2 / 2 页'), findsOneWidget);
       expect(find.text('Fixture 51'), findsOneWidget);
@@ -526,7 +526,7 @@ void main() {
     expect(find.text('全部协议'), findsOneWidget);
     expect(find.text('本地订阅导入'), findsNothing);
 
-    await _tap(tester, find.byTooltip('下一页'));
+    await _tap(tester, _byTooltip('下一页'));
     expect(queries.last['offset'], '50');
     await _choose(tester, 'node-filter-subscription', 'Fixture group');
     expect(queries.last, {
@@ -1292,6 +1292,13 @@ class _SourceTestHostState extends State<_SourceTestHost> {
     ],
   );
 }
+
+Finder _byTooltip(String message) => find.byWidgetPredicate(
+  (widget) =>
+      (widget is Tooltip &&
+          (widget.message ?? widget.richMessage?.toPlainText()) == message) ||
+      (widget is RawTooltip && widget.semanticsTooltip == message),
+);
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
+import { ref } from "vue";
+import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import {
   Cloud,
   Edit3,
@@ -12,7 +14,8 @@ import {
 import Modal from "@/components/ui/Modal.vue";
 import type { RouteRuleSubscription } from "@/services/types";
 
-defineProps<{ item: RouteRuleSubscription }>();
+defineProps<{ item: RouteRuleSubscription; saving: boolean }>();
+const confirmingRemoval = ref(false);
 defineEmits<{
   close: [];
   createRule: [RouteRuleSubscription, string];
@@ -25,7 +28,13 @@ defineEmits<{
 </script>
 
 <template>
-  <Modal :open="true" :title="item.name" size="lg" @close="$emit('close')">
+  <Modal
+    :open="true"
+    :title="item.name"
+    size="lg"
+    :closable="!saving"
+    @close="$emit('close')"
+  >
     <template #title>
       <span class="flex items-center gap-2"
         ><Cloud :size="18" />{{ item.name }}</span
@@ -56,7 +65,7 @@ defineEmits<{
       </p>
     </div>
 
-    <div class="grid gap-3 sm:grid-cols-3">
+    <fieldset :disabled="saving" class="grid min-w-0 gap-3 sm:grid-cols-3">
       <section
         class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
       >
@@ -120,12 +129,24 @@ defineEmits<{
           </button>
           <button
             class="aw-action-button aw-action-danger w-full"
-            @click="$emit('remove', item)"
+            @click="confirmingRemoval = true"
           >
             <Trash2 :size="13" />{{ translate("删除订阅") }}
           </button>
         </div>
       </section>
-    </div>
+    </fieldset>
   </Modal>
+  <ConfirmDialog
+    :open="confirmingRemoval"
+    :title="translate('删除订阅')"
+    :message="translate('确定删除订阅「{0}」？', item.name)"
+    above-modal
+    danger
+    @cancel="confirmingRemoval = false"
+    @confirm="
+      confirmingRemoval = false;
+      $emit('remove', item);
+    "
+  />
 </template>

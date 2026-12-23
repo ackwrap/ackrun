@@ -31,10 +31,12 @@ class _UpdateStatusCard extends StatefulWidget {
     super.key,
     required this.api,
     this.checkOnOpen = false,
+    this.preferencesPending,
   });
 
   final DesktopSettingsApi? api;
   final bool checkOnOpen;
+  final bool Function()? preferencesPending;
 
   @override
   State<_UpdateStatusCard> createState() => _UpdateStatusCardState();
@@ -52,6 +54,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
   bool _submitting = false;
   bool _installed = false;
   bool _delayed = false;
+  int _idleReads = 0;
   var _reading = false;
   var _checking = false;
   var _checked = false;
@@ -85,7 +88,12 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
   @override
   void initState() {
     super.initState();
-    unawaited(widget.checkOnOpen ? _check() : _readStatus());
+    unawaited(_initialize());
+  }
+
+  Future<void> _initialize() async {
+    await _readStatus();
+    if (mounted && widget.checkOnOpen && _canCheck) await _check();
   }
 
   @override
@@ -108,14 +116,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     // including installs already in progress when this page was opened.
     _verificationTimer ??= Timer(const Duration(seconds: 90), () {
       if (!mounted) return;
-      setState(() {
-        if (_submitting || _observed?.updating == true) {
-          _delayed = true;
-        } else {
-          _finishInstall(notice: strings.appUpdateUnconfirmed);
-        }
-      });
-      _scheduleStatusRead();
+      setState(() => _delayed = true);
     });
     _statusTimer = Timer(const Duration(seconds: 3), _readStatus);
   }
@@ -140,6 +141,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         }
         _observed = value;
         _statusUnavailable = false;
+        if (value.updating) _idleReads = 0;
         final target = _targetVersion;
         if (!_submitting && target != null && !value.updating) {
           if (value.version == target && !value.failed) {
@@ -148,7 +150,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
             _finishInstall();
           } else if (mobile) {
             _finishInstall(notice: strings.appUpdateInstallerLaunched);
-          } else if (_delayed) {
+          } else if (++_idleReads >= 3) {
             _finishInstall(notice: strings.appUpdateUnconfirmed);
           }
         } else if (target == null && !value.updating) {
@@ -156,6 +158,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         }
       });
     } catch (_) {
+      _idleReads = 0;
       if (mounted) setState(() => _statusUnavailable = true);
     } finally {
       if (mounted) {
@@ -183,7 +186,12 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         _statusUnavailable = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _checkFailed = true);
+      if (mounted) {
+        setState(() {
+          _release = null;
+          _checkFailed = true;
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -209,6 +217,10 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     final api = widget.api;
     final release = _release;
     if (!_canInstall || api == null || release == null) return;
+    if (widget.preferencesPending?.call() == true) {
+      AckwrapToastHost.show(context, strings.updatePreferencesPending);
+      return;
+    }
     final mobile = SystemVpnScope.maybeOf(context) != null;
     final confirmed = await _dialogs.show<bool>(
       context,
@@ -217,7 +229,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         content: Text(
           mobile
               ? strings.appUpdateConfirmBodyMobile
-              : release.desktopInstaller
+              : release.desktopInstaller == true
               ? strings.appUpdateConfirmBodyDesktop
               : strings.appUpdateConfirmBody,
         ),
@@ -241,22 +253,39 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     if (!mounted ||
         confirmed != true ||
         !_canInstall ||
+        widget.preferencesPending?.call() == true ||
         !identical(api, widget.api) ||
         release != _release) {
       return;
     }
     setState(() {
       _submitting = true;
+      _idleReads = 0;
       _targetVersion = release.latest;
       _installNotice = null;
     });
     _scheduleStatusRead();
     try {
-      final target = await api.installAppUpdate();
+      final target = await api.installAppUpdate(release.latest);
       if (mounted) setState(() => _targetVersion = target);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(() => _installNotice = strings.couldNotConfirmThatUpdateHas);
+        setState(() {
+          if (error is ApiException &&
+              error.code != 'APP_UPDATE_IN_PROGRESS' &&
+              ((error.code?.startsWith('APP_UPDATE_') ?? false) ||
+                  (error.statusCode != null &&
+                      error.statusCode! >= 400 &&
+                      error.statusCode! < 500))) {
+            _finishInstall(
+              notice: error.code == 'APP_UPDATE_VERSION_CHANGED'
+                  ? strings.updateVersionChanged
+                  : strings.lastUpdateInstallationFailed,
+            );
+          } else {
+            _installNotice = strings.couldNotConfirmThatUpdateHas;
+          }
+        });
       }
     } finally {
       if (mounted) {
@@ -294,7 +323,8 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         _statusUnavailable;
     final message = switch (phase) {
       _UpdatePhase.checkError => strings.canNotCheckUpdateTryAgain,
-      _UpdatePhase.installError => strings.lastUpdateInstallationFailed,
+      _UpdatePhase.installError =>
+        _installNotice ?? strings.lastUpdateInstallationFailed,
       _UpdatePhase.installing when _delayed => strings.appUpdateDelayed,
       _ when _statusUnavailable =>
         _installing
@@ -326,7 +356,10 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _UpdateHeader(phase: phase, desktop: release?.desktopInstaller),
+          _UpdateHeader(
+            phase: phase,
+            desktop: release?.desktopInstaller ?? observed?.desktop,
+          ),
           const SizedBox(height: 24),
           AckwrapFormColumns(
             columns: 2,
@@ -336,7 +369,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
                 title: strings.currentVersion,
                 version: observed?.version,
                 detail: release == null
-                    ? (observed == null ? strings.waitingForCheck : '/')
+                    ? (observed?.system ?? strings.waitingForCheck)
                     : '${release.platform} / ${release.architecture}',
               ),
               _UpdateVersionTile(

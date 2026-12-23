@@ -102,6 +102,7 @@ var
   RemoveLocalData: Boolean;
   Upgrading, BackendSaved, DriverSaved, PanelSaved, DriverInstalled, StartedNew: Boolean;
   OldState: String;
+  PanelSessions: String;
   PanelGuard: THandle;
 
 function UpgradePrepared: Boolean;
@@ -128,7 +129,11 @@ begin
         ewWaitUntilTerminated, ExitCode, Output) then
     begin
       if (Operation = 'service-prepare-upgrade') and (GetArrayLength(Output.StdOut) > 0) then
+      begin
         OldState := Trim(Output.StdOut[0]);
+        if GetArrayLength(Output.StdOut) > 1 then
+          PanelSessions := Trim(Output.StdOut[1]);
+      end;
       if ExitCode = 0 then
         Exit;
       if (Operation = 'service-install') and (ExitCode = 2) then

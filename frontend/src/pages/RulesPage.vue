@@ -21,6 +21,8 @@ import type {
 import GeoDatabaseSection from "./rules/GeoDatabaseSection.vue";
 import RuleListSection from "./rules/RuleListSection.vue";
 import { isFixedRouteRule } from "./rules/useRuleSort";
+import { sameRuleSnapshot } from "./rules/ruleSnapshot";
+import { verifiedReorder } from "@/services/verifiedReorder";
 import RouteRuleFormModal from "./rules/RouteRuleFormModal.vue";
 import NewRuleStrategyModal from "./rules/NewRuleStrategyModal.vue";
 import RouteRuleImportModal from "./rules/RouteRuleImportModal.vue";
@@ -47,6 +49,10 @@ const rules = ref<RouteRule[]>([]),
   subscriptions = ref<RouteRuleSubscription[]>([]),
   geoAssets = ref<GeoAsset[]>([]),
   loading = ref(true),
+  loadError = ref(""),
+  rulesReady = ref(false),
+  subscriptionsReady = ref(false),
+  geoReady = ref(false),
   message = ref(""),
   messageType = ref<"success" | "error">("success"),
   pending = ref<RouteRule | null>(null),
@@ -62,6 +68,7 @@ const rules = ref<RouteRule[]>([]),
   invert = ref(false),
   subEdit = ref<RouteRuleSubscription | null>(null),
   subFormOpen = ref(false),
+  subSaving = ref(false),
   sub = ref({
     name: "",
     enabled: true,
@@ -84,6 +91,7 @@ const rules = ref<RouteRule[]>([]),
   importing = ref(false);
 let poll: number | undefined;
 let loadVersion = 0;
+let previewVersion = 0;
 const show = (s: string, t: "success" | "error" = "success") => {
     message.value = s;
     messageType.value = t;
@@ -119,22 +127,30 @@ const show = (s: string, t: "success" | "error" = "success") => {
   );
 async function load() {
   const version = ++loadVersion;
-  try {
-    const result = await Promise.all([
-      api.getRouteRules(),
-      api.getRouteRuleSubscriptions(),
-      api.getGeoAssets(),
-    ]);
-    if (version !== loadVersion) return;
-    if (!ruleOrderSaving.value) rules.value = result[0];
-    subscriptions.value = result[1];
-    geoAssets.value = result[2];
-  } catch (e: any) {
-    if (version !== loadVersion) return;
-    show(translate("规则加载失败: {0}", e.message), "error");
-  } finally {
-    if (version === loadVersion) loading.value = false;
+  const [routeResult, subscriptionResult, geoResult] = await Promise.allSettled(
+    [api.getRouteRules(), api.getRouteRuleSubscriptions(), api.getGeoAssets()],
+  );
+  if (version !== loadVersion) return;
+  if (!ruleOrderSaving.value) {
+    rulesReady.value = routeResult.status === "fulfilled";
+    rules.value = routeResult.status === "fulfilled" ? routeResult.value : [];
   }
+  subscriptionsReady.value = subscriptionResult.status === "fulfilled";
+  subscriptions.value =
+    subscriptionResult.status === "fulfilled" ? subscriptionResult.value : [];
+  geoReady.value = geoResult.status === "fulfilled";
+  geoAssets.value = geoResult.status === "fulfilled" ? geoResult.value : [];
+  const failure = [routeResult, subscriptionResult, geoResult].find(
+    (r) => r.status === "rejected",
+  );
+  loadError.value =
+    failure?.status === "rejected"
+      ? translate(
+          "规则加载失败: {0}",
+          failure.reason?.message || translate("请求失败"),
+        )
+      : "";
+  loading.value = false;
 }
 function resetRule() {
   editing.value = null;
@@ -177,6 +193,20 @@ function editRule(r: RouteRule) {
   invert.value = r.invert;
   formOpen.value = true;
 }
+async function requireCurrentRule(expected: RouteRule) {
+  const current = (await api.getRouteRules()) ?? [];
+  if (
+    !sameRuleSnapshot(
+      expected,
+      current.find((r) => r.id === expected.id),
+    )
+  ) {
+    await load();
+    throw new Error(
+      translate("规则已更改或删除，操作已取消。请重新打开规则核对。"),
+    );
+  }
+}
 async function saveRule() {
   if (ruleSaving.value) return;
   if (!name.value.trim()) return show(translate("请填写规则名称"), "error");
@@ -208,8 +238,10 @@ async function saveRule() {
       beginNewRuleStrategy({ ...body, enabled: requestedEnabled });
       return;
     }
-    const saved = editing.value
-      ? await api.updateRouteRule(editing.value.id, body)
+    const existing = editing.value;
+    if (existing) await requireCurrentRule(existing);
+    const saved = existing
+      ? await api.updateRouteRule(existing.id, body)
       : await api.createRouteRule(body);
     show(
       isFinalStrategyRule(editing.value)
@@ -300,6 +332,7 @@ async function saveRuleStrategy(payload: StrategyCollectionRequest) {
   strategySaving.value = true;
   strategyError.value = "";
   try {
+    await requireCurrentRule(strategyRule.value);
     const current = ruleStrategy.value.collection;
     if (current) await api.updateProxyCollection(current.id, payload);
     else
@@ -323,15 +356,10 @@ async function saveRuleStrategy(payload: StrategyCollectionRequest) {
   }
 }
 async function toggleRule(r: RouteRule) {
-  if (
-    r.system_key === "ad_block" ||
-    r.system_key === "global_direct" ||
-    ["fallback", "final"].includes(r.rule_type) ||
-    (r.is_system &&
-      [translate("广告拦截"), translate("全球直连")].includes(r.name))
-  )
-    return;
+  if (isFixedRouteRule(r) || ruleSaving.value || ruleOrderSaving.value) return;
+  ruleSaving.value = true;
   try {
+    await requireCurrentRule(r);
     await api.updateRouteRule(r.id, {
       name: r.name,
       enabled: !r.enabled,
@@ -345,21 +373,28 @@ async function toggleRule(r: RouteRule) {
     await load();
   } catch (e: any) {
     show(translate("规则状态更新失败: {0}", e.message), "error");
+  } finally {
+    ruleSaving.value = false;
   }
 }
 async function removeRule() {
-  if (!pending.value) return;
+  const target = pending.value;
+  if (!target || ruleSaving.value || ruleOrderSaving.value) return;
+  pending.value = null;
+  ruleSaving.value = true;
   try {
-    await api.deleteRouteRule(pending.value.id);
+    await requireCurrentRule(target);
+    await api.deleteRouteRule(target.id);
     show(translate("规则已删除，将自动应用"));
-    pending.value = null;
     await load();
   } catch (e: any) {
     show(translate("规则删除失败: {0}", e.message), "error");
+  } finally {
+    ruleSaving.value = false;
   }
 }
 async function reorderRules(ids: number[]) {
-  if (ruleOrderSaving.value) return;
+  if (ruleOrderSaving.value || ruleSaving.value) return;
   const previous = rules.value;
   const byID = new Map(previous.map((rule) => [rule.id, rule]));
   if (
@@ -376,14 +411,20 @@ async function reorderRules(ids: number[]) {
   rules.value = ids.map((id) => byID.get(id)!);
   ++loadVersion;
   try {
-    await api.reorderRouteRules(ids);
+    rules.value = await verifiedReorder(
+      previous,
+      ids,
+      api.getRouteRules,
+      () => api.reorderRouteRules(ids),
+      sameRuleSnapshot,
+    );
     show(translate("规则顺序已保存"));
   } catch (e: any) {
     rules.value = previous;
     show(translate("规则排序失败: {0}", e.message), "error");
+    void load();
   } finally {
     ruleOrderSaving.value = false;
-    await load();
   }
 }
 async function shareRules() {
@@ -437,6 +478,7 @@ function resetSub() {
   referenceOutbound.value = "proxy";
 }
 function addSub() {
+  ++previewVersion;
   resetSub();
   subFormOpen.value = true;
 }
@@ -461,38 +503,41 @@ function editSub(x: RouteRuleSubscription) {
   subFormOpen.value = true;
 }
 async function saveSub() {
+  if (subSaving.value || !subFormOpen.value) return;
+  subSaving.value = true;
+  let created: RouteRuleSubscription | undefined;
   try {
-    let generatedRule: RouteRuleRequest | null = null;
     if (subEdit.value)
       await api.updateRouteRuleSubscription(subEdit.value.id, sub.value);
-    else {
-      const x = await api.createRouteRuleSubscription(sub.value);
-      if (generate.value) {
-        const body: RouteRuleRequest = {
-          name: x.name,
-          enabled: x.enabled,
-          priority: 0,
-          rule_type: "rule_set",
-          values: [x.tag],
-          outbound: referenceOutbound.value,
-          invert: false,
-        };
-        if (body.outbound === "proxy") generatedRule = body;
-        else await api.createRouteRule(body);
-      }
+    else created = await api.createRouteRuleSubscription(sub.value);
+    if (created && generate.value) {
+      const body = referenceRule(created, referenceOutbound.value);
+      if (body.outbound === "proxy") beginNewRuleStrategy(body);
+      else await api.createRouteRule(body);
     }
-    show(
-      subEdit.value ? translate("规则订阅已更新") : translate("规则订阅已添加"),
-    );
-    subFormOpen.value = false;
-    resetSub();
-    await load();
-    if (generatedRule) beginNewRuleStrategy(generatedRule);
+    closeSubForm();
+    show(created ? translate("规则订阅已添加") : translate("规则订阅已更新"));
   } catch (e: any) {
-    show(translate("规则订阅保存失败: {0}", e.message), "error");
+    if (created) {
+      closeSubForm();
+      actions.value = created;
+      show(
+        translate(
+          "订阅已添加，引用规则创建失败。请在订阅操作中重新生成引用规则。",
+        ),
+        "error",
+      );
+    } else {
+      show(translate("规则订阅保存失败: {0}", e.message), "error");
+    }
+  } finally {
+    if (!subFormOpen.value) await load();
+    subSaving.value = false;
   }
 }
 async function deleteSub(x: RouteRuleSubscription) {
+  if (subSaving.value) return;
+  subSaving.value = true;
   try {
     await api.deleteRouteRuleSubscription(x.id);
     actions.value = null;
@@ -500,18 +545,26 @@ async function deleteSub(x: RouteRuleSubscription) {
     await load();
   } catch (e: any) {
     show(translate("规则订阅删除失败: {0}", e.message), "error");
+  } finally {
+    subSaving.value = false;
   }
 }
 async function toggleSub(x: RouteRuleSubscription) {
+  if (subSaving.value) return;
+  subSaving.value = true;
   try {
     await api.updateRouteRuleSubscription(x.id, { ...x, enabled: !x.enabled });
     actions.value = null;
     await load();
   } catch (e: any) {
     show(translate("规则订阅状态更新失败: {0}", e.message), "error");
+  } finally {
+    subSaving.value = false;
   }
 }
 async function syncSub(x: RouteRuleSubscription) {
+  if (subSaving.value) return;
+  subSaving.value = true;
   try {
     await api.syncRouteRuleSubscription(x.id);
     actions.value = null;
@@ -519,6 +572,8 @@ async function syncSub(x: RouteRuleSubscription) {
     await load();
   } catch (e: any) {
     show(translate("规则订阅更新失败: {0}", e.message), "error");
+  } finally {
+    subSaving.value = false;
   }
 }
 async function syncAll() {
@@ -530,7 +585,23 @@ async function syncAll() {
     show(translate("规则订阅批量更新失败: {0}", e.message), "error");
   }
 }
+function referenceRule(
+  x: RouteRuleSubscription,
+  outbound: string,
+): RouteRuleRequest {
+  return {
+    name: x.name,
+    enabled: x.enabled,
+    priority: 0,
+    rule_type: "rule_set",
+    values: [x.tag],
+    outbound,
+    invert: false,
+  };
+}
 async function createRef(x: RouteRuleSubscription, o: string) {
+  if (subSaving.value) return;
+  if (!rulesReady.value) return show(loadError.value, "error");
   if (
     rules.value.some(
       (r) =>
@@ -540,20 +611,13 @@ async function createRef(x: RouteRuleSubscription, o: string) {
     )
   )
     return show(translate("引用规则已存在"), "error");
-  const body: RouteRuleRequest = {
-    name: x.name,
-    enabled: x.enabled,
-    priority: 0,
-    rule_type: "rule_set",
-    values: [x.tag],
-    outbound: o,
-    invert: false,
-  };
+  const body = referenceRule(x, o);
   if (o === "proxy") {
     actions.value = null;
     beginNewRuleStrategy(body);
     return;
   }
+  subSaving.value = true;
   try {
     await api.createRouteRule(body);
     actions.value = null;
@@ -561,27 +625,36 @@ async function createRef(x: RouteRuleSubscription, o: string) {
     await load();
   } catch (e: any) {
     show(translate("引用规则创建失败: {0}", e.message), "error");
+  } finally {
+    subSaving.value = false;
   }
 }
+function manageSub(x: RouteRuleSubscription) {
+  ++previewVersion;
+  actions.value = x;
+}
 async function previewSub(x: RouteRuleSubscription) {
+  const version = ++previewVersion;
   try {
     actions.value = null;
+    const data = await api.getRouteRuleSubscriptionContent(x.id);
+    if (version !== previewVersion) return;
     content.value = {
       title: translate("{0} 转换结果", x.name),
-      content: JSON.stringify(
-        await api.getRouteRuleSubscriptionContent(x.id),
-        null,
-        2,
-      ),
+      content: JSON.stringify(data, null, 2),
     };
   } catch (e: any) {
+    if (version !== previewVersion) return;
     show(translate("规则订阅预览失败: {0}", e.message), "error");
   }
 }
 async function openRulePreview() {
+  const version = ++previewVersion;
   try {
-    preview.value = await api.previewRouteRules();
+    const data = await api.previewRouteRules();
+    if (version === previewVersion) preview.value = data;
   } catch (e: any) {
+    if (version !== previewVersion) return;
     show(translate("规则预览失败: {0}", e.message), "error");
   }
 }
@@ -665,16 +738,29 @@ onBeforeUnmount(() => clearInterval(poll));
     <div v-if="loading" class="py-20 text-center">
       {{ translate("加载中...") }}
     </div>
-    <template v-else
-      ><GeoDatabaseSection
+    <template v-else>
+      <div
+        v-if="loadError"
+        role="alert"
+        class="flex flex-wrap items-center gap-2 text-sm text-[var(--color-error)]"
+      >
+        <span class="min-w-0 break-words">{{ loadError }}</span>
+        <button class="aw-action-button aw-action-neutral" @click="load">
+          {{ translate("重新加载") }}
+        </button>
+      </div>
+      <GeoDatabaseSection
+        v-if="geoReady"
         :geo-assets="geoAssets"
         :syncing="isGeoSyncing"
         @sync-all="syncGeo()"
         @sync-one="syncGeo"
         @update="updateGeo" /><RuleListSection
+        v-if="rulesReady"
         :rules="rules"
         :subscriptions="subscriptions"
         :sorting="ruleOrderSaving"
+        :saving="ruleSaving"
         :strategy-loading-id="strategyLoadingId"
         @refresh="load"
         @add-geo="addRule('geosite')"
@@ -690,11 +776,12 @@ onBeforeUnmount(() => clearInterval(poll));
         @remove="pending = $event"
         @detail="detailRule = $event" />
       <RuleSubscriptionSection
+        v-if="subscriptionsReady"
         :subscriptions="subscriptions"
         :syncing="isRuleSubscriptionSyncing"
         @add="addSub"
         @sync-all="syncAll"
-        @manage="actions = $event" /></template
+        @manage="manageSub" /></template
     ><RouteRuleFormModal
       v-if="formOpen"
       :editing="editing"
@@ -741,6 +828,7 @@ onBeforeUnmount(() => clearInterval(poll));
     /><RuleSubscriptionActionsModal
       v-if="actions"
       :item="actions"
+      :saving="subSaving"
       @close="actions = null"
       @create-rule="createRef"
       @preview="previewSub"
@@ -750,6 +838,7 @@ onBeforeUnmount(() => clearInterval(poll));
       @remove="deleteSub"
     /><RuleSubscriptionFormModal
       v-if="subFormOpen"
+      :saving="subSaving"
       :editing="!!subEdit"
       v-model:form="sub"
       v-model:generate="generate"

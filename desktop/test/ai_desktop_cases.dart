@@ -77,6 +77,69 @@ Map<String, dynamic> _state(Map<String, dynamic> prefs) => {
   },
 };
 void _desktopOperationsTests() {
+  testWidgets('disconnect discards queued favorites and late save errors', (
+    tester,
+  ) async {
+    final home = Directory.systemTemp.createTempSync('ack-ai-picker-');
+    addTearDown(() => home.deleteSync(recursive: true));
+    await tester.binding.setSurfaceSize(const Size(1240, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final pending = Completer<Object?>();
+    final saves = <Map>[];
+    Future<Object?> call(
+      ManagementRoute route, {
+      Object? body,
+      Map<String, String>? query,
+    }) async {
+      if (route == ManagementRoute.postAiWorkspace) {
+        saves.add(body as Map);
+        return pending.future;
+      }
+      if (route == ManagementRoute.getAiHistory ||
+          route == ManagementRoute.postAiHistory) {
+        return {'days': [], 'recent': []};
+      }
+      return _state({});
+    }
+
+    Future<void> connect(bool connected) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AiWorkbenchPage(
+              call: connected ? call : null,
+              clientIntegrator: AiClientIntegrator(homeDirectoryOverride: home),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await connect(true);
+    await tester.tap(find.byKey(const ValueKey('ai-tab-models')));
+    await tester.pumpAndSettle();
+    final favorite = find.byKey(const ValueKey('ai-favorite-p:one'));
+    await tester.ensureVisible(favorite);
+    await tester.pumpAndSettle();
+    await tester.tap(favorite);
+    await tester.pumpAndSettle();
+    await tester.tap(favorite);
+    await tester.pumpAndSettle();
+    expect(
+      saves.single['settings']['favorites'],
+      unorderedEquals(['p:one', 'p:two']),
+    );
+    await connect(false);
+    await connect(true);
+    pending.completeError(ApiException('obsolete save'));
+    await tester.pumpAndSettle();
+    expect(saves, hasLength(1));
+    expect(find.text('obsolete save'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   test('tray menu uses opaque commands, remembers real selection and rejects stale generations', () {
     final s = _state({});
     final a = AiTrayMenu(s, 1), b = AiTrayMenu(s, 2);

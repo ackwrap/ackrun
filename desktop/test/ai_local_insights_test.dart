@@ -63,6 +63,43 @@ void main() {
     },
   );
 
+  test('future and invalid usage times do not inflate recent daily totals', () {
+    final records = [
+      entry('today', {'input_tokens': 6}),
+      entry('tomorrow', {'input_tokens': 7, 'updated_at_ms': ago(-1)}),
+      entry('invalid', {'input_tokens': 8, 'updated_at_ms': 9000000000000000}),
+    ];
+    expect(records.last.updatedAtMs, 0);
+    final recent = summarizeLocalSessions(records, days: 1, now: clock);
+    expect(recent.totalTokens, 6);
+    expect(recent.undatedTokens, 8);
+    expect(recent.days.single.totalTokens, 6);
+    expect(
+      summarizeLocalSessions(records, days: 0, now: clock).totalTokens,
+      21,
+    );
+  });
+
+  test('untitled and future sessions cannot label older work as duplicate', () {
+    final records = [
+      entry('older', {'turns': 1, 'title': '', 'updated_at_ms': ago(50)}),
+      entry('newer', {'turns': 1, 'title': ''}),
+      entry('old', {'turns': 1, 'updated_at_ms': ago(50)}),
+      entry('future', {'turns': 1, 'updated_at_ms': ago(-1)}),
+    ];
+    final report = LocalInsights.analyze(
+      records,
+      const LocalPreferences(),
+      now: clock,
+    );
+    for (final record in records) {
+      expect(
+        report.findings[record.identity]!.signals,
+        isNot(contains(LocalSignal.duplicate)),
+      );
+    }
+  });
+
   test('Day and model slices count a session once, exclude undated multi-day totals', () {
     final items = [
       entry('a', {

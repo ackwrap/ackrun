@@ -4,6 +4,10 @@ on:
   push:
     branches: [devel]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -18,6 +22,8 @@ jobs:
           submodules: true
           persist-credentials: false
       - uses: ./.github/actions/setup-build
+      - name: Check release test selection
+        run: python -m unittest discover -s .github/scripts -p test_release_checks.py
       - name: Type-check WebUI and prepare embedded test assets
         working-directory: frontend
         run: |
@@ -44,7 +50,7 @@ jobs:
           persist-credentials: false
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: "3.50.1"
+          flutter-version: "3.50.4"
           channel: stable
           cache: true
       - name: Verify desktop and mobile lockfiles

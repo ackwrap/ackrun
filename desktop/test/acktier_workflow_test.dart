@@ -8,11 +8,11 @@ import 'package:ackwrap_desktop/desktop_app.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/acktier/acktier_files.dart';
 import 'package:ackwrap_desktop/ui/acktier/acktier_page.dart';
+import 'package:ackwrap_desktop/ui/workspace_page_insets.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' as cockpit;
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -331,6 +331,48 @@ void main() {
     },
   );
 
+  for (final width in [430.0, 1440.0]) {
+    testWidgets(
+      'failed status read hides stale mesh controls until recovery at $width',
+      (tester) async {
+        final fixture = (await tester.runAsync(_Fixture.open))!;
+        final transport = fixture.connect();
+        _size(tester, Size(width, 850));
+        try {
+          await tester.pumpWidget(
+            _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+          );
+          await _wait(tester, find.text(strings.ackTierStart));
+          fixture.failStatus = true;
+          await _action(tester, strings.refresh);
+          await _wait(tester, find.text(strings.unknown));
+          expect(find.text(strings.ackTierStart), findsNothing);
+          expect(find.text(strings.ackTierStop), findsNothing);
+          fixture.failStatus = false;
+          await _action(tester, strings.refresh);
+          await _wait(tester, find.text(strings.ackTierStart));
+          expect(fixture.calls.any((c) => c.path.endsWith('/start')), isFalse);
+          await _tab(tester, strings.ackTierConfigTab);
+          await _action(tester, strings.ackTierDeleteEnrollment);
+          fixture.failStatus = true;
+          await tester.pump(const Duration(seconds: 4));
+          await _wait(tester, find.text(strings.unknown));
+          await _action(tester, strings.delete, inDialog: true);
+          await _wait(
+            tester,
+            find.text(strings.connectionOrConfigurationStatusHasChanged),
+          );
+          expect(fixture.enrollmentDeleted, isFalse);
+          await _action(tester, strings.cancel, inDialog: true);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          transport.close();
+          await tester.runAsync(fixture.close);
+        }
+      },
+    );
+  }
+
   testWidgets('keyless join closes the form and shows pending approval', (
     tester,
   ) async {
@@ -610,9 +652,9 @@ void main() {
         await tester.pump();
         expect(find.text('#2'), findsOneWidget);
         expect(find.text('#1'), findsNothing);
-        final move = tester.widgetList<cockpit.IconButton>(
+        final move = tester.widgetList<IconButton>(
           find.byWidgetPredicate(
-            (w) => w is cockpit.IconButton && w.tooltip == '清空搜索后可调整顺序',
+            (w) => w is IconButton && w.tooltip == '清空搜索后可调整顺序',
           ),
         );
         expect(move, hasLength(2));
@@ -620,7 +662,7 @@ void main() {
         await _tap(tester, find.byTooltip('编辑 ACL 规则'));
         _expectNoExit();
         await _tap(tester, find.text('运维 SSH/HTTPS'));
-        await _tap(tester, find.byType(cockpit.FilledButton).last);
+        await _tap(tester, find.byType(FilledButton).last);
         await tester.enterText(search, '');
         await tester.pump();
         expect(fixture.savedAcl, isNull);
@@ -699,7 +741,7 @@ void main() {
           find
               .descendant(
                 of: find.byType(tier.StudioAclTab),
-                matching: find.byIcon(cockpit.Icons.copy_rounded),
+                matching: find.byIcon(Icons.copy_rounded),
               )
               .first,
         );
@@ -932,7 +974,7 @@ void main() {
           strings.ackTierServerUrl,
           'https://mesh.example.test',
         );
-        await _tap(tester, find.widgetWithText(cockpit.ListTile, 'HY2'));
+        await _tap(tester, find.widgetWithText(ListTile, 'HY2'));
         await _tap(tester, find.text('Save transport protocols'));
         await _wait(tester, find.text('Saved for the next node start.'));
         expect(fixture.savedServerUrl, isEmpty);
@@ -1057,7 +1099,7 @@ void main() {
       await _wait(tester, find.byType(tier.CockpitField));
       final field = find.byType(tier.CockpitField).first;
       Color fill() =>
-          cockpit.Theme.of(tester.element(field))
+          Theme.of(tester.element(field))
               .inputDecorationTheme
               .fillColor!;
       expect(fill().a, lessThan(1));
@@ -1147,6 +1189,94 @@ void main() {
       }
     },
   );
+
+  testWidgets('open mesh dialogs follow the host theme without losing input', (
+    tester,
+  ) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await _pumpMesh(tester, const Size(1120, 800));
+    await _openPairDialog(tester);
+    final url = find.byKey(const ValueKey('acktier-trusted-pair-url'));
+    await tester.enterText(url, 'https://center.example.test');
+    for (final brightness in [Brightness.dark, Brightness.light]) {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final context = tester.element(url);
+      expect(Theme.of(context).brightness, brightness);
+      final tokens = AckwrapTokens.of(context);
+      expect(tokens.dark, brightness == Brightness.dark);
+      expect(tokens.glass, isTrue);
+      expect(
+        tester.widget<Dialog>(find.byType(Dialog)).backgroundColor,
+        tokens.elevated,
+      );
+      expect(
+        tester.widget<TextField>(url).controller!.text,
+        'https://center.example.test',
+      );
+    }
+  });
+
+  testWidgets('invalid mesh pairing keeps the field and error in view', (
+    tester,
+  ) async {
+    await _pumpMesh(tester, const Size(800, 400), mobile: true, scale: 1.5);
+    await _openPairDialog(tester);
+    final url = find.byKey(const ValueKey('acktier-trusted-pair-url'));
+    final code = find.byKey(const ValueKey('acktier-trusted-pair-code'));
+    await tester.enterText(url, 'https://center.example.test');
+    await tester.enterText(code, '123456');
+    await _action(tester, strings.ackTierTrustedPairSubmit, inDialog: true);
+    final error = find.text(strings.ackTierTrustedPairInvalidCode);
+    await _wait(tester, error);
+    final viewport = tester.getRect(
+      find.ancestor(of: code, matching: find.byType(Scrollable)).first,
+    );
+    final field = tester.getRect(code);
+    expect(viewport.intersect(field), field);
+    expect(code.hitTestable(), findsOneWidget);
+    expect(error.hitTestable(), findsOneWidget);
+    expect(tester.widget<TextField>(code).controller!.text, '123456');
+
+    await tester.enterText(url, 'not-a-url');
+    await _action(tester, strings.ackTierTrustedPairSubmit, inDialog: true);
+    final urlError = find.text(strings.ackTierInvalidUrl);
+    await _wait(tester, urlError);
+    expect(error, findsNothing);
+    expect(urlError.hitTestable(), findsOneWidget);
+    expect(url.hitTestable(), findsOneWidget);
+  });
+
+  for (final state in ['stopped', 'error']) {
+    testWidgets('compact mesh toolbar fits large text when $state', (
+      tester,
+    ) async {
+      await _pumpMesh(
+        tester,
+        const Size(360, 740),
+        mobile: true,
+        scale: 2,
+        state: state,
+      );
+      final toolbar = find.byKey(const ValueKey('acktier-toolbar'));
+      final actions = find.descendant(
+        of: toolbar,
+        matching: find.byType(AckwrapActionButton),
+      );
+      await _wait(tester, actions);
+      expect(actions, findsNWidgets(state == 'error' ? 2 : 1));
+      final bounds = tester.getRect(toolbar);
+      for (final action in actions.evaluate()) {
+        final button = find.byWidget(action.widget);
+        final rect = tester.getRect(button);
+        expect(bounds.intersect(rect), rect);
+        expect(button.hitTestable(), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'trusted center pairing and unbinding dynamically reveals and hides policy tab on mobile width',
@@ -1365,6 +1495,7 @@ class _Fixture {
   bool configured = true;
   bool failStart = false;
   bool awaitingApproval = false;
+  bool failStatus = false;
   bool joinPending = false;
   bool published = false;
   bool hasDraft = true;
@@ -1478,7 +1609,8 @@ class _Fixture {
       ('GET', '/api/v1/config/status') => {'has_config': true},
       ('GET', '/api/v1/settings/inbound-mode') => {'mode': 'mixed'},
       ('GET', '/api/v1/settings/proxy-mode') => {'mode': 'rule'},
-      ('GET', _mesh) => _status(),
+      ('GET', _mesh) =>
+        failStatus ? _error(response, 500, 'status_failed') : _status(),
       ('POST', '$_mesh/start') => _start(response),
       ('POST', '$_mesh/stop') => _stop(),
       ('POST', '$_mesh/restart') => _status(),
@@ -1969,6 +2101,59 @@ void _language(Locale locale) {
   addTearDown(() => initializeDesktopLanguage([previous], preferred: previous));
 }
 
+Future<void> _pumpMesh(
+  WidgetTester tester,
+  Size size, {
+  bool mobile = false,
+  double scale = 1,
+  String state = 'stopped',
+}) async {
+  _language(const Locale('en'));
+  _size(tester, size);
+  tester.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  final fixture = (await tester.runAsync(_Fixture.open))!
+    ..meshState = state
+    ..configured = false
+    ..trustedSupported = true;
+  final transport = fixture.connect();
+  addTearDown(() async {
+    transport.close();
+    await fixture.close();
+  });
+  ThemeData theme(Brightness brightness) => ackwrapTheme(
+    brightness,
+    glass: true,
+    platform: mobile ? TargetPlatform.android : TargetPlatform.windows,
+    density: mobile ? AckwrapDensity.mobile : AckwrapDensity.compact,
+  );
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: desktopLocale,
+      localizationsDelegates: desktopLocalizationDelegates,
+      supportedLocales: supportedDesktopLocales,
+      theme: theme(Brightness.light),
+      darkTheme: theme(Brightness.dark),
+      builder: (_, child) => AckwrapToastHost(child: child!),
+      home: Scaffold(
+        body: WorkspacePageInsets(
+          value: mobile
+              ? const EdgeInsets.fromLTRB(10, 8, 10, 12)
+              : WorkspacePageInsets.forWidth(size.width),
+          child: AckTierPage(api: AckTierApi(transport)),
+        ),
+      ),
+    ),
+  );
+  await _wait(tester, find.byKey(const ValueKey('acktier-toolbar')));
+}
+
+Future<void> _openPairDialog(WidgetTester tester) async {
+  await _tab(tester, strings.ackTierConfigTab);
+  await _tap(tester, find.byKey(const ValueKey('acktier-trusted-pair-open')));
+  await _wait(tester, find.byKey(const ValueKey('acktier-trusted-pair-url')));
+}
+
 Widget _meshWorkspace(
   AckTierPage page, {
   bool dark = false,
@@ -2013,7 +2198,7 @@ Future<void> _policyTab(WidgetTester tester, String label) => _tap(
   find.descendant(
     of: find.byKey(const ValueKey('acktier-policy-tabs')),
     matching: find.byWidgetPredicate(
-      (w) => w is cockpit.Tab && w.text!.startsWith(label),
+      (w) => w is Tab && w.text!.startsWith(label),
     ),
   ),
 );
@@ -2107,6 +2292,9 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
   await Scrollable.ensureVisible(tester.element(target), alignment: .5);
   await tester.pump(const Duration(milliseconds: 250));
   await tester.tap(target);
+  // Let loopback requests (including the periodic status read) run even
+  // when the next control is already visible and _wait skips its I/O turn.
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   await tester.pump(const Duration(milliseconds: 300));
 }
 

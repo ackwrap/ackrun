@@ -9,6 +9,11 @@ import {
   Rocket,
 } from "lucide-vue-next";
 import { api } from "@/services/api";
+import {
+  appUpdating as installing,
+  installSnapshot,
+  observeInstall,
+} from "./appUpdateTask";
 import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type { AppUpdateInstallStatus, AppUpdateStatus } from "@/services/types";
 import Button from "@/components/ui/Button.vue";
@@ -23,7 +28,6 @@ const props = withDefaults(
 );
 const emit = defineEmits<{
   notify: [message: string, type?: "success" | "error" | "info"];
-  busy: [value: boolean];
 }>();
 
 const acceleration = ref("ghproxy");
@@ -31,11 +35,19 @@ const customMirror = ref("");
 const status = ref<AppUpdateStatus | null>(null);
 const checking = ref(false);
 const checked = ref(false);
-const installing = ref(false);
+const loaded = ref(false);
+const saving = ref(false);
+const settingsError = ref("");
+const saved = ref("");
+const draft = computed(() =>
+  JSON.stringify([acceleration.value, customMirror.value]),
+);
+const dirty = computed(() => loaded.value && saved.value !== draft.value);
+const preferencesBlocked = computed(
+  () => !props.compact && (!loaded.value || saving.value || dirty.value),
+);
 const confirmOpen = ref(false);
 const checkError = ref("");
-let installPollTimer: number | undefined;
-let installPollGeneration = 0;
 let disposed = false;
 const delayed = ref(false);
 let delayTimer: number | undefined;
@@ -74,9 +86,13 @@ const isMobileTarget = computed(
 const updateSubtitle = computed(() => {
   if (isMobileTarget.value)
     return translate("客户端、后端和内嵌 sing-box 随同一个移动端安装包更新。");
-  if (status.value?.asset_name?.endsWith(".ipk"))
+  if (
+    status.value?.package_type === "openwrt" ||
+    status.value?.asset_name?.endsWith(".ipk")
+  )
     return translate("WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。");
   if (
+    status.value?.package_type === "desktop" ||
     status.value?.platform === "windows" ||
     status.value?.platform === "darwin" ||
     /\.(deb|rpm)$/.test(status.value?.asset_name ?? "")
@@ -87,7 +103,6 @@ const updateSubtitle = computed(() => {
 watch(
   busy,
   (value) => {
-    emit("busy", value);
     window.clearTimeout(delayTimer);
     delayed.value = false;
     if (value)
@@ -106,24 +121,33 @@ function formatPublishedAt(value?: string) {
 }
 
 async function loadSettings() {
+  settingsError.value = "";
   try {
     const settings = await api.getUpdateSettings();
     acceleration.value = settings.acceleration || "";
     customMirror.value = settings.custom_mirror_url || "";
+    saved.value = draft.value;
+    loaded.value = true;
   } catch (cause: any) {
-    emit("notify", translate("加载更新设置失败: {0}", cause.message), "error");
+    settingsError.value = translate("加载更新设置失败: {0}", cause.message);
+    emit("notify", settingsError.value, "error");
   }
 }
 
 async function saveSettings() {
+  if (!loaded.value || saving.value || busy.value) return;
+  saving.value = true;
   try {
     await api.setUpdateSettings({
       acceleration: acceleration.value,
       custom_mirror_url: customMirror.value,
     });
+    saved.value = draft.value;
     emit("notify", translate("更新代理设置已保存"), "success");
   } catch (cause: any) {
     emit("notify", translate("保存失败: {0}", cause.message), "error");
+  } finally {
+    saving.value = false;
   }
 }
 
@@ -136,7 +160,7 @@ async function checkUpdate() {
     if (disposed) return;
     status.value = value;
     checked.value = true;
-    if (value.updating) startInstallPolling(installPollGeneration);
+    if (value.updating) observeInstall(value, isMobileTarget.value);
   } catch (cause: any) {
     if (disposed) return;
     checked.value = true;
@@ -147,8 +171,9 @@ async function checkUpdate() {
   }
 }
 
-async function installUpdate() {
+function installUpdate() {
   if (
+    preferencesBlocked.value ||
     busy.value ||
     props.disabled ||
     checkError.value ||
@@ -157,7 +182,6 @@ async function installUpdate() {
   )
     return;
   confirmOpen.value = false;
-  installing.value = true;
   checkError.value = "";
   if (status.value) {
     status.value = {
@@ -167,55 +191,18 @@ async function installUpdate() {
       install_log: undefined,
     };
   }
-  const generation = ++installPollGeneration;
-  startInstallPolling(generation);
-  try {
-    const result = await api.installAppUpdate();
-    if (generation !== installPollGeneration) return;
-    stopInstallPolling();
-    emit("notify", result.message, "info");
-    await waitForInstalledVersion(result.version, generation);
-  } catch (cause: any) {
-    if (generation !== installPollGeneration) return;
-    stopInstallPolling();
-    try {
-      const current = await api.getAppUpdateInstallStatus();
-      if (generation !== installPollGeneration) return;
-      applyInstallStatus(current);
-    } catch {
-      // Keep the original install error when the API is unavailable.
-    }
-    installing.value = false;
-    if (status.value?.updating) {
-      startInstallPolling(generation);
-      emit("notify", translate("后端仍在安装更新，请等待结果"), "info");
-    } else {
-      const detail = status.value?.update_error || cause.message;
-      if (status.value)
-        status.value = { ...status.value, update_error: detail };
-      emit("notify", translate("安装更新失败: {0}", detail), "error");
-    }
-  }
+  observeInstall(status.value, isMobileTarget.value, true);
 }
 
-function startInstallPolling(generation: number) {
-  stopInstallPolling();
-  installPollTimer = window.setInterval(async () => {
-    if (generation !== installPollGeneration) {
-      stopInstallPolling();
-      return;
-    }
-    try {
-      const current = await api.getAppUpdateInstallStatus();
-      if (generation === installPollGeneration) {
-        applyInstallStatus(current);
-        if (!current.updating && !installing.value) stopInstallPolling();
-      }
-    } catch {
-      // Dependency installation and service restart may briefly interrupt the API.
-    }
-  }, 3000);
-}
+watch(installSnapshot, (value) => {
+  if (!value) return;
+  applyInstallStatus(value);
+  if (value.update_error && !value.updating) {
+    checked.value = false;
+    if (status.value) status.value.can_install = false;
+    emit("notify", translate("安装更新失败: {0}", value.update_error), "error");
+  }
+});
 
 function applyInstallStatus(current: AppUpdateInstallStatus) {
   if (status.value) {
@@ -234,89 +221,33 @@ function applyInstallStatus(current: AppUpdateInstallStatus) {
     latest_version: "",
     update_available: false,
     can_install: false,
-    platform: "",
-    architecture: "",
+    platform: current.platform ?? "",
+    architecture: current.architecture ?? "",
   };
 }
 
-function stopInstallPolling() {
-  if (installPollTimer === undefined) return;
-  window.clearInterval(installPollTimer);
-  installPollTimer = undefined;
-}
-
-async function waitForInstalledVersion(version: string, generation: number) {
-  const deadline = Date.now() + 90000;
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => window.setTimeout(resolve, 3000));
-    if (generation !== installPollGeneration) return;
-    try {
-      const current = await api.getAppUpdateInstallStatus();
-      if (generation !== installPollGeneration) return;
-      applyInstallStatus(current);
-      if (current.update_error) {
-        installing.value = false;
-        emit(
-          "notify",
-          translate("安装更新失败: {0}", current.update_error),
-          "error",
-        );
-        return;
-      }
-      if (!current.updating && current.current_version === version) {
-        window.location.reload();
-        return;
-      }
-      if (!current.updating && isMobileTarget.value) {
-        installing.value = false;
-        const handoffNotice = translate(
-          "安装包已校验并调起系统安装器，请在系统弹窗或安装权限设置中确认完成更新。",
-        );
-        if (status.value) {
-          status.value = {
-            ...status.value,
-            message: handoffNotice,
-          };
-        }
-        emit("notify", handoffNotice, "info");
-        return;
-      }
-    } catch {
-      // The management API is expected to be briefly unavailable while opkg runs.
-    }
-  }
-  if (generation !== installPollGeneration) return;
-  installing.value = false;
-  if (status.value?.updating) startInstallPolling(generation);
-  emit(
-    "notify",
-    translate("尚未确认新版本已启动，请稍后手动刷新页面查看版本"),
-    "info",
-  );
-}
-
 onMounted(async () => {
-  if (props.compact) {
-    await checkUpdate();
+  if (!props.compact) void loadSettings();
+  if (installing.value && installSnapshot.value) {
+    applyInstallStatus(installSnapshot.value);
     return;
   }
-  await loadSettings();
-  if (disposed) return;
   try {
     const value = await api.getAppUpdateInstallStatus();
     if (disposed) return;
     applyInstallStatus(value);
-    if (value.updating) startInstallPolling(installPollGeneration);
+    if (value.updating && status.value) {
+      observeInstall(status.value, isMobileTarget.value);
+      return;
+    }
   } catch {
     // A manual update check will surface API errors.
   }
+  if (props.compact && !disposed) await checkUpdate();
 });
 onUnmounted(() => {
   disposed = true;
   window.clearTimeout(delayTimer);
-  installPollGeneration++;
-  stopInstallPolling();
-  emit("busy", false);
 });
 </script>
 
@@ -371,7 +302,7 @@ onUnmounted(() => {
             </p>
             <p class="mt-1 text-xs text-[var(--text-secondary)]">
               {{
-                status
+                status?.platform && status.architecture
                   ? `${status.platform} / ${status.architecture}`
                   : translate("等待检查")
               }}
@@ -410,7 +341,7 @@ onUnmounted(() => {
             status?.update_error ||
             (delayed
               ? translate(
-                  "安装时间较长，尚未确认结果。可稍后在更新设置中查看进度。",
+                  "安装时间较长，正在等待服务返回结果。确认新版本启动后，页面会自动刷新。",
                 )
               : status?.message)
           }}
@@ -442,7 +373,13 @@ onUnmounted(() => {
           <Button
             v-if="!checkError && status?.update_available && !status?.updating"
             variant="primary"
-            :disabled="disabled || checking || busy || !status.can_install"
+            :disabled="
+              disabled ||
+              checking ||
+              busy ||
+              !status.can_install ||
+              preferencesBlocked
+            "
             :loading="installing"
             @click="confirmOpen = true"
           >
@@ -470,8 +407,12 @@ onUnmounted(() => {
       <div class="flex flex-1 flex-col gap-4">
         <label class="block text-sm">
           {{ translate("下载加速") }}
-          <select v-model="acceleration" :class="input">
-            <option value="">{{ translate("无加速（直连）") }}</option>
+          <select
+            v-model="acceleration"
+            :disabled="!loaded || saving || busy"
+            :class="input"
+          >
+            <option value="">{{ translate("不使用镜像") }}</option>
             <option value="ghproxy">https://gh-proxy.com/</option>
             <option value="ghproxy_vip">https://ghproxy.vip/</option>
             <option value="ghfast">https://ghfast.top/</option>
@@ -480,7 +421,11 @@ onUnmounted(() => {
         </label>
         <label v-if="acceleration === 'custom'" class="block text-sm">
           {{ translate("自定义镜像 URL") }}
-          <input v-model="customMirror" :class="input" />
+          <input
+            v-model="customMirror"
+            :disabled="!loaded || saving || busy"
+            :class="input"
+          />
         </label>
         <div
           class="rounded-[var(--radius-md)] bg-[var(--color-success-bg)] p-3 text-xs text-[var(--color-success)]"
@@ -489,18 +434,33 @@ onUnmounted(() => {
             <CheckCircle2 :size="15" class="mt-0.5 shrink-0" />
             <span>
               {{
-                isMobileTarget
-                  ? translate(
-                      "版本检查直接访问 GitHub API；下载安装包使用这里配置的代理。启用代理后不会回退直连。",
-                    )
-                  : translate(
-                      "版本检查直接访问 GitHub API；下载 IPK 使用这里配置的代理。启用代理后不会回退直连。",
-                    )
+                translate(
+                  "版本和校验值来自 GitHub 官方。镜像仅用于下载安装包。内核运行时，官方请求可使用当前代理。",
+                )
               }}
             </span>
           </div>
         </div>
-        <Button class="mt-auto self-start" size="sm" @click="saveSettings">
+        <div
+          v-if="settingsError"
+          role="alert"
+          class="text-sm text-[var(--color-error)]"
+        >
+          {{ settingsError }}
+          <Button size="sm" @click="loadSettings">{{
+            translate("重新读取")
+          }}</Button>
+        </div>
+        <p v-if="dirty" class="text-xs">
+          {{ translate("请先保存下载设置，再安装更新。") }}
+        </p>
+        <Button
+          class="mt-auto self-start"
+          size="sm"
+          :disabled="!loaded || saving || busy"
+          :loading="saving"
+          @click="saveSettings"
+        >
           {{ translate("保存更新设置") }}
         </Button>
       </div>

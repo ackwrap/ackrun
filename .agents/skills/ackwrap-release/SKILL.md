@@ -42,9 +42,10 @@ read-only build permissions. Pass inputs through environment variables into
 quoted shell arguments. Validate workflow structure, embedded shell and affected
 build paths locally. Do not dispatch to check syntax.
 
-The OpenWrt amd64 job runs `--checks`; arm64 builds its own artifact. The Linux
-desktop job tests Flutter. Publication depends on both complete matrices and
-requires `main` and `publish=true`.
+The OpenWrt amd64 job runs `--checks` and arm64 builds its own artifact. The Linux
+desktop and Android jobs run Flutter checks unless the validation job confirms
+[matching devel results](../../../DEVELOPMENT.md#release). Publication depends
+on both complete matrices and requires `main` and `publish=true`.
 
 ## Publication
 
