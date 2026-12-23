@@ -492,7 +492,7 @@ class _AiLocalAgentsUsageCard extends StatefulWidget {
   final int window;
   final ValueChanged<int> onPeriod;
   final VoidCallback onEnable;
-  final VoidCallback onRefresh;
+  final VoidCallback? onRefresh;
   final ValueChanged<AiLocalUsageBucket> onDrillDown;
 
   @override

@@ -202,6 +202,8 @@ class _AckTierConfigState extends State<_AckTierConfig> {
   }
 
   Future<void> _delete({bool p2p = false, bool unbindTrusted = false}) async {
+    final initial = widget.runtime;
+    final paired = widget.trustedStatus?.paired;
     final title = p2p
         ? strings.ackTierP2PDelete
         : (unbindTrusted
@@ -221,6 +223,18 @@ class _AckTierConfigState extends State<_AckTierConfig> {
         variant: AckwrapButtonVariant.danger,
         content: (_) => Text(hint),
         submit: () async {
+          final current = widget.runtime;
+          if (widget.busy ||
+              initial == null ||
+              current == null ||
+              current.state != initial.state ||
+              current.p2pSaved != initial.p2pSaved ||
+              current.p2p?['networkId'] != initial.p2p?['networkId'] ||
+              widget.trustedStatus?.paired != paired) {
+            throw ApiException(
+              strings.connectionOrConfigurationStatusHasChanged,
+            );
+          }
           if (p2p) {
             await widget.api.deleteP2P();
           } else {

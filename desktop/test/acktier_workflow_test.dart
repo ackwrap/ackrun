@@ -331,6 +331,48 @@ void main() {
     },
   );
 
+  for (final width in [430.0, 1440.0]) {
+    testWidgets(
+      'failed status read hides stale mesh controls until recovery at $width',
+      (tester) async {
+        final fixture = (await tester.runAsync(_Fixture.open))!;
+        final transport = fixture.connect();
+        _size(tester, Size(width, 850));
+        try {
+          await tester.pumpWidget(
+            _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+          );
+          await _wait(tester, find.text(strings.ackTierStart));
+          fixture.failStatus = true;
+          await _action(tester, strings.refresh);
+          await _wait(tester, find.text(strings.unknown));
+          expect(find.text(strings.ackTierStart), findsNothing);
+          expect(find.text(strings.ackTierStop), findsNothing);
+          fixture.failStatus = false;
+          await _action(tester, strings.refresh);
+          await _wait(tester, find.text(strings.ackTierStart));
+          expect(fixture.calls.any((c) => c.path.endsWith('/start')), isFalse);
+          await _tab(tester, strings.ackTierConfigTab);
+          await _action(tester, strings.ackTierDeleteEnrollment);
+          fixture.failStatus = true;
+          await tester.pump(const Duration(seconds: 4));
+          await _wait(tester, find.text(strings.unknown));
+          await _action(tester, strings.delete, inDialog: true);
+          await _wait(
+            tester,
+            find.text(strings.connectionOrConfigurationStatusHasChanged),
+          );
+          expect(fixture.enrollmentDeleted, isFalse);
+          await _action(tester, strings.cancel, inDialog: true);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          transport.close();
+          await tester.runAsync(fixture.close);
+        }
+      },
+    );
+  }
+
   testWidgets('keyless join closes the form and shows pending approval', (
     tester,
   ) async {
@@ -1365,6 +1407,7 @@ class _Fixture {
   bool configured = true;
   bool failStart = false;
   bool awaitingApproval = false;
+  bool failStatus = false;
   bool joinPending = false;
   bool published = false;
   bool hasDraft = true;
@@ -1478,7 +1521,8 @@ class _Fixture {
       ('GET', '/api/v1/config/status') => {'has_config': true},
       ('GET', '/api/v1/settings/inbound-mode') => {'mode': 'mixed'},
       ('GET', '/api/v1/settings/proxy-mode') => {'mode': 'rule'},
-      ('GET', _mesh) => _status(),
+      ('GET', _mesh) =>
+        failStatus ? _error(response, 500, 'status_failed') : _status(),
       ('POST', '$_mesh/start') => _start(response),
       ('POST', '$_mesh/stop') => _stop(),
       ('POST', '$_mesh/restart') => _status(),
@@ -2107,6 +2151,9 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
   await Scrollable.ensureVisible(tester.element(target), alignment: .5);
   await tester.pump(const Duration(milliseconds: 250));
   await tester.tap(target);
+  // Let loopback requests (including the periodic status read) run even
+  // when the next control is already visible and _wait skips its I/O turn.
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   await tester.pump(const Duration(milliseconds: 300));
 }
 

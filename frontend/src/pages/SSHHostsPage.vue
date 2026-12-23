@@ -95,6 +95,8 @@ const preferredCredentialID = ref(0);
 const deletingCredential = ref<SSHCredential | null>(null);
 const hostKeyPrompt = ref<HostKeyPrompt | null>(null);
 const trustedKey = ref<{ host: SSHHost; key: SSHHostKey } | null>(null);
+const removingTrust = ref(false);
+let hostKeyGeneration = 0;
 const shareOpen = ref(false);
 const sharingHosts = ref<SSHHost[]>([]);
 const selectedHostIDs = ref<number[]>([]);
@@ -139,6 +141,7 @@ function show(text: string, type: "success" | "error" | "info" = "success") {
 
 async function load() {
   const generation = ++loadGeneration;
+  closeHostKey();
   loading.value = true;
   try {
     const [hostItems, credentialItems, exposureItems, privacy] =
@@ -169,7 +172,8 @@ async function load() {
 }
 
 async function toggleAddressPrivacy() {
-  if (privacySaving.value || loading.value) return;
+  if (privacySaving.value || loading.value || removingTrust.value) return;
+  closeHostKey();
   privacySaving.value = true;
   try {
     const settings = await sshApi.updatePrivacySettings({
@@ -182,7 +186,6 @@ async function toggleAddressPrivacy() {
     editingHost.value = null;
     deletingHost.value = null;
     sharingHosts.value = [];
-    trustedKey.value = null;
     hostKeyPrompt.value = null;
     closeDetails();
     await load();
@@ -320,20 +323,33 @@ async function trustHostKey() {
   }
 }
 
+function closeHostKey() {
+  ++hostKeyGeneration;
+  trustedKey.value = null;
+}
+
 async function showHostKey(host: SSHHost) {
+  if (privacySaving.value || removingTrust.value || loading.value) return;
+  const generation = ++hostKeyGeneration;
+  trustedKey.value = null;
   try {
-    trustedKey.value = { host, key: await sshApi.getHostKey(host.id) };
+    const key = await sshApi.getHostKey(host.id);
+    if (generation !== hostKeyGeneration || pageUnmounting) return;
+    trustedKey.value = { host, key };
   } catch (error) {
+    if (generation !== hostKeyGeneration || pageUnmounting) return;
     show(translate("读取 Host Key 失败：{0}", errorMessage(error)), "error");
   }
 }
 
 async function deleteHostKey() {
   const item = trustedKey.value;
-  if (!item) return;
+  if (!item || removingTrust.value) return;
+  removingTrust.value = true;
   try {
     await sshApi.deleteHostKey(item.host.id);
-    trustedKey.value = null;
+    if (pageUnmounting) return;
+    closeHostKey();
     show(translate("Host Key 信任已删除"));
     await load();
   } catch (error) {
@@ -341,6 +357,8 @@ async function deleteHostKey() {
       translate("删除 Host Key 信任失败：{0}", errorMessage(error)),
       "error",
     );
+  } finally {
+    removingTrust.value = false;
   }
 }
 
@@ -891,7 +909,8 @@ onBeforeUnmount(() => {
       :open="!!trustedKey"
       :title="translate('已信任 Host Key')"
       size="md"
-      @close="trustedKey = null"
+      :closable="!removingTrust"
+      @close="closeHostKey"
     >
       <div class="flex items-center gap-3">
         <Fingerprint :size="24" class="text-[var(--color-success)]" />
@@ -912,10 +931,15 @@ onBeforeUnmount(() => {
         }}{{ formatTime(trustedKey?.key.last_seen_at) }}
       </p>
       <template #footer>
-        <Button variant="danger" @click="deleteHostKey">{{
-          translate("删除信任")
+        <Button
+          variant="danger"
+          :loading="removingTrust"
+          @click="deleteHostKey"
+          >{{ translate("删除信任") }}</Button
+        >
+        <Button :disabled="removingTrust" @click="closeHostKey">{{
+          translate("关闭")
         }}</Button>
-        <Button @click="trustedKey = null">{{ translate("关闭") }}</Button>
       </template>
     </Modal>
 

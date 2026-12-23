@@ -17,6 +17,7 @@ interface ServerForm {
 
 defineProps<{
   form: ServerForm;
+  saving: boolean;
   types: string[];
   strategies: Record<string, string>;
   detours: string[];
@@ -31,9 +32,10 @@ defineEmits<{ close: []; save: [] }>();
       form.id ? translate('编辑 DNS 服务器') : translate('新增 DNS 服务器')
     "
     size="lg"
+    :closable="!saving"
     @close="$emit('close')"
   >
-    <div class="grid gap-3 md:grid-cols-3">
+    <fieldset :disabled="saving" class="grid min-w-0 gap-3 md:grid-cols-3">
       <label>Tag<input v-model="form.tag" /></label>
       <label
         >{{ translate("类型")
@@ -80,15 +82,20 @@ defineEmits<{ close: []; save: [] }>();
           translate("启用")
         }}</label
       >
-    </div>
+    </fieldset>
     <template #footer>
       <button
         class="aw-action-button aw-action-neutral"
+        :disabled="saving"
         @click="$emit('close')"
       >
         {{ translate("取消") }}
       </button>
-      <button class="aw-action-button aw-action-success" @click="$emit('save')">
+      <button
+        class="aw-action-button aw-action-success"
+        :disabled="saving"
+        @click="$emit('save')"
+      >
         {{ translate("保存") }}
       </button>
     </template>

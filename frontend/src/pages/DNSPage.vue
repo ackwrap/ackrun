@@ -16,7 +16,15 @@ import DNSServerFormModal from "./dns/DNSServerFormModal.vue";
 import DNSModeCard from "./dns/DNSModeCard.vue";
 import DNSGlobalSettingsCard from "./dns/DNSGlobalSettingsCard.vue";
 import DNSHostsCard from "./dns/DNSHostsCard.vue";
+import {
+  conditions,
+  readDnsObject,
+  readMatches,
+  writeMatches,
+  type DnsRuleDraft,
+} from "./dns/dnsDraft";
 interface Server {
+  options_json?: string;
   id: number;
   tag: string;
   enabled: boolean;
@@ -70,7 +78,8 @@ const defaults = {
   message = ref(""),
   messageType = ref<"success" | "error">("success"),
   serverForm = ref<Partial<Server> | null>(null),
-  ruleForm = ref<any | null>(null),
+  serverSaving = ref(false),
+  ruleForm = ref<DnsRuleDraft | null>(null),
   ruleSaving = ref(false),
   globalSaving = ref(false),
   serverOrderPending = ref(false),
@@ -78,6 +87,12 @@ const defaults = {
   deletingServer = ref<Server | null>(null),
   deletingRule = ref<Rule | null>(null),
   deletingBusy = ref(false);
+const serverBusy = computed(
+  () => serverSaving.value || serverOrderPending.value || deletingBusy.value,
+);
+const ruleBusy = computed(
+  () => ruleSaving.value || ruleOrderPending.value || deletingBusy.value,
+);
 const {
   tableBody: serverTableBody,
   displayItems: displayServers,
@@ -86,7 +101,7 @@ const {
   keydown: serverSortKeydown,
 } = useTableRowSort(
   () => servers.value,
-  () => serverOrderPending.value,
+  () => serverBusy.value,
   reorderServers,
   isLegacyFakeIPServer,
 );
@@ -107,18 +122,6 @@ const types = [
     "hosts",
     "dhcp",
     "rcode",
-  ],
-  conditions = [
-    "domain",
-    "domain_suffix",
-    "domain_keyword",
-    "domain_regex",
-    "geosite",
-    "query_type",
-    "network",
-    "protocol",
-    "clash_mode",
-    "rule_set",
   ],
   strategies = {
     prefer_ipv4: mobilePickerLabel("优先 IPv4") ?? "prefer_ipv4",
@@ -310,15 +313,23 @@ function newServer() {
     client_subnet: "",
   };
 }
+function serverPayload({ options_json, ...server }: Partial<Server>) {
+  const options = readDnsObject(options_json || "{}");
+  if (!options)
+    throw new Error(translate("无法读取 DNS 服务器扩展选项，已取消修改"));
+  return { ...server, options };
+}
 async function saveServer() {
-  const s = serverForm.value!;
+  const s = serverForm.value;
+  if (!s || serverSaving.value) return;
+  serverSaving.value = true;
   try {
     await request(
       s.id ? `/api/v1/dns/servers/${s.id}` : "/api/v1/dns/servers",
       {
         method: s.id ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...s, options: {} }),
+        body: JSON.stringify(serverPayload(s)),
       },
     );
     show(s.id ? translate("DNS 服务器已更新") : translate("DNS 服务器已添加"));
@@ -326,9 +337,13 @@ async function saveServer() {
     await load();
   } catch (e: any) {
     show(translate("保存失败: {0}", e.message), "error");
+  } finally {
+    serverSaving.value = false;
   }
 }
 async function addPreset() {
+  if (serverSaving.value) return;
+  serverSaving.value = true;
   const x = presets[preset.value];
   try {
     await request("/api/v1/dns/servers", {
@@ -347,6 +362,8 @@ async function addPreset() {
     await load();
   } catch (e: any) {
     show(translate("加入内置 Server 失败: {0}", e.message), "error");
+  } finally {
+    serverSaving.value = false;
   }
 }
 function removeServer(s: Server) {
@@ -369,15 +386,19 @@ async function confirmRemoveServer() {
   }
 }
 async function toggleServer(s: Server) {
+  if (serverSaving.value) return;
+  serverSaving.value = true;
   try {
     await request(`/api/v1/dns/servers/${s.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...s, enabled: !s.enabled, options: {} }),
+      body: JSON.stringify(serverPayload({ ...s, enabled: !s.enabled })),
     });
     await load();
   } catch (e: any) {
     show(translate("状态更新失败: {0}", e.message), "error");
+  } finally {
+    serverSaving.value = false;
   }
 }
 function swapped<T>(items: T[], index: number, direction: -1 | 1) {
@@ -388,7 +409,7 @@ function swapped<T>(items: T[], index: number, direction: -1 | 1) {
   return next;
 }
 async function reorderServers(ids: number[]) {
-  if (serverOrderPending.value) return;
+  if (serverBusy.value) return;
   const previous = servers.value;
   const byID = new Map(previous.map((server) => [server.id, server]));
   if (
@@ -420,7 +441,7 @@ async function reorderServers(ids: number[]) {
   }
 }
 async function moveRule(index: number, direction: -1 | 1) {
-  if (ruleOrderPending.value) return;
+  if (ruleBusy.value) return;
   const target = index + direction;
   if (
     target < 0 ||
@@ -457,39 +478,28 @@ function newRule() {
     disable_cache: false,
     rewrite_ttl: 0,
     client_subnet: "",
-    condition_type: "domain_suffix",
-    values: "",
+    matches: [{ type: "domain_suffix", text: "" }],
   };
 }
 function editRule(r: Rule) {
-  let type = "domain_suffix",
-    values = "";
-  try {
-    const c = JSON.parse(r.conditions_json),
-      k = Object.keys(c)[0];
-    type = k;
-    values = Array.isArray(c[k]) ? c[k].join("\n") : String(c[k]);
-  } catch {}
-  ruleForm.value = { ...r, condition_type: type, values };
+  const matches = readMatches(r.conditions_json, r.rule_type);
+  if (!matches) {
+    show(translate("无法完整编辑此 DNS 规则，已保留原配置"), "error");
+    return;
+  }
+  ruleForm.value = { ...r, matches };
 }
 async function saveRule() {
-  if (ruleSaving.value) return;
+  if (ruleSaving.value || !ruleForm.value) return;
   const f = ruleForm.value,
-    v = f.values
-      .split("\n")
-      .map((x: string) => x.trim())
-      .filter(Boolean),
-    c: { [k: string]: any } = {
-      [f.condition_type]:
-        f.condition_type === "clash_mode" ? v[0] || "rule" : v,
-    },
+    c = writeMatches(f.matches),
     rewriteTTL = Number(f.rewrite_ttl || 0);
   if (!f.server) {
     show(translate("请选择 DNS Server"), "error");
     return;
   }
-  if (!v.length && f.condition_type !== "clash_mode") {
-    show(translate("请填写至少一个匹配值"), "error");
+  if (!c) {
+    show(translate("请检查匹配条件是否重复、缺少匹配值或格式错误"), "error");
     return;
   }
   if (!Number.isInteger(rewriteTTL) || rewriteTTL < 0) {
@@ -541,19 +551,26 @@ async function confirmRemoveRule() {
   }
 }
 async function toggleRule(r: Rule) {
+  if (ruleBusy.value) return;
+  ruleSaving.value = true;
   try {
+    const conditions = readDnsObject(r.conditions_json);
+    if (!conditions)
+      throw new Error(translate("无法完整编辑此 DNS 规则，已保留原配置"));
     await request(`/api/v1/dns/rules/${r.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...r,
         enabled: !r.enabled,
-        conditions: JSON.parse(r.conditions_json || "{}"),
+        conditions,
       }),
     });
     await load();
   } catch (e: any) {
     show(translate("状态更新失败: {0}", e.message), "error");
+  } finally {
+    ruleSaving.value = false;
   }
 }
 onMounted(load);
@@ -605,12 +622,14 @@ onMounted(load);
             </select>
             <button
               class="aw-action-button aw-action-neutral"
+              :disabled="serverBusy"
               @click="addPreset"
             >
               {{ translate("加入内置 Server") }}
             </button>
             <button
               class="aw-action-button aw-action-neutral"
+              :disabled="serverBusy"
               @click="newServer"
             >
               <Plus :size="13" />{{ translate("新增 Server") }}
@@ -653,7 +672,7 @@ onMounted(load);
                     v-if="!isLegacyFakeIPServer(s)"
                     type="button"
                     class="aw-action-button aw-action-neutral !h-7 !w-7 touch-none select-none !px-0 cursor-grab active:cursor-grabbing"
-                    :disabled="serverOrderPending"
+                    :disabled="serverBusy"
                     :title="translate('上下拖动排序，也可使用方向键')"
                     :aria-label="translate('调整 {0} 的顺序', s.tag)"
                     @pointerdown="startServerSort($event, s)"
@@ -708,6 +727,7 @@ onMounted(load);
                     :class="
                       s.enabled ? 'aw-action-success' : 'aw-action-neutral'
                     "
+                    :disabled="serverBusy"
                     @click="toggleServer(s)"
                   >
                     {{ s.enabled ? translate("启用") : translate("停用") }}
@@ -718,11 +738,13 @@ onMounted(load);
                     <button
                       v-if="!isLegacyFakeIPServer(s)"
                       class="aw-action-button aw-action-neutral"
+                      :disabled="serverBusy"
                       @click="serverForm = { ...s }"
                     >
                       {{ translate("编辑") }}</button
                     ><button
                       class="aw-action-button aw-action-danger"
+                      :disabled="serverBusy"
                       @click="removeServer(s)"
                     >
                       <Trash2 :size="13" />{{ translate("删除") }}
@@ -796,7 +818,11 @@ onMounted(load);
               }}
             </p>
           </div>
-          <button class="aw-action-button aw-action-neutral" @click="newRule">
+          <button
+            class="aw-action-button aw-action-neutral"
+            :disabled="ruleBusy"
+            @click="newRule"
+          >
             <Plus :size="13" />{{ translate("新增规则") }}
           </button>
         </header>
@@ -828,13 +854,13 @@ onMounted(load);
                 <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <OrderButtons
                     :up-disabled="
-                      ruleOrderPending ||
+                      ruleBusy ||
                       i === 0 ||
                       isLegacyFakeIPRule(r) ||
                       isLegacyFakeIPRule(matchingRules[i - 1])
                     "
                     :down-disabled="
-                      ruleOrderPending ||
+                      ruleBusy ||
                       i === matchingRules.length - 1 ||
                       isLegacyFakeIPRule(r) ||
                       isLegacyFakeIPRule(matchingRules[i + 1])
@@ -874,6 +900,7 @@ onMounted(load);
                     :class="
                       r.enabled ? 'aw-action-success' : 'aw-action-neutral'
                     "
+                    :disabled="ruleBusy"
                     @click="toggleRule(r)"
                   >
                     {{ r.enabled ? translate("启用") : translate("停用") }}
@@ -884,11 +911,13 @@ onMounted(load);
                     <button
                       v-if="!isLegacyFakeIPRule(r)"
                       class="aw-action-button aw-action-neutral"
+                      :disabled="ruleBusy"
                       @click="editRule(r)"
                     >
                       {{ translate("编辑") }}</button
                     ><button
                       class="aw-action-button aw-action-danger"
+                      :disabled="ruleBusy"
                       @click="removeRule(r)"
                     >
                       {{ translate("删除") }}
@@ -932,6 +961,7 @@ onMounted(load);
     <DNSServerFormModal
       v-if="serverForm"
       :form="serverForm"
+      :saving="serverSaving"
       :types="types"
       :strategies="strategies"
       :detours="detours"

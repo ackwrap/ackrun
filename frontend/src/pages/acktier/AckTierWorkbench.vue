@@ -83,8 +83,7 @@ let centerRequestSeq = 0;
 watch(
   () => props.status,
   (next) => {
-    if (!next) return;
-    localDecentralized.value = next.decentralized?.enabled
+    localDecentralized.value = next?.decentralized?.enabled
       ? next.decentralized
       : null;
   },
@@ -155,7 +154,9 @@ const capabilities = {
   },
   get trustedPair() {
     return (
-      trustedRole.value === "unpaired" && !localDecentralized.value?.enabled
+      !!props.status &&
+      trustedRole.value === "unpaired" &&
+      !localDecentralized.value?.enabled
     );
   },
   advertiseRoutes: false,

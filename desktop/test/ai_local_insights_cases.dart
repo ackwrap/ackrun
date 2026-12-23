@@ -95,72 +95,84 @@ void _localInsightsTests() {
     },
   );
 
-  testWidgets(
-    'Installed local report retries and archives only after preview',
-    (tester) async {
-      final home = Directory.systemTemp.createTempSync('ack-local-reader-');
-      addTearDown(() => home.deleteSync(recursive: true));
-      final reader = _FixtureLocalReport();
-      tester.view.physicalSize = const Size(1280, 920);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ackwrapTheme(Brightness.dark),
-          home: Scaffold(
-            body: AiWorkbenchPage(
-              call: null,
-              localReport: reader,
-              clientIntegrator: AiClientIntegrator(homeDirectoryOverride: home),
+  for (final width in [390.0, 1280.0]) {
+    testWidgets(
+      'Installed local report retries and archives only after preview at $width',
+      (tester) async {
+        final home = Directory.systemTemp.createTempSync('ack-local-reader-');
+        addTearDown(() => home.deleteSync(recursive: true));
+        final reader = _FixtureLocalReport();
+        tester.view.physicalSize = Size(width, 920);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ackwrapTheme(Brightness.dark),
+            home: Scaffold(
+              body: AiWorkbenchPage(
+                call: null,
+                localReport: reader,
+                clientIntegrator: AiClientIntegrator(
+                  homeDirectoryOverride: home,
+                ),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      Finder key(String s) => find.byKey(ValueKey(s));
-      Future<void> tap(Finder f) async {
-        await tester.ensureVisible(f);
-        await tester.pumpAndSettle();
-        await tester.tap(f);
-        await tester.pumpAndSettle();
-      }
-
-      expect(reader.scans, 0);
-      await tap(key('ai-overview-local-scan'));
-      expect(find.text(strings.aiLocalScanFailed), findsOneWidget);
-      await tap(find.text(strings.aiLocalSessionsScan));
-      expect(find.text(strings.aiLocalScanFailed), findsNothing);
-      await tap(key('ai-local-finding-codex-fixture-session'));
-      expect(find.text('Isolated preview'), findsOneWidget);
-      expect(find.textContaining('82%'), findsWidgets);
-      final pref = File('${home.path}/ai-local-analysis.json');
-      expect(pref.existsSync(), isFalse);
-      await tap(key('ai-local-mark-archived'));
-      for (
-        var i = 0;
-        i < 50 &&
-            key('ai-local-finding-codex-fixture-session').evaluate().isNotEmpty;
-        i++
-      ) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
-        await tester.pump();
-      }
-      expect(pref.existsSync(), isTrue);
-      expect(pref.readAsStringSync(), isNot(contains('fixture-session')));
-      expect(key('ai-local-finding-codex-fixture-session'), findsNothing);
-      await tap(key('ai-tab-sessions'));
-      expect(key('ai-local-session-fixture-session'), findsNothing);
-      await tap(key('ai-local-view-archived'));
-      expect(key('ai-local-session-fixture-session'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+        await tester.pumpAndSettle();
+        Finder key(String s) => find.byKey(ValueKey(s));
+        Future<void> tap(Finder f) async {
+          await tester.ensureVisible(f);
+          await tester.pumpAndSettle();
+          await tester.tap(f);
+          await tester.pumpAndSettle();
+        }
 
+        expect(reader.scans, 0);
+        await tap(key('ai-overview-local-scan'));
+        expect(find.text(strings.aiLocalScanFailed), findsOneWidget);
+        await tap(find.text(strings.aiLocalSessionsScan));
+        expect(find.text(strings.aiLocalScanFailed), findsNothing);
+        reader.scans = 0;
+        await tap(find.text(strings.aiLocalSessionsScan));
+        expect(find.text(strings.aiLocalScanFailed), findsOneWidget);
+        expect(key('ai-local-finding-codex-fixture-session'), findsNothing);
+        expect(key('ai-overview-local-agents'), findsNothing);
+        await tap(key('ai-local-sessions-scan'));
+        expect(find.text(strings.aiLocalScanFailed), findsNothing);
+        await tap(key('ai-local-finding-codex-fixture-session'));
+        expect(find.text('Isolated preview'), findsOneWidget);
+        expect(find.textContaining('82%'), findsWidgets);
+        final pref = File('${home.path}/ai-local-analysis.json');
+        expect(pref.existsSync(), isFalse);
+        await tap(key('ai-local-mark-archived'));
+        for (
+          var i = 0;
+          i < 50 &&
+              key('ai-local-finding-codex-fixture-session')
+                  .evaluate()
+                  .isNotEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        expect(pref.existsSync(), isTrue);
+        expect(pref.readAsStringSync(), isNot(contains('fixture-session')));
+        expect(key('ai-local-finding-codex-fixture-session'), findsNothing);
+        await tap(key('ai-tab-sessions'));
+        expect(key('ai-local-session-fixture-session'), findsNothing);
+        await tap(key('ai-local-view-archived'));
+        expect(key('ai-local-session-fixture-session'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   for (final width in [390.0, 1320.0]) {
     testWidgets('Local analysis without service at $width', (tester) async {
       final home = Directory.systemTemp.createTempSync('ack-local-ui-');

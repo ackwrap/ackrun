@@ -187,6 +187,7 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
     _reading = true;
     final shouldProbe = probeAuth || !_authProbed;
     final generation = _generation;
+    var statusReceived = false;
     bool current() => mounted && generation == _generation;
     try {
       final statusFuture = widget.api.status();
@@ -216,6 +217,7 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
 
       final status = await statusFuture;
       if (!current()) return;
+      statusReceived = true;
       if (_status == null) {
         setState(() => _status = status);
       } else {
@@ -246,6 +248,7 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
       _loadError = null;
     } catch (error) {
       if (!current()) return;
+      if (!statusReceived) _status = null;
       _node.clear();
       _loadError = error;
     } finally {
@@ -337,7 +340,8 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
       throw tier.AppFailure('ackwrap', strings.ackTierP2PConflict);
     }
     final network = _status!.p2p?['networkId'];
-    final replace = _status!.p2pSaved || network != null;
+    final saved = _status!.p2pSaved;
+    final replace = saved || network != null;
     if (replace) {
       final confirmed = await _dialogs.show<bool>(
         context,
@@ -350,10 +354,15 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
           submit: () async => true,
         ),
       );
+      final current = _status;
       if (confirmed != true ||
           !mounted ||
           !widget.visible ||
-          _status?.p2p?['networkId'] != network) {
+          _busy ||
+          current == null ||
+          current.p2pSaved != saved ||
+          (current.mode.isNotEmpty && current.p2p == null) ||
+          current.p2p?['networkId'] != network) {
         throw tier.AppFailure('ackwrap', strings.ackTierP2PKept);
       }
     }
@@ -812,7 +821,7 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
         files: widget.files,
         status: _node.nodeStatus,
         runtime: _status,
-        busy: _busy || !widget.visible,
+        busy: _busy || !widget.visible || _status == null,
         onJoin: switch (_status?.state) {
           AckTierState.stopped ||
           AckTierState.error => (url) => _run(() => _start(url)),
