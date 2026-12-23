@@ -1202,8 +1202,8 @@ const english: Record<string, string> = {
   排除关键词: "Exclude keywords",
   排除类型: "Exclusion type",
   "排除：": "Exclude:",
-  "接口排除也会绕开 IP/CIDR 设备绑定、设备 DNS 接管及常驻阻断； MAC 设备规则不能与接口或来源排除并用。修改接口排除前请停止核心。 设备绑定允许本地网络直连（FakeIP 除外），但不允许外网目标、域名或重叠的来源排除。":
-    "The interface exclusion also bypasses the binding of IP/CIDR devices, equipment DNS take-over and residential blockages; MAC equipment rules cannot be excluded from the interface or source and should stop the core before the ... modification interface is excluded. Equipment binding allows direct connection to the local network (except FakeIP), but does not allow for an extranet target, domain name or overlapping source to be excluded.",
+  "来自排除接口的流量会绕过 MAC 和 IP 设备规则、DNS 接管及常驻阻断。请勿排除受保护设备接入的接口。修改接口排除前请停止核心。MAC 绑定不能与来源地址排除并用。设备规则允许本地网络直连（FakeIP 除外），不允许外网目标、域名或重叠的来源排除。":
+    "Traffic entering an excluded interface bypasses MAC and IP device rules, DNS redirection and persistent protection. Keep protected devices on included interfaces. Stop the core before editing exclusions. MAC bindings conflict with source address bypasses. Device rules allow local destinations except FakeIP and disallow external destinations, domains and overlapping source exclusions.",
   "接管 dnsmasq": "Take over dnsmasq",
   "控制所有未命中前置规则的流量。选择“策略 proxy”可避免未知域名回落直连；该系统规则固定启用且不可删除或排序。":
     "Controls the flow of all uncut pre-rules. Selecting “tactical proxy” avoids a direct link to unknown domain names; the system rules are fixed and not deleteable or sorted.",
@@ -1494,8 +1494,8 @@ const english: Record<string, string> = {
   "核心 API 鉴权失败": "Core API API failed",
   核心不支持此接口: "Core does not support this interface",
   "核心与 Geo 设置": "Core and Geo Settings",
-  "核心停止后，独立的 fw4 规则仍阻断受保护设备外网，保留局域网和已配置的 IP/CIDR 接口直连例外。":
-    "After the core stopped, the independent fw4 rule continued to block the protected device offline, with the exception of keeping local area networks and configured IP/CIDR interfaces.",
+  "核心停止后，fw4 仍阻断受保护设备的外网访问，保留局域网访问。来自排除接口的流量不受此保护。":
+    "When the core stops, fw4 still blocks internet access for protected devices and allows local traffic. Traffic entering excluded interfaces is outside this protection.",
   核心定时重启: "Scheduled core restart",
   "核心定时重启失败: {0}": "Re-launching at the core has failed: {0}",
   核心定时重启完成: "Core time resume complete.",
@@ -1532,8 +1532,10 @@ const english: Record<string, string> = {
   "未找到可用的 IPv6 地址": "No usable IPv6 address found",
   "添加 IPv6": "Add IPv6 addresses",
   "添加 MAC（覆盖双栈）": "Add MAC for IPv4 and IPv6",
-  "当前有接口或来源直连例外，不能绑定 MAC。可补充 IPv6 地址。":
-    "Interface or source bypasses prevent MAC binding. You can add IPv6 addresses instead.",
+  "确认绑定设备 MAC 后，IPv6 地址变化仍可匹配。排除接口上的流量不受保护。":
+    "A confirmed MAC binding follows IPv6 address changes. Traffic entering excluded interfaces is outside this protection.",
+  "当前有来源地址直连例外，不能绑定 MAC。可补充 IPv6 地址。":
+    "Source address bypasses prevent MAC binding. You can add IPv6 addresses instead.",
   格式: "Format",
   "格式 / 下载": "Format / Download",
   "检查 Ackwrap 更新": "Check Ackwrap Update",

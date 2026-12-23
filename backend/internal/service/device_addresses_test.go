@@ -15,10 +15,12 @@ func TestDeviceAddressLookupRequiresOneLinkAndOneOwner(t *testing.T) {
 		{"dst":"2001:db8::4","dev":"lan","lladdr":"02:00:00:00:00:42","state":["STALE"]},
 		{"dst":"2001:db8::5","dev":"lan","lladdr":"02:00:00:00:00:44","state":["REACHABLE"]}`
 	for _, source := range []string{ipv4, mac} {
-		got, err := matchDeviceAddresses([]byte("["+known+"]"), []string{source}, nil)
 		want := []DeviceAddressMatch{{Source: source, MAC: mac, IPv6: []string{"2001:db8::2", "2001:db8::3"}}}
-		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("unexpected candidates: %+v %v", got, err)
+		for _, excluded := range [][]string{nil, {"guard-vpn"}} {
+			got, err := matchDeviceAddresses([]byte("["+known+"]"), []string{source}, excluded)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("exclusions %v: unexpected candidates: %+v %v", excluded, got, err)
+			}
 		}
 	}
 	for _, extra := range []string{

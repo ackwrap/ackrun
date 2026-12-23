@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,12 +90,27 @@ func TestDeviceMACGeneratedConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := db.SetTrafficBypassSettings(&model.TrafficBypassSettings{Rules: []model.TrafficBypassRule{{Type: "source_ip_cidr", Value: "192.0.2.20/32"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.validateDevicePolicies(); err == nil || !strings.Contains(err.Error(), "source address bypasses") {
+		t.Fatalf("MAC with source bypass: %v", err)
+	}
+	if err := db.SetTrafficBypassSettings(&model.TrafficBypassSettings{Rules: []model.TrafficBypassRule{{Type: "interface", Value: "guard-vpn"}}}); err != nil {
+		t.Fatal(err)
+	}
 	if err := g.validateDevicePolicies(); err != nil {
 		t.Fatal(err)
 	}
 	inbounds, err := g.generateInbounds("127.0.0.1", 1080, defaultTUNIPv4Address, defaultTUNIPv6Address)
 	if err != nil {
 		t.Fatal(err)
+	}
+	tun := inbounds[0].(map[string]interface{})
+	macs, _ := tun["exclude_mac_address"].([]string)
+	if !reflect.DeepEqual(tun["exclude_interface"], []string{"guard-vpn"}) ||
+		len(macs) != 2 || !slices.Contains(macs, "02:00:00:00:00:01") || !slices.Contains(macs, "02:00:00:00:00:02") {
+		t.Fatalf("TUN exclusions: interfaces=%v MACs=%v", tun["exclude_interface"], tun["exclude_mac_address"])
 	}
 	route, err := g.generateRoute("direct")
 	if err != nil {

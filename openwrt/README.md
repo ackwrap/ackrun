@@ -82,10 +82,12 @@ MAC against reachable or permanent neighbours on the same interface.
 The lookup reads the router's cache and sends no probes. Verify the MAC
 and addresses before adding them to the draft, then review and apply it.
 Avoid binding a downstream router's MAC. IP entries cover only the listed
-addresses or ranges, so temporary IPv6 addresses can outgrow the policy.
-MAC binding covers both families and requires device protection without
-interface or source bypasses. The settings panel counts verified IPv4,
-IPv6 and MAC entries across all rules, not coverage per physical device.
+addresses or ranges. Bind the device's own MAC to cover both address
+families as temporary IPv6 addresses change. MAC binding requires device
+protection and conflicts with source address bypasses. Traffic entering
+an excluded interface bypasses device routing, DNS redirection and protection.
+Keep the protected device's LAN interface out of the exclusion list.
+The settings panel counts verified IPv4, IPv6 and MAC entries across all rules.
 
 Persistent policy is stored at `/etc/ackwrap-protection/guard.nft`, independently
 of the configurable data directory. The package's fw4 `ruleset-pre` include loads

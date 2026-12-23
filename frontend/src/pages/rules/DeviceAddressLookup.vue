@@ -121,11 +121,16 @@ function append(values: string[]) {
           </Button>
         </div>
       </div>
-      <p v-if="!result.mac_allowed" class="text-[var(--color-warning)]">
+      <p v-if="result.mac_allowed">
         {{
           translate(
-            "当前有接口或来源直连例外，不能绑定 MAC。可补充 IPv6 地址。",
+            "确认绑定设备 MAC 后，IPv6 地址变化仍可匹配。排除接口上的流量不受保护。",
           )
+        }}
+      </p>
+      <p v-else class="text-[var(--color-warning)]">
+        {{
+          translate("当前有来源地址直连例外，不能绑定 MAC。可补充 IPv6 地址。")
         }}
       </p>
     </template>

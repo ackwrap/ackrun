@@ -515,7 +515,7 @@ onBeforeUnmount(() => {
           <p class="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
             {{
               translate(
-                "核心停止后，独立的 fw4 规则仍阻断受保护设备外网，保留局域网和已配置的 IP/CIDR 接口直连例外。",
+                "核心停止后，fw4 仍阻断受保护设备的外网访问，保留局域网访问。来自排除接口的流量不受此保护。",
               )
             }}
           </p>

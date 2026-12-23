@@ -140,7 +140,7 @@ func TestDeviceProtectionKernelIntegrity(t *testing.T) {
 	}
 	guard := &nftDeviceProtection{path: filepath.Join(t.TempDir(), "guard.nft"), supported: func() bool { return true }, run: runDeviceProtectionNFT}
 	sources := []string{"192.168.50.10/32", "fd12:3456::10/128", "02:00:00:00:00:01"}
-	var excluded []string
+	excluded := []string{"guard-vpn"}
 	if err := guard.Apply(sources, excluded); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +148,7 @@ func TestDeviceProtectionKernelIntegrity(t *testing.T) {
 		{"accept", "counter drop", "counter accept"},
 		{"source", "ip saddr 192.168.50.10/32", "ip saddr 192.168.50.11/32"},
 		{"ipv6-source", "ip6 saddr fd12:3456::10/128", "ip6 saddr fd12:3456::11/128"},
+		{"excluded-ingress", `iifname "guard-vpn"`, `iifname "guard-other"`},
 		{"interface", `oifname != "tun0"`, `oifname != "wan"`},
 		{"hook", "hook forward", "hook output"},
 		{"priority", "priority -5", "priority 5"},

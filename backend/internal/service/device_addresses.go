@@ -51,7 +51,7 @@ func (svc *RouteRuleService) DeviceAddresses(ctx context.Context, sources []stri
 		return nil, err
 	}
 	logging.Info("device.addresses", "Matched %d device sources in the neighbour cache", len(matches))
-	return &DeviceAddressResult{Matches: matches, MACAllowed: len(interfaces) == 0 && len(direct) == 0}, nil
+	return &DeviceAddressResult{Matches: matches, MACAllowed: len(direct) == 0}, nil
 }
 
 func matchDeviceAddresses(data []byte, sources, excluded []string) ([]DeviceAddressMatch, error) {

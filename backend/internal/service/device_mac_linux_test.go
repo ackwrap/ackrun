@@ -100,8 +100,33 @@ func TestDeviceMACGuardRejectsBeforeOrdinaryRouting(t *testing.T) {
 			t.Fatalf("missing %s", required)
 		}
 	}
-	if _, _, err := deviceProtectionRules([]string{"02:00:00:00:00:01"}, []string{"br-lan"}); err == nil {
-		t.Fatal("MAC capture silently excluded")
+}
+
+func TestDeviceMACGuardExcludesOnlyIncomingInterfaces(t *testing.T) {
+	sources := []string{"02:00:00:00:00:01", "192.0.2.10/32"}
+	rules, _, err := deviceProtectionRules(sources, []string{"guard-vpn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, chain := range []string{"mac_ingress", "mac_route", "prerouting", "forward"} {
+		_, rest, found := strings.Cut(rules, " chain "+chain+" {\n")
+		body, _, closed := strings.Cut(rest, "\n }\n")
+		skip := strings.Index(body, `iifname "guard-vpn" counter return`)
+		if !found || !closed || skip < 0 || strings.Index(body, "ether saddr") <= skip {
+			t.Fatalf("%s must skip excluded ingress before any MAC match", chain)
+		}
+	}
+	if !strings.Contains(rules, `oifname "guard-vpn" ct direction reply counter return`) ||
+		strings.Contains(rules, `oifname "guard-vpn" counter return`) {
+		t.Fatal("an excluded egress must only exempt replies")
+	}
+	_, input, _ := strings.Cut(rules, " chain input {\n")
+	block := strings.Index(input, `iifname "guard-vpn" meta l4proto { tcp, udp } th dport { 1055, 1056 } counter drop`)
+	if block < 0 || strings.Index(input, "meta mark") <= block || strings.Index(input, `iifname "guard-vpn" counter return`) <= block {
+		t.Fatal("excluded ingress can reach internal MAC listeners")
+	}
+	if _, _, err := renderDeviceProtectionRules(sources, legacyDeviceProtectionOwner, nil); err == nil {
+		t.Fatal("legacy protection cannot represent MAC rules")
 	}
 }
 
