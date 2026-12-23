@@ -136,6 +136,7 @@ jobs:
           - { target: windows, arch: amd64, runner: windows-2025 }
           - { target: linux, arch: amd64, runner: ubuntu-24.04 }
           - { target: macos, arch: arm64, runner: macos-15 }
+          - { target: macos, arch: amd64, runner: macos-15-intel }
     env:
       VERSION: ${{ inputs.version }}
       TARGET: ${{ matrix.target }}
@@ -495,6 +496,7 @@ jobs:
             "dist/ackwrap_${VERSION}_windows_amd64.exe"
             "dist/ackwrap_${VERSION}_linux_amd64.deb"
             "dist/ackwrap_${VERSION}_linux_amd64.rpm"
+            "dist/ackwrap_${VERSION}_macos_amd64.pkg"
             "dist/ackwrap_${VERSION}_macos_arm64.pkg"
           )
           if [[ "$ANDROID" == true ]]; then
