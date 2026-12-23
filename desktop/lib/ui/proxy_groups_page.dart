@@ -204,15 +204,20 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
       );
     }
 
+    final names = <String>{};
     var policyCount = 0;
     var nodeGroupCount = 0;
     for (final group in groups) {
+      names.add(group.name);
       if (group.isPolicyGroup) {
         policyCount++;
       } else {
         nodeGroupCount++;
       }
     }
+
+    _groupKeys.removeWhere((name, _) => !names.contains(name));
+    _expanded.removeWhere((name, _) => !names.contains(name));
 
     final term = _search.text.trim().toLowerCase();
     bool matches(String text) => text.toLowerCase().contains(term);

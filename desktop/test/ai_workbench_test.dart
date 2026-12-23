@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
@@ -61,12 +62,93 @@ Future<({bool installed, String version})> _fixtureInstalled(
 ) async => (installed: true, version: 'fixture');
 
 void main() {
+  test('local report transfers complete UTF-8 history and rejects malformed data', () async {
+    final data = utf8.encode(jsonEncode({
+      'sessions': [
+        for (var i = 0; i < 1200; i++) {'title': 'session-$i-\u2603'},
+      ],
+    }));
+    final rows = await AiLocalReport.parseReport(
+      TransferableTypedData.fromList([data]),
+      'untitled',
+    );
+    expect(rows, hasLength(1200));
+    expect(rows.last.title, 'session-1199-\u2603');
+    expect(rows.last.localReport, isTrue);
+    await expectLater(
+      AiLocalReport.parseReport(
+        TransferableTypedData.fromList([Uint8List.fromList([0xff])]),
+        'untitled',
+      ),
+      throwsFormatException,
+    );
+  });
+
   _desktopOperationsTests();
   _networkExitTests();
   _panelControlsTests();
   _localInsightsTests();
   _resourceLibraryTests();
   for (final width in [380.0, 1100.0]) {
+    testWidgets('Hidden workbench coalesces live reads at $width', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(Size(width, 840));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final home = Directory.systemTemp.createTempSync();
+      addTearDown(() => home.deleteSync(recursive: true));
+      final events = StreamController<RealtimeEvent>.broadcast();
+      addTearDown(events.close);
+      final visible = ValueNotifier(true);
+      addTearDown(visible.dispose);
+      var status = 0, history = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapToastHost(
+              child: AiWorkbenchPage(
+                windowVisibility: visible,
+                realtimeEvents: events.stream,
+                clientIntegrator: AiClientIntegrator(
+                  homeDirectoryOverride: home,
+                ),
+                call: (route, {body, query}) async {
+                  if (route == ManagementRoute.getAiStatus) status++;
+                  if (route == ManagementRoute.getAiHistory) {
+                    history++;
+                    return {'days': [], 'recent': []};
+                  }
+                  return _state({});
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      status = history = 0;
+      events.add(const RealtimeEvent(type: 'ai.request'));
+      await tester.pump();
+      visible.value = false;
+      for (var i = 0; i < 1000; i++) {
+        events.add(const RealtimeEvent(type: 'ai.request'));
+      }
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      expect((status, history), (0, 0));
+      visible.value = true;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect((status, history), (1, 1));
+      await tester.pumpWidget(const SizedBox());
+      expect(events.hasListener, isFalse);
+      visible.value = false;
+      visible.value = true;
+      await tester.pump(const Duration(seconds: 2));
+      expect((status, history), (1, 1));
+    });
+
     testWidgets('Projects keep WSL independent and retry safely at $width', (
       tester,
     ) async {

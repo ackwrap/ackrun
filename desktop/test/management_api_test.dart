@@ -66,6 +66,35 @@ const _generateDefaults = {
 };
 
 void main() {
+  test('large connection snapshots keep only newest valid rows', () async {
+    final DashboardApi api = await _serve((request) async {
+      await _json(request, {
+        'uploadTotal': 0,
+        'downloadTotal': 0,
+        'connections': [
+          for (var i = 0; i <= 2000; i++)
+            {
+              'id': 'flow-$i',
+              'metadata': {},
+              'upload': i == 2000 ? -1 : 0,
+              'download': 0,
+              'start': DateTime.utc(2026, 1, 1, 0, 0, i ~/ 2).toIso8601String(),
+            },
+          null,
+        ],
+      });
+    });
+    final snapshot = await api.getConnections();
+    expect(snapshot.activeCount, 2002);
+    expect(snapshot.flows.map((flow) => flow.id), [
+      for (
+        var i = 1998;
+        i >= 2000 - DashboardConnections.flowLimit;
+        i -= 2
+      ) ...['flow-$i', 'flow-${i + 1}'],
+    ]);
+  });
+
   test(
     'control panel decodes real summary units and only retains safe flow labels',
     () async {

@@ -605,6 +605,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
               ),
             },
     DesktopPage.aiWorkbench => AiWorkbenchPage(
+      windowVisibility: session.windowVisibility,
       tray: widget.aiTray,
       onOpenMcpSettings: () {
         _initialSettings = SettingsCategory.mcp;

@@ -879,7 +879,7 @@ extension _AccountQuotas on _AiWorkbenchPageState {
             _rows(p['windows']).any((w) => _quotaResetMs(w) > 0),
       )) {
         _quotaTicker = Timer.periodic(const Duration(minutes: 1), (_) {
-          if (mounted) _updateState(() {});
+          if (mounted && _visible) _updateState(() {});
         });
       }
     } catch (e) {

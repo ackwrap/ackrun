@@ -6,7 +6,7 @@ import 'dart:typed_data' show BytesBuilder;
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, mapEquals;
 import 'package:flutter/services.dart';
 
 import '../../ackwrap_api.dart';
@@ -214,6 +214,7 @@ class AiWorkbenchPage extends StatefulWidget {
     this.tray,
     this.backupFiles = const AiBackupFiles(),
     this.realtimeEvents,
+    this.windowVisibility,
     this.localModelServicesProbe,
     this.localReport,
   });
@@ -225,6 +226,7 @@ class AiWorkbenchPage extends StatefulWidget {
   final AiClientPlatform clientPlatform;
   final VoidCallback? onOpenMcpSettings;
   final Stream<RealtimeEvent>? realtimeEvents;
+  final ValueListenable<bool>? windowVisibility;
   final LocalModelServiceProbe? localModelServicesProbe;
   final AiLocalReport? localReport;
   @override
@@ -594,6 +596,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   @override
   void initState() {
     super.initState();
+    widget.windowVisibility?.addListener(_visibilityChanged);
     _subscribeRealtime();
     widget.tray?.intent.addListener(_trayRequested);
     _refresh();
@@ -647,6 +650,29 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     WidgetsBinding.instance.scheduleFrame();
   }
 
+  bool get _visible => widget.windowVisibility?.value ?? true;
+  bool _resourcesDirty = false;
+
+  void _visibilityChanged() {
+    if (!_visible) {
+      _realtimeTimer?.cancel();
+      _realtimeTimer = null;
+      _recoveryTimer?.cancel();
+      // An inactive timer can still own an in-flight history read.
+      if (_summaryTimer?.isActive == true) {
+        _summaryTimer!.cancel();
+        _summaryTimer = null;
+      }
+      return;
+    }
+    if (_resourcesDirty && _tab == _Tab.resources) {
+      unawaited(_loadResources());
+    }
+    _resourcesDirty = false;
+    if (_realtimePending || _tab == _Tab.routes) _queueLiveRefresh();
+    _scheduleHistory();
+  }
+
   void _subscribeRealtime() {
     _realtimeSub?.cancel();
     _realtimeSub = widget.realtimeEvents?.listen((event) {
@@ -667,7 +693,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       if (_tab == _Tab.resources &&
           (event.type == 'ai.gateway' ||
               event.type == 'local.realtime.connected')) {
-        unawaited(_loadResources());
+        if (_visible) {
+          unawaited(_loadResources());
+        } else {
+          _resourcesDirty = true;
+        }
       }
       _queueLiveRefresh();
     });
@@ -675,7 +705,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
   void _scheduleRecovery() {
     _recoveryTimer?.cancel();
-    if (!running || _tab != _Tab.routes) return;
+    if (!_visible || !running || _tab != _Tab.routes) return;
     final remaining = [
       for (final seat in _rows(_telemetry?['members']))
         if ((seat['cooldown_sec'] as int? ?? 0) > 0)
@@ -690,7 +720,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   void _scheduleHistory() {
-    if (!_historyDirty || _summaryTimer != null) return;
+    if (!_visible || !_historyDirty || _summaryTimer != null) return;
     if (![
       _Tab.overview,
       _Tab.usage,
@@ -710,7 +740,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
   void _queueLiveRefresh() {
     _realtimePending = true;
-    if (_busy || _liveReading || _realtimeTimer != null) return;
+    if (!_visible || _busy || _liveReading || _realtimeTimer != null) return;
     _realtimeTimer = Timer(const Duration(milliseconds: 350), () async {
       _realtimeTimer = null;
       final call = widget.call;
@@ -745,6 +775,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   @override
   void didUpdateWidget(AiWorkbenchPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.windowVisibility != oldWidget.windowVisibility) {
+      oldWidget.windowVisibility?.removeListener(_visibilityChanged);
+      widget.windowVisibility?.addListener(_visibilityChanged);
+      _visibilityChanged();
+    }
     if (widget.tray != oldWidget.tray) {
       oldWidget.tray?.intent.removeListener(_trayRequested);
       widget.tray?.intent.addListener(_trayRequested);
@@ -813,6 +848,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
   @override
   void dispose() {
+    widget.windowVisibility?.removeListener(_visibilityChanged);
     _localReport.cancel();
     _recoveryTimer?.cancel();
     _summaryTimer?.cancel();

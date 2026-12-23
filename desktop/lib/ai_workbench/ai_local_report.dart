@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'ai_local_sessions.dart';
 
@@ -42,7 +43,7 @@ class AiLocalReport {
     _scan = null;
   }
 
-  Future<String> _read([AiLocalSessionEntry? preview]) async {
+  Future<TransferableTypedData> _read([AiLocalSessionEntry? preview]) async {
     final generation = _generation;
     final process = await Process.start(program!, [
       preview == null ? 'local-agent-report' : 'local-agent-preview',
@@ -54,7 +55,9 @@ class AiLocalReport {
     if (preview == null) _scan = process;
     final timer = Timer(const Duration(minutes: 3), process.kill);
     try {
-      final output = process.stdout.transform(utf8.decoder).join();
+      final output = process.stdout
+          .map((bytes) => bytes is Uint8List ? bytes : Uint8List.fromList(bytes))
+          .toList();
       final errors = process.stderr.drain<void>();
       if (preview != null) {
         process.stdin.add(
@@ -67,7 +70,7 @@ class AiLocalReport {
       final raw = await output;
       await errors;
       if (await process.exitCode != 0) throw const FormatException();
-      return raw;
+      return TransferableTypedData.fromList(raw);
     } finally {
       if (identical(_scan, process)) _scan = null;
       timer.cancel();
@@ -80,16 +83,19 @@ class AiLocalReport {
         () => scanLocalNativeSessions(untitled: untitled, maxFiles: 0x7fffffff),
       );
     }
-    return _parseReport(await _read(), untitled);
+    return parseReport(await _read(), untitled);
   }
 
   // Keep decoding and mapping a large history off the UI isolate.
-  static Future<List<AiLocalSessionEntry>> _parseReport(
-    String raw,
+  static Future<List<AiLocalSessionEntry>> parseReport(
+    TransferableTypedData raw,
     String untitled,
-  ) => Isolate.run(
-    () => parse((jsonDecode(raw) as Map)['sessions'], untitled, local: true),
-  );
+  ) =>
+      Isolate.run(() => parse(_decode(raw)['sessions'], untitled, local: true));
+
+  static Map _decode(TransferableTypedData raw) =>
+      utf8.decoder.fuse(json.decoder).convert(raw.materialize().asUint8List())
+          as Map;
 
   static List<AiLocalSessionEntry> parse(
     Object? rows,
@@ -100,7 +106,9 @@ class AiLocalReport {
     return [
       for (final row in rows)
         AiLocalSessionEntry.fromJson(
-          Map<String, dynamic>.from(row as Map),
+          row is Map<String, dynamic>
+              ? row
+              : Map<String, dynamic>.from(row as Map),
           untitled: untitled,
           localReport: local,
         ),
@@ -109,7 +117,7 @@ class AiLocalReport {
 
   Future<List<AiLocalSessionMessage>> preview(AiLocalSessionEntry item) async {
     if (!item.localReport || program == null) throw const FormatException();
-    final result = jsonDecode(await _read(item)) as Map;
+    final result = _decode(await _read(item));
     return AiLocalSessionEntry.fromJson({
       'preview_messages': result['local_agents_preview'],
     }).previewMessages;

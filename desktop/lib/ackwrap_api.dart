@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -780,78 +781,105 @@ class AckwrapApi
   @override
   Future<DashboardConnections> getConnections() async {
     final data = await _request('GET', ['clash', 'connections']);
-    if (data case {
-      'uploadTotal': final int up,
-      'downloadTotal': final int down,
-      'connections': final Object? rows,
-    } when up >= 0 && down >= 0 && (rows == null || rows is List<Object?>)) {
+    if (data
+        case {
+          'uploadTotal': final int up,
+          'downloadTotal': final int down,
+          'connections': final Object? rows,
+        }
+        when up >= 0 && down >= 0 && (rows == null || rows is List<Object?>)) {
       final items = (rows as List<Object?>?) ?? const [];
-      final flows = items.map(_parseFlow).whereType<DesktopFlow>().toList()
-        ..sort(
-          (a, b) => (b.startedAt?.millisecondsSinceEpoch ?? 0).compareTo(
-            a.startedAt?.millisecondsSinceEpoch ?? 0,
-          ),
-        );
+      final flows = _latestFlows(items);
       final memory = data['memory'];
       return DashboardConnections(
         activeCount: items.length,
         uploadBytes: up,
         downloadBytes: down,
         memoryBytes: memory is int && memory >= 0 ? memory : null,
-        flows: List.unmodifiable(flows.take(DashboardConnections.flowLimit)),
+        flows: flows,
       );
     }
     throw _invalidResponse;
   }
 
-  DesktopFlow? _parseFlow(Object? data) {
-    if (data case {
-      'id': final String id,
-      'metadata': final Map<String, Object?> metadata,
-      'upload': final int upload,
-      'download': final int download,
-    } when id.isNotEmpty && id.length <= 128 && upload >= 0 && download >= 0) {
-      final path = metadata['processPath'];
-      final process = path is String
-          ? _shortFlowLabel(path.split(RegExp(r'[/\\]')).last.split(' (').first)
-          : '';
-      final host = _shortFlowLabel(metadata['host']);
-      final address = host.isNotEmpty
-          ? host
-          : _shortFlowLabel(metadata['destinationIP']);
-      final portValue = metadata['destinationPort'];
-      final port = switch (portValue) {
-        final int number => number,
-        final String text => int.tryParse(text),
-        _ => null,
-      };
-      final target = address.isEmpty || port == null || port < 1 || port > 65535
-          ? address
-          : address.contains(':')
-          ? '[$address]:$port'
-          : '$address:$port';
-      final chains = data['chains'];
-      final start = data['start'];
-      final destIP = _shortFlowLabel(metadata['destinationIP']);
-      final srcIP = _shortFlowLabel(metadata['sourceIP']);
-      return DesktopFlow(
-        id: id,
-        source: process.isNotEmpty ? process : srcIP,
-        target: target,
-        outbound: _shortFlowLabel(
-          chains is List<Object?> ? chains.firstOrNull : null,
-        ),
-        uploadBytes: upload,
-        downloadBytes: download,
-        startedAt: start is String ? DateTime.tryParse(start) : null,
-        rule: _shortFlowLabel(data['rule']),
-        host: host,
-        destinationIP: destIP,
-        sourceIP: srcIP,
-        processName: process,
-      );
+  // Select before redacting and formatting labels. Equal timestamps retain
+  // source order, including rows without a start time.
+  List<DesktopFlow> _latestFlows(List<Object?> items) {
+    final newest = SplayTreeMap<(int, int), DateTime?>((a, b) {
+      final byTime = b.$1.compareTo(a.$1);
+      return byTime != 0 ? byTime : a.$2.compareTo(b.$2);
+    });
+    for (var i = 0; i < items.length; i++) {
+      final data = items[i];
+      if (data
+          case {
+            'id': final String id,
+            'metadata': Map<String, Object?>(),
+            'upload': final int upload,
+            'download': final int download,
+          }
+          when id.isNotEmpty &&
+              id.length <= 128 &&
+              upload >= 0 &&
+              download >= 0) {
+        final start = data['start'];
+        final time = start is String ? DateTime.tryParse(start) : null;
+        final stamp = time?.millisecondsSinceEpoch ?? 0;
+        if (newest.length == DashboardConnections.flowLimit) {
+          final oldest = newest.lastKey()!;
+          if (stamp <= oldest.$1) continue;
+          newest.remove(oldest);
+        }
+        newest[(stamp, i)] = time;
+      }
     }
-    return null;
+    return List.unmodifiable(
+      newest.entries.map((entry) {
+        final data = items[entry.key.$2] as Map;
+        final metadata = data['metadata'] as Map;
+        final path = metadata['processPath'];
+        final process = path is String
+            ? _shortFlowLabel(
+                path.split(RegExp(r'[/\\]')).last.split(' (').first,
+              )
+            : '';
+        final host = _shortFlowLabel(metadata['host']);
+        final address = host.isNotEmpty
+            ? host
+            : _shortFlowLabel(metadata['destinationIP']);
+        final portValue = metadata['destinationPort'];
+        final port = switch (portValue) {
+          final int number => number,
+          final String text => int.tryParse(text),
+          _ => null,
+        };
+        final target =
+            address.isEmpty || port == null || port < 1 || port > 65535
+            ? address
+            : address.contains(':')
+            ? '[$address]:$port'
+            : '$address:$port';
+        final chains = data['chains'];
+        final destIP = _shortFlowLabel(metadata['destinationIP']);
+        final srcIP = _shortFlowLabel(metadata['sourceIP']);
+        return DesktopFlow(
+          id: data['id'] as String,
+          source: process.isNotEmpty ? process : srcIP,
+          target: target,
+          outbound: _shortFlowLabel(
+            chains is List<Object?> ? chains.firstOrNull : null,
+          ),
+          uploadBytes: data['upload'] as int,
+          downloadBytes: data['download'] as int,
+          startedAt: entry.value,
+          rule: _shortFlowLabel(data['rule']),
+          host: host,
+          destinationIP: destIP,
+          sourceIP: srcIP,
+          processName: process,
+        );
+      }),
+    );
   }
 
   static final _flowControlChars = RegExp(r'[\x00-\x1f\x7f-\x9f]');
