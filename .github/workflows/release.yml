@@ -9,7 +9,7 @@ on:
         description: "Release version without the v prefix"
         required: true
         type: string
-        default: "1.6.5"
+        default: "1.6.6"
       publish:
         description: "Publish to GitHub Releases, attaching macOS installers as they finish (main only)"
         type: boolean
