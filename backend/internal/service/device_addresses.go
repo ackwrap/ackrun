@@ -90,7 +90,7 @@ func matchDeviceAddresses(data []byte, sources, excluded []string) ([]DeviceAddr
 		}
 		ip, err := netip.ParseAddr(row.Dst)
 		if err != nil || !ip.IsGlobalUnicast() || ip.Is4In6() || ip.Zone() != "" ||
-			(!slices.Contains(row.State, "REACHABLE") && !slices.Contains(row.State, "PERMANENT")) {
+			!isActiveNeighbourState(row.State) {
 			continue
 		}
 		key := netip.PrefixFrom(ip, ip.BitLen()).String()
@@ -124,4 +124,14 @@ func matchDeviceAddresses(data []byte, sources, excluded []string) ([]DeviceAddr
 		matches = append(matches, DeviceAddressMatch{Source: source, MAC: mac, IPv6: append([]string{}, p.ipv6...)})
 	}
 	return matches, nil
+}
+
+func isActiveNeighbourState(states []string) bool {
+	for _, state := range states {
+		switch state {
+		case "REACHABLE", "PERMANENT", "DELAY", "PROBE":
+			return true
+		}
+	}
+	return false
 }

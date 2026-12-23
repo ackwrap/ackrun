@@ -1523,6 +1523,13 @@ const english: Record<string, string> = {
     "This rule only covers IPv4. IPv6 traffic from this device is outside its scope.",
   "正在查找…": "Looking up…",
   "查找同设备 IPv6": "Find IPv6 addresses for this device",
+  "一次最多查找 128 个设备 IPv4 或 MAC 地址。":
+    "Lookup supports up to 128 device IPv4 or MAC addresses at once.",
+  "每条设备规则最多 128 项，请移除 {0} 项后再保存。":
+    "A device rule supports up to 128 entries. Remove {0} before saving.",
+  "本条规则还可添加 {0} 项。请先腾出空间或手动选填地址。":
+    "This rule has room for {0} more entries. Remove entries or enter individual addresses manually.",
+  "无法检测设备地址查找功能。": "Could not check device address lookup support.",
   "无法读取 OpenWrt 邻居表，请检查设备地址和路由器支持。":
     "Could not read the OpenWrt neighbor table. Check the device address and router support.",
   "没有可靠匹配。请确认设备在同一局域网且近期在线。":

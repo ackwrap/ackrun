@@ -6,7 +6,11 @@ import Modal from "@/components/ui/Modal.vue";
 import EmojiPicker, { defaultEmojis } from "@/components/ui/EmojiPicker.vue";
 import { api } from "@/services/api";
 import type { RouteRule, RouteRuleSubscription } from "@/services/types";
-import { deviceRulePreview } from "./deviceRulePreview";
+import {
+  deviceRulePreview,
+  MAX_DEVICE_VALUES,
+  uniqueRuleValues,
+} from "./deviceRulePreview";
 import DeviceAddressLookup from "./DeviceAddressLookup.vue";
 
 const props = defineProps<{
@@ -54,6 +58,11 @@ const mixedRuleTypes = types.filter(
   (item) => item[0] !== "mixed" && item[0] !== "source_ip_cidr",
 );
 const isDevice = computed(() => props.ruleType === "source_ip_cidr");
+const invalidDeviceCount = computed(() => {
+  if (!isDevice.value) return false;
+  const count = uniqueRuleValues(props.valuesText).length;
+  return count === 0 || count > MAX_DEVICE_VALUES;
+});
 const geoTagDraft = ref("");
 const geoTagOptions = ref<Record<GeoRuleType, string[]>>({
   geoip: [],
@@ -839,7 +848,7 @@ onBeforeUnmount(() => {
       <button
         v-if="!editing?.is_system || isFinalStrategy"
         class="aw-action-button aw-action-success"
-        :disabled="saving || (isDevice && !valuesText.trim())"
+        :disabled="saving || invalidDeviceCount"
         @click="emit('save')"
       >
         <Save :size="14" />{{

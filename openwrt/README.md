@@ -27,13 +27,16 @@ upgrade prerequisites and test limits.
 
 ## Upgrading routers with device protection
 
-The 1.6.5 WebUI updater requests a forced reinstall. That path can remove
-the old firewall include while the old service is still shutting down.
-For the first upgrade from 1.6.5, use a normal `opkg install` of the verified
-newer IPK during a maintenance window. Keep a local management connection.
-Do not uninstall the current package first or pass `--force-reinstall`.
+The WebUI can discover 1.6.6 from 1.6.5. The installed updater controls the
+first upgrade. Versions 1.6.4 and 1.6.5 request a forced reinstall, which
+can remove the firewall include before the old service finishes shutting
+down. Routers with persistent device protection may show a cleanup error
+during that transition. On those routers, schedule a maintenance window,
+keep local management access and use a normal `opkg install` of the verified
+newer IPK to avoid the forced reinstall. Do not uninstall the current package
+first or pass `--force-reinstall`.
 
-The incoming package's `preinst` waits up to 20 seconds for the old daemon
+On a normal upgrade the incoming package's `preinst` waits up to 20 seconds for the old daemon
 after its stop request. If shutdown times out, the upgrade aborts before
 replacing the old files. Check the service log and protection status before
 retrying. Verify the installed version, core readiness and device protection
@@ -77,10 +80,16 @@ IPv4/IPv6 sources from forwarding outside `tun0` and keeps their DNS redirected
 to the device resolver even when the daemon/core stops. Router-local management
 remains reachable; independent local proxy services are outside this policy.
 An IPv4 entry alone does not cover IPv6. In the device rule editor, use
-**Find IPv6 addresses for this device** to match a single IPv4 address or
-MAC against reachable or permanent neighbours on the same interface.
-The lookup reads the router's cache and sends no probes. Verify the MAC
-and addresses before adding them to the draft, then review and apply it.
+**Find IPv6 addresses for this device** to look up individual IPv4 addresses
+or MACs on the same interface. IPv4 subnets show a coverage warning without
+being expanded into a list of clients. If the platform check fails, select
+**Retry**. The lookup reads the router's neighbour cache and sends no probes.
+It includes `REACHABLE`, `PERMANENT`, `DELAY` and `PROBE` entries and skips
+`STALE`, `FAILED` and `INCOMPLETE`. Check the MAC and addresses, then select
+**Add IPv6 addresses** to add the missing addresses for that device to the
+draft in one step. The lookup results stay open.
+Each rule holds up to 128 entries across MACs, IPs and subnets. Review and
+apply the draft to activate it.
 Avoid binding a downstream router's MAC. IP entries cover only the listed
 addresses or ranges. Bind the device's own MAC to cover both address
 families as temporary IPv6 addresses change. MAC binding requires device
