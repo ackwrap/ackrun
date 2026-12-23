@@ -39,6 +39,7 @@ var (
 )
 
 type appUpdateCore interface {
+	updateOutbounds() (*updateOutbounds, error)
 	withAppUpdateProtection(launch func() error) error
 }
 
@@ -181,9 +182,9 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	if err != nil {
 		return nil, err
 	}
-	transport := svc.updateTransport()
-	for _, attempt := range attempts {
-		attempt.client.Transport = transport
+	attempts, err = svc.routeUpdateRequests(attempts, asset.DownloadURL)
+	if err != nil {
+		return nil, err
 	}
 	if mobileInstall {
 		if err := svc.startAndroidUpdate(attempts, *asset, release.Version); err != nil {
@@ -224,7 +225,7 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 
 	svc.broadcast("downloading", 0, "")
 	svc.appendInstallLog("Downloading " + asset.Name)
-	logging.Info("app_update.download", "downloading %s through configured update proxy", asset.Name)
+	logging.Info("app_update.download", "downloading %s via %s", asset.Name, attempts[0].name)
 	if err := downloadAppUpdateAsset(ctx, attempts, stagedPath, *asset); err != nil {
 		return nil, err
 	}
@@ -341,12 +342,15 @@ func (svc *AppUpdateService) check(ctx context.Context) (*model.AppUpdateStatus,
 		name: "official_direct",
 		url:  svc.releaseAPIURL,
 		client: &http.Client{
-			Timeout:   60 * time.Second,
-			Transport: svc.updateTransport(),
+			Timeout: 60 * time.Second,
 			// Never delegate release metadata or package digests to a mirror.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}}
+	attempts, err := svc.routeUpdateRequests(attempts, svc.releaseAPIURL)
+	if err != nil {
+		return nil, nil, err
+	}
 	release, err := fetchLatestAppRelease(ctx, attempts)
 	if err != nil {
 		return nil, nil, err
@@ -505,7 +509,7 @@ func fetchAppRelease(ctx context.Context, client *http.Client, rawURL string) (*
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Ackwrap Releaase API returns HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("Ackwrap Release API returned HTTP %d", resp.StatusCode)
 	}
 	var payload struct {
 		TagName     string            `json:"tag_name"`

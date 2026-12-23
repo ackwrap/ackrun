@@ -195,7 +195,12 @@ func TestDownloadAppUpdateAssetVerifiesDigest(t *testing.T) {
 }
 
 type appUpdateCoreStub struct {
-	protect func() error
+	outbounds *updateOutbounds
+	protect   func() error
+}
+
+func (core *appUpdateCoreStub) updateOutbounds() (*updateOutbounds, error) {
+	return core.outbounds, nil
 }
 
 func (core *appUpdateCoreStub) withAppUpdateProtection(launch func() error) error {
