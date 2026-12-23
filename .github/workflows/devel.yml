@@ -4,6 +4,10 @@ on:
   push:
     branches: [devel]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -18,6 +22,8 @@ jobs:
           submodules: true
           persist-credentials: false
       - uses: ./.github/actions/setup-build
+      - name: Check release test selection
+        run: python -m unittest discover -s .github/scripts -p test_release_checks.py
       - name: Type-check WebUI and prepare embedded test assets
         working-directory: frontend
         run: |

@@ -118,6 +118,10 @@ The IPK includes the web UI, backend, patched sing-box, UCI defaults, procd, LuC
 
 The [release workflow](.github/workflows/release.yml) builds OpenWrt binaries and IPKs, Windows, Linux and macOS installers, and [four Android beta APKs](mobile/README.md#android-ci-and-signing). Manual dispatch defaults to `publish=false` and `android=true`. Clear **Include Android beta APKs** to skip Android.
 
+Each push to `devel` cancels obsolete runs of [Test devel](.github/workflows/devel.yml). Before merging, wait for the latest push to pass. For a published release, the [test selection script](.github/scripts/release_checks.py) compares the full Git tree of the merge on `main` with its second parent. When they match, it verifies the successful desktop and mobile test steps on that exact `devel` push and logs the run ID. The release then reuses those Flutter results. A changed tree, missing result or failed lookup runs the tests again. Builds with `publish=false` always run their own tests.
+
+Every build still checks the OpenWrt toolchain and backend, builds each requested package and verifies the Windows and Linux installers. Published Android APKs also require signing and verification.
+
 For publication, include English release notes in `.github/release-notes/<version>.md` on `main`, using the version without `v`. The [release helper](build_release.py) (`python build_release.py <version>`) dispatches that workflow on `main` with **`publish=true`** and signed Android beta APKs by default. Append `--no-android` to skip Android. After both build matrices and any requested Android signing pass, the publication job verifies or creates the `v<version>` tag and publishes the packages. It does not overwrite an existing release.
 
 ## Project layout
