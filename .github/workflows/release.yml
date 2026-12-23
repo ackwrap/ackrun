@@ -11,7 +11,7 @@ on:
         type: string
         default: "1.6.5"
       publish:
-        description: "Publish all packages to GitHub Releases (main only)"
+        description: "Publish to GitHub Releases, attaching macOS installers as they finish (main only)"
         type: boolean
         default: false
       android:
@@ -135,19 +135,20 @@ jobs:
         include:
           - { target: windows, arch: amd64, runner: windows-2025 }
           - { target: linux, arch: amd64, runner: ubuntu-24.04 }
-          - { target: macos, arch: arm64, runner: macos-15 }
-          - { target: macos, arch: amd64, runner: macos-15-intel }
     env:
       VERSION: ${{ inputs.version }}
       TARGET: ${{ matrix.target }}
       ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &desktop-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           persist-credentials: false
-      - uses: ./.github/actions/setup-build
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+      - &desktop-tools
+        uses: ./.github/actions/setup-build
+      - &desktop-flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.50.4"
           channel: stable
@@ -180,7 +181,8 @@ jobs:
           flutter pub get
           flutter gen-l10n
           flutter test --no-pub
-      - name: Build installer
+      - &build-installer
+        name: Build installer
         shell: bash
         run: python build_desktop.py --target "$TARGET" --arch "$ARCH" --version "$VERSION"
       - name: Verify Linux packages and service
@@ -264,6 +266,40 @@ jobs:
           path: dist/ackwrap_${{ inputs.version }}_${{ matrix.target }}_${{ matrix.arch }}.*
           if-no-files-found: error
           retention-days: 14
+
+  # A queued or failed Mac runner must not block the release or the other Mac.
+  macos_arm64:
+    name: Build macOS arm64
+    needs: validate
+    runs-on: macos-15
+    timeout-minutes: 55
+    env:
+      VERSION: ${{ inputs.version }}
+      TARGET: macos
+      ARCH: arm64
+    steps: &macos-build
+      - *desktop-checkout
+      - *desktop-tools
+      - *desktop-flutter
+      - *build-installer
+      - name: Upload macOS installer
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ackwrap-${{ inputs.version }}-macos-${{ env.ARCH }}
+          path: dist/ackwrap_${{ inputs.version }}_macos_${{ env.ARCH }}.pkg
+          if-no-files-found: error
+          retention-days: 14
+
+  macos_amd64:
+    name: Build macOS amd64
+    needs: validate
+    runs-on: macos-15-intel
+    timeout-minutes: 55
+    env:
+      VERSION: ${{ inputs.version }}
+      TARGET: macos
+      ARCH: amd64
+    steps: *macos-build
 
   android:
     name: Build Android APKs
@@ -468,10 +504,10 @@ jobs:
       - name: Checkout release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download all release artifacts
+      - name: Download initial release artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: ackwrap-${{ inputs.version }}-*
+          pattern: 'ackwrap-${{ inputs.version }}-{openwrt-amd64,openwrt-arm64,windows-amd64,linux-amd64,android}'
           merge-multiple: true
           path: dist
 
@@ -496,8 +532,6 @@ jobs:
             "dist/ackwrap_${VERSION}_windows_amd64.exe"
             "dist/ackwrap_${VERSION}_linux_amd64.deb"
             "dist/ackwrap_${VERSION}_linux_amd64.rpm"
-            "dist/ackwrap_${VERSION}_macos_amd64.pkg"
-            "dist/ackwrap_${VERSION}_macos_arm64.pkg"
           )
           if [[ "$ANDROID" == true ]]; then
             assets+=("dist/ackwrap_${VERSION}_android_"{webview,flutter}_{arm64-v8a,x86_64}_beta.apk)
@@ -547,3 +581,63 @@ jobs:
             fi
             exit 1
           fi
+
+  publish_macos_arm64:
+    name: Attach macOS arm64 installer
+    needs: [release, macos_arm64]
+    if: >-
+      !cancelled() && inputs.publish && github.ref == 'refs/heads/main' &&
+      needs.release.result == 'success' && needs.macos_arm64.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      ARCH: arm64
+    steps: &attach-macos
+      - name: Download macOS installer
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ackwrap-${{ inputs.version }}-macos-${{ env.ARCH }}
+          path: dist
+      - name: Attach installer to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          file="dist/ackwrap_${VERSION}_macos_${ARCH}.pkg"
+          [[ -s "$file" ]] || { echo "Missing installer: $file" >&2; exit 1; }
+          commit="$(gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha)"
+          [[ "$commit" == "$GITHUB_SHA" ]] || { echo "Tag $tag points to another commit" >&2; exit 1; }
+          release="$(gh api "repos/$GH_REPO/releases/tags/$tag")"
+          jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false' <<<"$release" >/dev/null || {
+            echo "Expected a published release for $tag" >&2
+            exit 1
+          }
+          asset="$(jq -c --arg name "${file##*/}" '.assets[] | select(.name == $name)' <<<"$release")"
+          if [[ -n "$asset" ]]; then
+            jq -e '.state == "uploaded" and .size > 0' <<<"$asset" >/dev/null || {
+              echo "Existing asset ${file##*/} is incomplete, refusing to overwrite" >&2
+              exit 1
+            }
+            echo "${file##*/} already published, skipping upload"
+            exit 0
+          fi
+          gh release upload "$tag" "$file"
+
+  publish_macos_amd64:
+    name: Attach macOS amd64 installer
+    needs: [release, macos_amd64]
+    if: >-
+      !cancelled() && inputs.publish && github.ref == 'refs/heads/main' &&
+      needs.release.result == 'success' && needs.macos_amd64.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      ARCH: amd64
+    steps: *attach-macos

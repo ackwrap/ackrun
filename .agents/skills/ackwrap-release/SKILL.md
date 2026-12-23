@@ -44,8 +44,10 @@ build paths locally. Do not dispatch to check syntax.
 
 The OpenWrt amd64 job runs `--checks` and arm64 builds its own artifact. The Linux
 desktop and Android jobs run Flutter checks unless the validation job confirms
-[matching devel results](../../../DEVELOPMENT.md#release). Publication depends
-on both complete matrices and requires `main` and `publish=true`.
+[matching devel results](../../../DEVELOPMENT.md#release). Publication requires
+`main` and `publish=true`. OpenWrt, Windows, Linux and any requested Android
+signing gate the initial release. Each macOS architecture builds independently
+and attaches its installer after its own build and the initial release succeed.
 
 ## Publication
 
@@ -60,4 +62,6 @@ on both complete matrices and requires `main` and `publish=true`.
    preserve existing update clients.
 3. After authorized dispatch, verify the hosted run, `v<version>` tag commit,
    release notes and actual assets. Distinguish a successful dispatch from a
-   verified release, especially when an existing release was skipped.
+   verified release, especially when an existing release was skipped. Report
+   the initial release and each macOS attachment separately until all requested
+   packages are verified.
