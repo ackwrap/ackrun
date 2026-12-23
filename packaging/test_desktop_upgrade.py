@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -16,6 +17,8 @@ SHELL = shutil.which("sh")
 MOCKS = r"""
 record() { echo "$*" >> commands; }
 sleep() { :; }
+id() { [ "$1" = -nu ] && [ "$2" = 1000 ] && echo testuser; }
+timeout() { record "$@"; [ ! -e launch_failure ]; }
 mock_signal() { record panel "$2"; rm -f tray proc/777/exe; }
 ps() { if [ -f tray ]; then echo "777 ./Applications/Ackwrap.app/Contents/MacOS/Ackwrap"; fi; }
 systemctl() {
@@ -71,18 +74,19 @@ class UpgradeTests(unittest.TestCase):
         for base in ("usr", "var", "run", "proc", "Applications", "Library"):
             script = script.replace(f"/{base}/", f"./{base}/")
         script = script.replace("deb-systemd-invoke", "deb_systemd_invoke").replace("deb-systemd-helper", "deb_systemd_helper")
-        script = script.replace("kill -TERM", "mock_signal").replace("-S ./run/", "-f ./run/")
+        script = script.replace("kill -TERM", "mock_signal").replace("-S ", "-f ")
         if os.name == "nt":
             # Git Bash cannot apply POSIX ownership/modes to NTFS fixtures.
             script = script.replace("mkdir -m 700", "mkdir").replace("cp -pR", "cp -R")
-            script = script.replace("[ ! -x ", "[ ! -f ")
+            script = script.replace("-x ", "-f ")
         script = script.replace("\n  ./usr/lib/ackwrap/setup-panel-access\n", "\n  record access\n")
         script = script.replace("mock_signal \"$pid\"", "mock_signal -TERM \"$pid\"")
         proc = subprocess.run([SHELL, "-s", "--", *args], cwd=self.root, input=(MOCKS + script).encode(),
                               capture_output=True, timeout=25)
         self.assertEqual(proc.returncode == 0, success, (name, proc.stderr))
 
-    def check(self, package, fail=False, abort=False, running=True, incomplete=False, fresh=False):
+    def check(self, package, fail=False, abort=False, running=True, incomplete=False, fresh=False,
+              panel_open=True, session=True, updater=False, launch_failure=False):
         self.package = package
         with tempfile.TemporaryDirectory() as temp:
             self.root = root = Path(temp)
@@ -101,6 +105,12 @@ class UpgradeTests(unittest.TestCase):
                 backup = root / "var/lib/ackwrap-upgrade"
                 (root / "run/systemd/system").mkdir(parents=True)
                 (root / "run/ackwrap-panel").mkdir()
+                (root / "run/ackwrap-panel/1000.json").touch()
+                if session:
+                    (root / "run/user/1000").mkdir(parents=True)
+                    (root / "run/user/1000/bus").touch()
+                if launch_failure:
+                    (root / "launch_failure").touch()
                 before, after = (("preinst", "upgrade", "1"), ("postinst", "configure", "1")) if package == "deb" else (
                     ("pre", "2"), ("posttrans", "1"))
             if fresh:
@@ -119,17 +129,19 @@ class UpgradeTests(unittest.TestCase):
             if package != "pkg":
                 for pid in (777, 888):
                     (root / f"proc/{pid}").mkdir(parents=True)
-                if not fresh:
+                if not fresh and panel_open:
                     (root / "proc/777/exe").hardlink_to(panel)
+                    (root / "proc/777/status").write_text("Uid:\t1000\t1000\t1000\t1000\n")
                 (root / "proc/888/exe").touch()
-            self.hook(*before)
+            with patch.dict(os.environ, {"ACKWRAP_UPDATER_REOPENS_PANEL": "1" if updater else ""}):
+                self.hook(*before)
             self.assertFalse((root / "active").exists())
             self.assertEqual((backup / "ackwrap").exists(), not fresh)
             if fresh:
                 self.assertFalse((root / "commands").exists())
             else:
                 calls = (root / "commands").read_text().splitlines()
-                self.assertEqual(calls, ["panel 777", "stop"] if running else ["panel 777"])
+                self.assertEqual(calls, (["panel 777"] if panel_open else []) + (["stop"] if running else []))
             for item in (backend, panel, unit):
                 item.write_text("new")
                 item.chmod(0o755)
@@ -151,6 +163,23 @@ class UpgradeTests(unittest.TestCase):
             self.assertFalse(backup.exists())
             if package != "pkg":
                 self.assertTrue((root / "proc/888/exe").exists())
+                calls = (root / "commands").read_text().splitlines()
+                launches = [call for call in calls if "systemd-run" in call]
+                if panel_open and session and not (updater or fresh or fail or abort or incomplete):
+                    self.assertEqual(launches, [
+                        "10s systemd-run --user --machine=testuser@.host --quiet --collect "
+                        "-- ./usr/lib/ackwrap/panel/ackwrap_desktop --managed-service"
+                    ])
+                    self.assertLess(calls.index("start"), calls.index(launches[0]))
+                else:
+                    self.assertEqual(launches, [])
+
+    def test_linux_panel_relaunch(self):
+        for package in ("deb", "rpm"):
+            for options in (dict(panel_open=False), dict(session=False), dict(updater=True),
+                            dict(launch_failure=True)):
+                with self.subTest(package=package, options=options):
+                    self.check(package, **options)
 
     def test_first_install(self):
         for package in ("deb", "rpm", "pkg"):

@@ -106,6 +106,9 @@ def install_hook(source: Path, target: Path, package_format: str) -> None:
     # A package's pre-install hook runs before its files are available.
     # Embed the same transaction into both sides of the upgrade.
     helpers = (PACKAGING / "desktop-upgrade.sh").read_text(encoding="utf-8")
+    if package_format in ("deb", "rpm"):
+        panel_helpers = ROOT / "backend/internal/service/app_update_panel_linux.sh"
+        helpers = panel_helpers.read_text(encoding="utf-8") + "\n" + helpers
     helpers = f"package_format={package_format}\n{helpers}"
     if package_format == "rpm":
         helpers = helpers.replace("%", "%%")

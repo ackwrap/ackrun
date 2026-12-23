@@ -28,11 +28,7 @@ panel_pids() {
   if [ "$package_format" = pkg ]; then
     ps -ax -o pid=,comm= | awk -v image="$executable" '$2 == image {print $1}'
   else
-    for exe in /proc/[0-9]*/exe; do
-      [ "$exe" -ef "$executable" ] || continue
-      pid=${exe#/proc/}
-      echo "${pid%/exe}"
-    done
+    linux_panel_pids
   fi
 }
 
@@ -103,6 +99,10 @@ prepare_upgrade() {
   mkdir -m 700 "$backup"
   trap 'rm -rf "$backup"' EXIT
   with_package_files save_files
+  # Manual upgrades and older updaters leave the relaunch to this package.
+  if [ "$package_format" != pkg ] && [ "${ACKWRAP_UPDATER_REOPENS_PANEL:-}" != 1 ]; then
+    linux_panel_users > "$backup/panel-users"
+  fi
   close_panels
   if [ "$package_format" != pkg ] && [ -d /run/systemd/system ] &&
       [ "$(systemctl is-enabled ackwrap.service 2>/dev/null || :)" = disabled ]; then
@@ -194,6 +194,9 @@ configure_linux() {
       fi
       sleep 1
     done
+    if upgrade_pending && [ -s "$backup/panel-users" ]; then
+      reopen_linux_panels "$(cat "$backup/panel-users")"
+    fi
   fi
   finish_configuration
 }
