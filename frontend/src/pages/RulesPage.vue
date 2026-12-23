@@ -22,6 +22,7 @@ import GeoDatabaseSection from "./rules/GeoDatabaseSection.vue";
 import RuleListSection from "./rules/RuleListSection.vue";
 import { isFixedRouteRule } from "./rules/useRuleSort";
 import { sameRuleSnapshot } from "./rules/ruleSnapshot";
+import { uniqueRuleValues } from "./rules/deviceRulePreview";
 import { verifiedReorder } from "@/services/verifiedReorder";
 import RouteRuleFormModal from "./rules/RouteRuleFormModal.vue";
 import NewRuleStrategyModal from "./rules/NewRuleStrategyModal.vue";
@@ -96,14 +97,7 @@ const show = (s: string, t: "success" | "error" = "success") => {
     message.value = s;
     messageType.value = t;
   },
-  values = computed(() => [
-    ...new Set(
-      valuesText.value
-        .split("\n")
-        .map((x) => x.trim())
-        .filter(Boolean),
-    ),
-  ]),
+  values = computed(() => uniqueRuleValues(valuesText.value)),
   isGeoSyncing = computed(
     () =>
       geoSyncing.value ||

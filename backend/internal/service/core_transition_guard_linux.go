@@ -194,7 +194,7 @@ func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...strin
 		return fmt.Errorf("Could not install the traffic protection rules atomically: %w", err)
 	}
 	if len(sources) > 0 {
-		logging.Info("core.network_guard", "Pressed %d  Restart protection (including historical scope of uncompleted operations) for installation of equipment identity and maintenance of other equipment communications", len(sources))
+		logging.Info("core.network_guard", "Installed temporary protection for %d device sources during core transition", len(sources))
 	} else {
 		logging.Info("core.network_guard", "Global TUN restarted protection (unequipped identity or old version not fully protected), maintained %d  Clear exclusion interface", len(excluded))
 	}

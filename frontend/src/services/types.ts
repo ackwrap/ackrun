@@ -347,6 +347,7 @@ export interface GeneralSettings {
   device_protection_status: "disabled" | "protected" | "blocked" | "error";
   device_protection_error?: string;
   device_protection_count: number;
+  device_protection_scope?: { ipv4: number; ipv6: number; mac: number };
   auto_start_core: boolean;
   dnsmasq_takeover_enabled: boolean;
   dnsmasq_takeover_supported: boolean;
@@ -736,6 +737,11 @@ export interface UserAgentOption {
   label: string;
   value: string;
   description: string;
+}
+
+export interface DeviceAddressResult {
+  matches: { source: string; mac: string; ipv6: string[] }[];
+  mac_allowed: boolean;
 }
 
 export interface RouteRule {

@@ -1,0 +1,23 @@
+#!/bin/sh
+
+# opkg runs the installed prerm, then this incoming preinst, then removes
+# the old files. procd stop can return while the old daemon still needs
+# the fw4 include to verify device protection during shutdown.
+[ -z "$IPKG_INSTROOT" ] && [ "$1" = upgrade ] || exit 0
+
+if ! command -v pidof >/dev/null 2>&1 || [ ! -r /proc/self/stat ]; then
+	echo "Ackwrap: cannot verify shutdown before replacing firewall files" >&2
+	exit 1
+fi
+
+attempts=0
+while pidof /usr/bin/ackwrap >/dev/null 2>&1; do
+	if [ "$attempts" -ge 20 ]; then
+		echo "Ackwrap: previous service still running, refusing to replace firewall files" >&2
+		exit 1
+	fi
+	[ "$attempts" -ne 0 ] || echo "Ackwrap: waiting for the previous service to finish network cleanup"
+	attempts=$((attempts + 1))
+	sleep 1 || exit 1
+done
+exit 0

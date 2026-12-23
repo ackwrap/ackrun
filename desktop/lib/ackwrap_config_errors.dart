@@ -81,6 +81,11 @@ String? _generationHint(Object? cause) {
     return strings.generationDeviceDns;
   }
   if (text.startsWith(
+    'mac device rules cannot be combined with source address bypasses',
+  )) {
+    return strings.generationDeviceMacSourceBypass;
+  }
+  if (text.startsWith(
         'device rules cannot be activated at the same time as domain traffic exclusion',
       ) ||
       text.startsWith('device rules allow only local targets') ||

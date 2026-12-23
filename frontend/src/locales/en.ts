@@ -1202,8 +1202,8 @@ const english: Record<string, string> = {
   排除关键词: "Exclude keywords",
   排除类型: "Exclusion type",
   "排除：": "Exclude:",
-  "接口排除也会绕开 IP/CIDR 设备绑定、设备 DNS 接管及常驻阻断； MAC 设备规则不能与接口或来源排除并用。修改接口排除前请停止核心。 设备绑定允许本地网络直连（FakeIP 除外），但不允许外网目标、域名或重叠的来源排除。":
-    "The interface exclusion also bypasses the binding of IP/CIDR devices, equipment DNS take-over and residential blockages; MAC equipment rules cannot be excluded from the interface or source and should stop the core before the ... modification interface is excluded. Equipment binding allows direct connection to the local network (except FakeIP), but does not allow for an extranet target, domain name or overlapping source to be excluded.",
+  "来自排除接口的流量会绕过 MAC 和 IP 设备规则、DNS 接管及常驻阻断。请勿排除受保护设备接入的接口。修改接口排除前请停止核心。MAC 绑定不能与来源地址排除并用。设备规则允许本地网络直连（FakeIP 除外），不允许外网目标、域名或重叠的来源排除。":
+    "Traffic entering an excluded interface bypasses MAC and IP device rules, DNS redirection and persistent protection. Keep protected devices on included interfaces. Stop the core before editing exclusions. MAC bindings conflict with source address bypasses. Device rules allow local destinations except FakeIP and disallow external destinations, domains and overlapping source exclusions.",
   "接管 dnsmasq": "Take over dnsmasq",
   "控制所有未命中前置规则的流量。选择“策略 proxy”可避免未知域名回落直连；该系统规则固定启用且不可删除或排序。":
     "Controls the flow of all uncut pre-rules. Selecting “tactical proxy” avoids a direct link to unknown domain names; the system rules are fixed and not deleteable or sorted.",
@@ -1494,8 +1494,8 @@ const english: Record<string, string> = {
   "核心 API 鉴权失败": "Core API API failed",
   核心不支持此接口: "Core does not support this interface",
   "核心与 Geo 设置": "Core and Geo Settings",
-  "核心停止后，独立的 fw4 规则仍阻断受保护设备外网，保留局域网和已配置的 IP/CIDR 接口直连例外。":
-    "After the core stopped, the independent fw4 rule continued to block the protected device offline, with the exception of keeping local area networks and configured IP/CIDR interfaces.",
+  "核心停止后，fw4 仍阻断受保护设备的外网访问，保留局域网访问。来自排除接口的流量不受此保护。":
+    "When the core stops, fw4 still blocks internet access for protected devices and allows local traffic. Traffic entering excluded interfaces is outside this protection.",
   核心定时重启: "Scheduled core restart",
   "核心定时重启失败: {0}": "Re-launching at the core has failed: {0}",
   核心定时重启完成: "Core time resume complete.",
@@ -1516,7 +1516,33 @@ const english: Record<string, string> = {
     "Verify TUN interfaces, redirection rules and dnsmasq forward settings that only cover the machine; LAN actual forwarding still needs to be validated from the client.",
   核验异常: "Verification failed",
   "核验的是防火墙规则，不是设备流量是否经过代理。":
-    "It's a firewall rule, not a proxy for equipment traffic.",
+    "Verification checks firewall rules. It does not confirm that device traffic used a proxy.",
+  "当前只保护已登记的 IPv4。请在路由规则中编辑设备，查找并补充 IPv6 或绑定 MAC，再确认应用。":
+    "Only the listed IPv4 sources are protected. Edit the device rule to add its IPv6 addresses or MAC, then review and apply the change.",
+  "此规则只匹配 IPv4，设备的 IPv6 流量不在保护范围内。":
+    "This rule only covers IPv4. IPv6 traffic from this device is outside its scope.",
+  "正在查找…": "Looking up…",
+  "查找同设备 IPv6": "Find IPv6 addresses for this device",
+  "一次最多查找 128 个设备 IPv4 或 MAC 地址。":
+    "Lookup supports up to 128 device IPv4 or MAC addresses at once.",
+  "每条设备规则最多 128 项，请移除 {0} 项后再保存。":
+    "A device rule supports up to 128 entries. Remove {0} before saving.",
+  "本条规则还可添加 {0} 项。请先腾出空间或手动选填地址。":
+    "This rule has room for {0} more entries. Remove entries or enter individual addresses manually.",
+  "无法检测设备地址查找功能。": "Could not check device address lookup support.",
+  "无法读取 OpenWrt 邻居表，请检查设备地址和路由器支持。":
+    "Could not read the OpenWrt neighbor table. Check the device address and router support.",
+  "没有可靠匹配。请确认设备在同一局域网且近期在线。":
+    "No reliable match. Check that the device is on the same LAN and has been active recently.",
+  "请核对 MAC 和地址。添加只修改草稿，临时 IPv6 可能变化。":
+    "Check the MAC and addresses before adding them to the draft. Temporary IPv6 addresses can change.",
+  "未找到可用的 IPv6 地址": "No usable IPv6 address found",
+  "添加 IPv6": "Add IPv6 addresses",
+  "添加 MAC（覆盖双栈）": "Add MAC for IPv4 and IPv6",
+  "确认绑定设备 MAC 后，IPv6 地址变化仍可匹配。排除接口上的流量不受保护。":
+    "A confirmed MAC binding follows IPv6 address changes. Traffic entering excluded interfaces is outside this protection.",
+  "当前有来源地址直连例外，不能绑定 MAC。可补充 IPv6 地址。":
+    "Source address bypasses prevent MAC binding. You can add IPv6 addresses instead.",
   格式: "Format",
   "格式 / 下载": "Format / Download",
   "检查 Ackwrap 更新": "Check Ackwrap Update",

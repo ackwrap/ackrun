@@ -832,6 +832,18 @@ sys.exit(1 if leaked else 0)
 		t.Fatal("missing synthetic peer MAC")
 	}
 	macSources := []string{links[0].Address}
+	// The very same device must be skipped on an excluded ingress, for
+	// both user traffic and DNS. An unrelated exclusion must not bypass it.
+	if err := newDaemon.Apply(macSources, []string{"guard-lan"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range []string{"198.51.100.2", "2001:db8:2::2"} {
+		for _, protocol := range []string{"tcp", "udp"} {
+			check(lan, address, "0", "pass", "15153", protocol)
+			check(lan, address, "0", "pass", "53", protocol)
+		}
+	}
+	macExclusions := []string{"guard-vpn"}
 	// A stale DNAT to another LAN resolver at the same port as our new DNS
 	// listener must not inherit the local-network forwarding exception.
 	server(local, "10.44.0.2", "1056")
@@ -853,7 +865,7 @@ assert received==(sys.argv[1]=='pass')
 `, want)
 	}
 	checkLegacyDNS("pass")
-	if err := newDaemon.Apply(macSources, nil); err != nil {
+	if err := newDaemon.Apply(macSources, macExclusions); err != nil {
 		t.Fatal(err)
 	}
 	checkLegacyDNS("drop")
@@ -874,12 +886,18 @@ assert received==(sys.argv[1]=='pass')
 	run("nsenter", "-t", lan, "-n", "ip", "-6", "addr", "del", "fd12:3456::2/64", "dev", "guard-lan-peer")
 	run("nsenter", "-t", lan, "-n", "ip", "-6", "addr", "add", "fd12:3456::3/64", "dev", "guard-lan-peer", "nodad")
 	for _, address := range []string{"198.51.100.2", "2001:db8:2::2"} {
-		check(lan, address, "0", "drop")
+		for _, protocol := range []string{"tcp", "udp"} {
+			check(lan, address, "0", "drop", "15153", protocol)
+			check(lan, address, "0", "drop", "53", protocol)
+			check(vpn, address, "0", "pass", "53", protocol)
+		}
 	}
 	run("nft", "-f", newDaemon.path)
-	if err := newDaemon.Verify(macSources, nil); err != nil {
+	if err := newDaemon.Verify(macSources, macExclusions); err != nil {
 		t.Fatal(err)
 	}
+	check(lan, "2001:db8:2::2", "0", "drop")
+	check(vpn, "2001:db8:2::2", "0", "pass")
 	if binary := os.Getenv("ACKWRAP_SINGBOX_114_BIN"); binary != "" {
 		resolver := exec.Command("nsenter", "-t", wan, "-n", "python3", "-u", "-c", `import socket
 s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
@@ -907,7 +925,7 @@ while True:
 			t.Helper()
 			known := deviceSourceRule(identity, map[string]interface{}{})
 			known["invert"] = true
-			tun := generatedTUNInbound("linux", defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil)
+			tun := generatedTUNInbound("linux", defaultTUNIPv4Address, defaultTUNIPv6Address, macExclusions, nil)
 			tun["exclude_mac_address"] = macSources
 			config := map[string]interface{}{
 				"inbounds":  []map[string]interface{}{tun, {"type": "tproxy", "tag": deviceMACInboundTag, "listen": "::", "listen_port": deviceMACPort}, {"type": "direct", "tag": deviceMACDNSInboundTag, "listen": "::", "listen_port": deviceMACDNSPort}},
@@ -923,7 +941,7 @@ while True:
 					{"port": 53, "action": "hijack-dns"},
 					deviceSourceRule(identity, map[string]interface{}{"action": "route", "outbound": "direct"}),
 					{"inbound": deviceMACInboundTag, "action": "reject"},
-				}, "final": "direct", "auto_detect_interface": true},
+				}, "final": "direct", "auto_detect_interface": true, "default_domain_resolver": "ordinary"},
 			}
 			data, _ := json.Marshal(config)
 			path := filepath.Join(t.TempDir(), "core.json")

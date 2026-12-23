@@ -122,7 +122,9 @@ Each push to `devel` cancels obsolete runs of [Test devel](.github/workflows/dev
 
 Every build still checks the OpenWrt toolchain and backend, builds each requested package and verifies the Windows and Linux installers. Published Android APKs also require signing and verification.
 
-For publication, include English release notes in `.github/release-notes/<version>.md` on `main`, using the version without `v`. The [release helper](build_release.py) (`python build_release.py <version>`) dispatches that workflow on `main` with **`publish=true`** and signed Android beta APKs by default. Append `--no-android` to skip Android. After both build matrices and any requested Android signing pass, the publication job verifies or creates the `v<version>` tag and publishes the packages. It does not overwrite an existing release.
+For publication, include English release notes in `.github/release-notes/<version>.md` on `main`, using the version without `v`. The [release helper](build_release.py) (`python build_release.py <version>`) dispatches that workflow on `main` with **`publish=true`** and signed Android beta APKs by default. Append `--no-android` to skip Android. Once OpenWrt, Windows, Linux and any requested Android signing pass, the publication job verifies or creates the `v<version>` tag and publishes those packages.
+
+The arm64 and amd64 macOS jobs start independently after input validation. Each installer is attached as soon as its build succeeds and the release is published. A queued or failed Mac job leaves the other platforms available. Retry the failed job to add the missing installer. The upload checks the tag against the workflow commit and never replaces an existing asset.
 
 ## Project layout
 

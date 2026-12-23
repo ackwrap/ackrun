@@ -243,6 +243,9 @@ func TestDeviceProtectionSettingsModesAndOptOut(t *testing.T) {
 	if err != nil || !settings.DeviceProtectionEnabled || settings.DeviceProtectionStatus != "blocked" {
 		t.Fatalf("settings: %+v %v", settings, err)
 	}
+	if scope := settings.DeviceProtectionScope; scope == nil || scope.IPv4 != 2 || scope.IPv6 != 1 || scope.MAC != 0 {
+		t.Fatalf("incorrect verified scope: %+v", scope)
+	}
 	if err := svc.SetProxyMode("direct"); err == nil {
 		t.Fatal("direct mode escaped protection")
 	}
@@ -275,7 +278,7 @@ func TestDeviceProtectionSettingsModesAndOptOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings, err = svc.GetGeneralSettings()
-	if err != nil || settings.DeviceProtectionStatus != "disabled" || n.owner != "" {
+	if err != nil || settings.DeviceProtectionStatus != "disabled" || settings.DeviceProtectionScope != nil || n.owner != "" {
 		t.Fatalf("disable: %+v %v", settings, err)
 	}
 }

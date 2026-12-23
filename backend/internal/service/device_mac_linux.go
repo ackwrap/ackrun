@@ -56,7 +56,7 @@ func (g *nftDeviceProtection) macRoutes(operation string) error {
 			}
 			output, err := g.runIP(args...)
 			if err != nil {
-				return fmt.Errorf("Reading MAC entry route failed (need to support the ip-fulll of JSON): %w", err)
+				return fmt.Errorf("Cannot read MAC routing state. Check ip JSON support (OpenWrt: ip-full): %w", err)
 			}
 			var entries []map[string]interface{}
 			if json.Unmarshal(output, &entries) != nil {
@@ -160,16 +160,18 @@ func (g *nftDeviceProtection) macRoutes(operation string) error {
 	return nil
 }
 
-func deviceMACNFTChain(macs, fakeIPs []string) string {
+func deviceMACNFTChain(macs, fakeIPs, excluded []string) string {
 	b := new(strings.Builder)
 	// Run before the core's prematch and redirect. Failing TPROXY falls through
 	// to drop: neither a missing socket nor a missing policy route permits WAN.
 	b.WriteString(" chain mac_ingress {\n type filter hook prerouting priority -192; policy accept;\n")
+	writeDeviceIngressExclusions(b, excluded)
 	renderDeviceMACCapture(b, macs, fakeIPs, true)
 	b.WriteString(" }\n")
 	// sing-tun overwrites UDP marks after dstnat even for excluded MACs.
 	// Reassert the transparent socket and policy-route mark afterwards.
 	b.WriteString(" chain mac_route {\n type filter hook prerouting priority -90; policy accept;\n")
+	writeDeviceIngressExclusions(b, excluded)
 	renderDeviceMACCapture(b, macs, fakeIPs, false)
 	b.WriteString(" }\n")
 	return b.String()

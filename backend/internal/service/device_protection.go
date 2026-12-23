@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"slices"
 
@@ -110,6 +111,7 @@ func (svc *SingboxService) restoreDeviceProtection(extraFakeIPs ...string) error
 }
 
 func (svc *SettingsService) deviceProtectionStatus(settings *model.GeneralSettings) {
+	settings.DeviceProtectionScope = nil
 	settings.DeviceProtectionStatus = "disabled"
 	if svc.singbox == nil || svc.singbox.deviceProtection == nil {
 		if settings.DeviceProtectionEnabled {
@@ -146,6 +148,18 @@ func (svc *SettingsService) deviceProtectionStatus(settings *model.GeneralSettin
 	if err != nil {
 		settings.DeviceProtectionStatus, settings.DeviceProtectionError = "error", err.Error()
 	} else {
+		// Describe verified firewall sources, never unapplied rule drafts.
+		cidrs, macs := splitDeviceSources(sources)
+		scope := &model.DeviceProtectionScope{MAC: len(macs)}
+		for _, cidr := range cidrs {
+			prefix, err := netip.ParsePrefix(cidr)
+			if err == nil && prefix.Addr().Is4() {
+				scope.IPv4++
+			} else if err == nil && prefix.Addr().Is6() {
+				scope.IPv6++
+			}
+		}
+		settings.DeviceProtectionScope = scope
 		settings.DeviceProtectionStatus = "blocked"
 		if status, _, _ := core.embeddedRuntimeStatus(); status == model.RuntimeRunning {
 			if _, err := os.Stat(core.paths.CoreTransitionGuardPath()); os.IsNotExist(err) {

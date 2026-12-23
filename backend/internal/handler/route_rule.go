@@ -25,6 +25,24 @@ func NewRouteRuleHandler(svc *service.RouteRuleService) *RouteRuleHandler {
 	return &RouteRuleHandler{svc: svc}
 }
 
+func (h *RouteRuleHandler) DeviceAddresses(c *gin.Context) {
+	var req struct {
+		Sources []string `json:"sources" binding:"required,min=1,max=128"`
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	if err := c.ShouldBindJSON(&req); err != nil {
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_DEVICE_SOURCES", Message: "Enter a device IPv4 or MAC address"}})
+		return
+	}
+	result, err := h.svc.DeviceAddresses(c.Request.Context(), req.Sources)
+	if err != nil {
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "DEVICE_ADDRESSES_UNAVAILABLE", Message: err.Error()}})
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 func (h *RouteRuleHandler) List(c *gin.Context) {
 	items, err := h.svc.List()
 	if err != nil {

@@ -58,6 +58,7 @@ import type {
   NodeImportResponse,
   UserAgentOption,
   RouteRule,
+  DeviceAddressResult,
   RouteRuleRequest,
   RouteRulePreviewResponse,
   RouteRuleShareResponse,
@@ -447,6 +448,11 @@ export const api = {
     }),
 
   getRouteRules: () => request<RouteRule[]>("/rules"),
+  lookupDeviceAddresses: (sources: string[]) =>
+    request<DeviceAddressResult>("/runtime/device-addresses", {
+      method: "POST",
+      body: JSON.stringify({ sources }),
+    }),
   getRouteStrategies: () => request<StrategyItem[]>("/rules/strategies"),
   shareRouteRules: () => request<RouteRuleShareResponse>("/rules/share"),
   importRouteRules: (code: string) =>

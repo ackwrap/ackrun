@@ -622,6 +622,14 @@ void main() {
         '设备规则',
       ),
       (
+        'MAC device rules cannot be combined with source address bypasses',
+        '来源地址排除',
+      ),
+      (
+        'MAC Device Rules cannot be activated with the exclusion of interfaces or direct links from sources',
+        '流量排除',
+      ),
+      (
         'Could not write the temporary configuration file: $_privateDetail',
         '临时配置',
       ),

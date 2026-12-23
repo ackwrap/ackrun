@@ -55,6 +55,7 @@ void main() {
     (tester) async {
       final fixture = _Fixture();
       await _open(tester, fixture, const Size(1440, 860));
+      expect(find.textContaining('请勿排除受保护设备接入的接口'), findsOneWidget);
       expect(tester.getSize(_key('traffic-bypass-list')).height, 148);
       expect(tester.getSize(_key('traffic-bypass-add')), const Size(111, 28));
       expect(tester.getSize(_key('traffic-bypass-save')), const Size(130, 28));
@@ -80,6 +81,7 @@ void main() {
 
       tester.view.physicalSize = const Size(637, 790);
       await tester.pumpAndSettle();
+      expect(find.textContaining('MAC 绑定不能与来源地址排除并用'), findsOneWidget);
       expect(horizontal, findsNothing);
       expect(_key('traffic-bypass-header'), findsNothing);
       expect(find.byType(AckwrapMobileTable), findsOneWidget);

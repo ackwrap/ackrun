@@ -1,3 +1,30 @@
+import type { DeviceAddressResult } from "@/services/types";
+
+export const MAX_DEVICE_VALUES = 128;
+
+// The backend checks the length of the submitted array before normalizing IPs.
+export function uniqueRuleValues(text: string) {
+  return [
+    ...new Set(
+      text
+        .split("\n")
+        .map((value) => value.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+export function deviceAddressChoices(
+  result: DeviceAddressResult,
+  known: Set<string>,
+) {
+  return result.matches.map((match) => ({
+    ...match,
+    missingIPv6: match.ipv6.filter((ip) => !known.has(ip.toLowerCase())),
+    addMAC: result.mac_allowed && !known.has(match.mac.toLowerCase()),
+  }));
+}
+
 export function splitDeviceRuleValues(values: string[]) {
   const macAddresses: string[] = [];
   const ipCidrs: string[] = [];

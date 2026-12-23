@@ -163,8 +163,8 @@ func (s *ConfigGeneratorService) validateDevicePolicies() error {
 	}
 	for i, rule := range rules {
 		cidrs, macs := splitDeviceSources(rule.Values)
-		if len(macs) > 0 && (len(interfaces) > 0 || len(sources) > 0) {
-			return fmt.Errorf("MAC Device Rules cannot be activated with the exclusion of interfaces or direct links from sources. Please remove the conflict")
+		if len(macs) > 0 && len(sources) > 0 {
+			return fmt.Errorf("MAC device rules cannot be combined with source address bypasses")
 		}
 		for _, prior := range rules[:i] {
 			_, previousMACs := splitDeviceSources(prior.Values)

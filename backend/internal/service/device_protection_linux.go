@@ -100,6 +100,14 @@ func deviceProtectionRules(values, excluded []string, fakeIPs ...string) (string
 	return renderDeviceProtectionRules(values, deviceProtectionOwner, excluded, fakeIPs...)
 }
 
+// Match the incoming interface before either MAC capture pass or DNS NAT.
+// An excluded egress must never let an original LAN connection escape.
+func writeDeviceIngressExclusions(b *strings.Builder, excluded []string) {
+	for _, name := range excluded {
+		fmt.Fprintf(b, " iifname %q counter return\n", name)
+	}
+}
+
 // Previous formats are retained to validate and safely upgrade installed policies.
 func renderDeviceProtectionRules(values []string, version string, excluded []string, fakeIPs ...string) (string, string, error) {
 	values, err := protectionSources(values)
@@ -126,8 +134,8 @@ func renderDeviceProtectionRules(values []string, version string, excluded []str
 	}
 	owner := fmt.Sprintf("%s %x", version, sha256.Sum256(digestData))
 	cidrs, macs := splitDeviceSources(values)
-	if len(macs) > 0 && (version != deviceProtectionOwner || len(excluded) > 0) {
-		return "", "", fmt.Errorf("MAC-based protection does not support the legacy format or interface exclusions")
+	if len(macs) > 0 && version != deviceProtectionOwner {
+		return "", "", fmt.Errorf("MAC-based protection requires the current device protection format")
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n# sources %s\n", version, data)
@@ -140,7 +148,7 @@ func renderDeviceProtectionRules(values []string, version string, excluded []str
 	// Idempotent in a single nft transaction, including fw4 reloads and boots.
 	fmt.Fprintf(&b, "add table inet %s\ndelete table inet %s\ntable inet %s {\n comment %q\n", deviceProtectionTable, deviceProtectionTable, deviceProtectionTable, owner)
 	if len(macs) > 0 {
-		b.WriteString(deviceMACNFTChain(macs, fakeIPs))
+		b.WriteString(deviceMACNFTChain(macs, fakeIPs, excluded))
 	}
 	b.WriteString(" chain forward {\n type filter hook forward priority -5; policy accept;\n")
 	if version == deviceProtectionOwner {
@@ -175,6 +183,11 @@ func renderDeviceProtectionRules(values []string, version string, excluded []str
 	}
 	b.WriteString(" }\n chain input {\n type filter hook input priority -5; policy accept;\n")
 	if len(macs) > 0 {
+		// Excluded links never participate in capture. A stale DNAT or
+		// mark on such a link must not grant access to the MAC listeners.
+		for _, name := range excluded {
+			fmt.Fprintf(&b, " iifname %q meta l4proto { tcp, udp } th dport { %d, %d } counter drop\n", name, deviceMACPort, deviceMACDNSPort)
+		}
 		fmt.Fprintf(&b, " meta mark %s counter return\n", deviceMACMark)
 		for _, mac := range macs {
 			fmt.Fprintf(&b, " ether saddr %s meta l4proto { tcp, udp } ct original proto-dst 53 th dport %d counter return\n", mac, deviceMACDNSPort)
@@ -182,9 +195,7 @@ func renderDeviceProtectionRules(values []string, version string, excluded []str
 		fmt.Fprintf(&b, " meta l4proto { tcp, udp } th dport { %d, %d } counter drop\n", deviceMACPort, deviceMACDNSPort)
 	}
 	if version == deviceProtectionOwner {
-		for _, name := range excluded {
-			fmt.Fprintf(&b, " iifname %q counter return\n", name)
-		}
+		writeDeviceIngressExclusions(&b, excluded)
 	}
 	for _, value := range cidrs {
 		family := "ip"
@@ -197,17 +208,15 @@ func renderDeviceProtectionRules(values []string, version string, excluded []str
 		fmt.Fprintf(&b, " %s saddr %s meta l4proto { tcp, udp } ct original proto-dst 53 th dport != %d counter drop\n", family, value, deviceDNSPort)
 	}
 	b.WriteString(" }\n chain prerouting {\n type nat hook prerouting priority -191; policy accept;\n")
+	if version == deviceProtectionOwner {
+		writeDeviceIngressExclusions(&b, excluded)
+	}
 	if len(macs) > 0 {
 		fmt.Fprintf(&b, " meta mark %s counter return\n", deviceMACMark)
 		for _, mac := range macs {
 			for _, protocol := range []string{"tcp", "udp"} {
 				fmt.Fprintf(&b, " ether saddr %s %s dport 53 redirect to :%d\n", mac, protocol, deviceMACDNSPort)
 			}
-		}
-	}
-	if version == deviceProtectionOwner {
-		for _, name := range excluded {
-			fmt.Fprintf(&b, " iifname %q counter return\n", name)
 		}
 	}
 	for _, value := range cidrs {
@@ -421,7 +430,7 @@ func (g *nftDeviceProtection) apply(values, excluded []string, durableFirst bool
 	}
 	if _, err := g.run(rules, "-c", "-f", "-"); err != nil {
 		if _, macs := splitDeviceSources(values); len(macs) > 0 {
-			return fmt.Errorf("The MAC device entry rule has failed to verify that the kernel support is available (OpenWrt: kmod-nft-proxy): %w", err)
+			return fmt.Errorf("MAC device rule validation failed. Check nftables TPROXY support (OpenWrt: kmod-nft-tproxy): %w", err)
 		}
 		return fmt.Errorf("The equipment leak control rules failed to verify: %w", err)
 	}
@@ -443,7 +452,7 @@ func (g *nftDeviceProtection) apply(values, excluded []string, durableFirst bool
 		if err := g.macRoutes("apply"); err != nil {
 			return err
 		}
-		logging.Info("device_protection.mac", "Installed %d  Individual MAC traffic and DNS portal, unidentified and denied", len(macs))
+		logging.Info("device_protection.mac", "Installed traffic and DNS rules for %d MAC addresses", len(macs))
 	} else if err := g.macRoutes("remove"); err != nil {
 		return err
 	}

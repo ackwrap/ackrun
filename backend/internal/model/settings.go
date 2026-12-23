@@ -37,6 +37,12 @@ type ConnectivitySettings struct {
 	IntervalSeconds int    `json:"interval_seconds"`
 }
 
+type DeviceProtectionScope struct {
+	IPv4 int `json:"ipv4"`
+	IPv6 int `json:"ipv6"`
+	MAC  int `json:"mac"`
+}
+
 // GeneralSettings contains application-level behavior switches.
 type GeneralSettings struct {
 	DeviceProtectionEnabled   bool   `json:"device_protection_enabled"`
@@ -49,6 +55,9 @@ type GeneralSettings struct {
 	DNSMasqTakeoverEnabled    bool   `json:"dnsmasq_takeover_enabled"`
 	DNSMasqTakeoverSupported  bool   `json:"dnsmasq_takeover_supported"`
 	RealIPPingBypassEnabled   bool   `json:"real_ip_ping_bypass_enabled"`
+
+	// Populated only from the verified, installed firewall policy.
+	DeviceProtectionScope *DeviceProtectionScope `json:"device_protection_scope,omitempty"`
 }
 
 type GeneralSettingsRequest struct {

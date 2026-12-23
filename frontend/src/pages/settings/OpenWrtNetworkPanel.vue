@@ -68,6 +68,7 @@ const protectionLabels = {
   error: translate("核验异常"),
 };
 const settings = computed(() => network.value?.settings);
+const scope = computed(() => settings.value?.device_protection_scope);
 const protectionStatus = computed(
   () => settings.value?.device_protection_status,
 );
@@ -514,7 +515,7 @@ onBeforeUnmount(() => {
           <p class="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
             {{
               translate(
-                "核心停止后，独立的 fw4 规则仍阻断受保护设备外网，保留局域网和已配置的 IP/CIDR 接口直连例外。",
+                "核心停止后，fw4 仍阻断受保护设备的外网访问，保留局域网访问。来自排除接口的流量不受此保护。",
               )
             }}
           </p>
@@ -541,6 +542,24 @@ onBeforeUnmount(() => {
               {{ translate("· 已记录") }} {{ settings.device_protection_count }}
               {{ translate("个 MAC / 地址范围") }}
             </span>
+          </p>
+          <p
+            v-if="scope"
+            class="text-xs leading-5 text-[var(--text-secondary)]"
+          >
+            IPv4 × {{ scope.ipv4 }} · IPv6 × {{ scope.ipv6 }} · MAC ×
+            {{ scope.mac }}
+          </p>
+          <p
+            v-if="scope?.ipv4 && !scope.ipv6 && !scope.mac"
+            role="alert"
+            class="text-xs leading-5 text-[var(--color-warning)]"
+          >
+            {{
+              translate(
+                "当前只保护已登记的 IPv4。请在路由规则中编辑设备，查找并补充 IPv6 或绑定 MAC，再确认应用。",
+              )
+            }}
           </p>
           <p
             v-if="settings?.device_protection_error"
