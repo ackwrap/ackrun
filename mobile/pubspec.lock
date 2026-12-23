@@ -14,7 +14,7 @@ packages:
       path: "../desktop"
       relative: true
     source: path
-    version: "1.6.3+27"
+    version: "1.6.4+28"
   ackwrap_ui:
     dependency: "direct main"
     description:
