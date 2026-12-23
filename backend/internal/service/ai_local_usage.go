@@ -10,15 +10,17 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
+	"github.com/ackwrap/ackrun/internal/store"
 )
 
 // WriteLocalAgentReport is a local, one-shot desktop command. No HTTP server,
 // database migrations, credentials, or privileged service account are needed.
-func WriteLocalAgentReport(w io.Writer, preview io.Reader) error {
+func WriteLocalAgentReport(w io.Writer, preview io.Reader, cachedOnly bool) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -34,11 +36,36 @@ func WriteLocalAgentReport(w io.Writer, preview io.Reader) error {
 		}
 		return json.NewEncoder(w).Encode(map[string]any{"local_agents_preview": messages})
 	}
-	sessions := scanLocalAgentsFromHomes(context.Background(), []string{home}, 1<<31-1)
+	var index store.LocalAgentIndex
+	cacheDir, err := os.UserCacheDir()
+	path := filepath.Join(cacheDir, "Ackwrap Desktop", "agent-index.sqlite")
+	if err == nil && filepath.IsAbs(cacheDir) {
+		index, err = store.LoadLocalAgentIndex(path)
+	} else {
+		path = ""
+	}
+	if cachedOnly {
+		if err != nil || path == "" {
+			return errors.New("no local agent index")
+		}
+		return json.NewEncoder(w).Encode(map[string]any{"sessions": index.Sessions, "saved_at": index.SavedAt})
+	}
+	cache := &localFileCache{byPath: map[string]model.AILocalAgentSession{}, modified: index.Modified}
+	if cache.modified == nil {
+		cache.modified = map[string]int64{}
+	}
+	for _, s := range index.Sessions {
+		if !s.SharedStore {
+			cache.byPath[s.FilePath] = s
+		}
+	}
+	sessions := scanIndexedAgents(context.Background(), []string{home}, 1<<31-1, cache)
 	for i := range sessions {
 		sessions[i].PreviewMessages = nil
 	}
-	return json.NewEncoder(w).Encode(map[string]any{"sessions": sessions})
+	index = store.LocalAgentIndex{Sessions: sessions, Modified: cache.modified}
+	saved := path != "" && store.SaveLocalAgentIndex(path, index) == nil
+	return json.NewEncoder(w).Encode(map[string]any{"sessions": sessions, "saved": saved})
 }
 
 // Stream JSONL without dropping the middle of large sessions. A very large
@@ -150,6 +177,11 @@ func (t *localUsageTracker) compact() {
 type localTokenCount struct{ input, output, cached, written, reasoning int64 }
 
 func (t *localUsageTracker) record(at int64, name string, u localTokenCount, prompt int64) {
+	cost, known := estimateLocalCostUSD(name, u.input, u.output, u.cached, u.written)
+	t.recordPriced(at, name, u, prompt, cost, known)
+}
+
+func (t *localUsageTracker) recordPriced(at int64, name string, u localTokenCount, prompt int64, cost float64, known bool) {
 	if u.input+u.output+u.written+u.cached == 0 {
 		return
 	}
@@ -160,7 +192,7 @@ func (t *localUsageTracker) record(at int64, name string, u localTokenCount, pro
 	s.Read += u.cached
 	s.Write += u.written
 	s.Reasoning += u.reasoning
-	if cost, ok := estimateLocalCostUSD(name, u.input, u.output, u.cached, u.written); ok {
+	if known {
 		s.Cost += cost
 		s.Priced = true
 	}

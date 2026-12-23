@@ -57,12 +57,12 @@ func loadServerConfig() (serverConfig, error) {
 func main() {
 	// Run as the signed-in desktop user, without starting the server or
 	// resolving any other account's home directory.
-	if len(os.Args) == 2 && (os.Args[1] == "local-agent-report" || os.Args[1] == "local-agent-preview") {
+	if len(os.Args) == 2 && (os.Args[1] == "local-agent-report" || os.Args[1] == "local-agent-preview" || os.Args[1] == "local-agent-cache") {
 		var preview io.Reader
 		if os.Args[1] == "local-agent-preview" {
 			preview = os.Stdin
 		}
-		if err := service.WriteLocalAgentReport(os.Stdout, preview); err != nil {
+		if err := service.WriteLocalAgentReport(os.Stdout, preview, os.Args[1] == "local-agent-cache"); err != nil {
 			fmt.Fprintln(os.Stderr, "Local agent scan failed")
 			os.Exit(1)
 		}

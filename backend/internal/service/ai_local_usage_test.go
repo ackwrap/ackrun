@@ -18,6 +18,8 @@ func TestLocalAgentReport(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+	t.Setenv("LocalAppData", home)
 	dir := filepath.Join(home, ".codex", "sessions")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -41,7 +43,7 @@ func TestLocalAgentReport(t *testing.T) {
 		`{"timestamp":"2026-10-02T08:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"model_context_window":100,"total_token_usage":{"input_tokens":190,"cached_input_tokens":50,"output_tokens":24},"last_token_usage":{"input_tokens":90,"output_tokens":4}}}}`,
 	}, "\n"))
 	var buf bytes.Buffer
-	if err := WriteLocalAgentReport(&buf, nil); err != nil {
+	if err := WriteLocalAgentReport(&buf, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(buf.String(), "not exported") || strings.Contains(buf.String(), "preview_messages") {
@@ -73,12 +75,70 @@ func TestLocalAgentReport(t *testing.T) {
 		path := s.FilePath
 		req, _ := json.Marshal(map[string]string{"id": "long", "path": path})
 		buf.Reset()
-		if err := WriteLocalAgentReport(&buf, bytes.NewReader(req)); err != nil || !strings.Contains(buf.String(), "First question") {
+		if err := WriteLocalAgentReport(&buf, bytes.NewReader(req), false); err != nil || !strings.Contains(buf.String(), "First question") {
 			t.Fatalf("preview: %v", err)
 		}
 		return
 	}
 	t.Fatal("missing large session")
+}
+
+func TestLocalAgentCachedReport(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(key, home)
+	}
+	dir := filepath.Join(home, ".codex", "sessions")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "test.jsonl")
+	write := func(id string) {
+		body := `{"type":"session_meta","payload":{"id":"` + id + `"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"text":"private-preview"}]}}`
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(cached bool, want string) {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := WriteLocalAgentReport(&buf, nil, cached); err != nil {
+			t.Fatal(err)
+		}
+		var data struct {
+			Sessions []model.AILocalAgentSession
+			Saved    bool
+			SavedAt  int64 `json:"saved_at"`
+		}
+		if json.Unmarshal(buf.Bytes(), &data) != nil || (!cached && !data.Saved) || (cached && data.SavedAt <= 0) ||
+			strings.Contains(buf.String(), "private-preview") || data.Sessions == nil {
+			t.Fatal("invalid metadata report")
+		}
+		if want == "" && len(data.Sessions) != 0 || want != "" && (len(data.Sessions) != 1 || data.Sessions[0].SessionID != want) {
+			t.Fatalf("unexpected sessions, expected %q", want)
+		}
+	}
+	write("one")
+	if WriteLocalAgentReport(&bytes.Buffer{}, nil, true) == nil {
+		t.Fatal("cache read must not initiate a scan")
+	}
+	read(false, "one")
+	write("updated")
+	read(true, "one")
+	read(false, "updated")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	read(true, "updated")
+	read(false, "")
+	read(true, "")
+
+	cache := &localFileCache{byPath: map[string]model.AILocalAgentSession{path: {FileBytes: 10}}, modified: map[string]int64{path: 42}}
+	cache.read(recentFile{path: path, size: 10, modNS: 42}, func() (model.AILocalAgentSession, bool) {
+		t.Fatal("unchanged file was reparsed")
+		return model.AILocalAgentSession{}, false
+	})
 }
 
 func TestLocalAgentResetAndStreaming(t *testing.T) {

@@ -25,6 +25,31 @@ AiLocalSessionEntry entry(
 }, localReport: true);
 
 void main() {
+  test('reviewed prices revalue slices without changing the cached report', () {
+    final original = entry('price', {
+      'usage': [
+        {'model': 'a', 'input_tokens': 1000000, 'cache_read_tokens': 250000},
+        {'model': 'b', 'output_tokens': 500000},
+      ],
+    });
+    final next = original.priced({
+      'a': (input: 2.0, output: null, read: 0.4, write: null),
+      'b': (input: null, output: 4.0, read: null, write: null),
+    });
+    expect(original.costKnown, isFalse);
+    expect(next.estimatedCostUsd, closeTo(4.1, 0.000001));
+    final summary = summarizeLocalSessions([next], days: 0);
+    expect(summary.estimatedCostUsd, closeTo(4.1, 0.000001));
+    expect(summary.byModel, hasLength(2));
+    expect(original.priced({'a': null}), same(original));
+    expect(
+      original.priced({
+        'a': (input: 0.0, output: 0.0, read: null, write: null),
+      }),
+      same(original),
+    );
+  });
+
   test(
     'A measured zero cache rate is different from missing cache metrics',
     () {
@@ -150,6 +175,33 @@ void main() {
     expect(summarizeLocalSessions(items, days: 1, now: clock).totalTokens, 160);
     expect(filterLocalSessions(items, 'older').single.sessionId, 'a');
     expect(filterLocalSessions(items, '2026-11-09').single.sessionId, 'a');
+  });
+
+  test('OpenCode keeps unmatched totals out of daily and model usage', () {
+    final item = entry('oc', {
+      'client': 'opencode',
+      'model': 'last',
+      'shared_store': true,
+      'started_at_ms': ago(0),
+      'usage': [
+        {'at_ms': 0, 'input_tokens': 9},
+        {'at_ms': ago(0), 'model': 'first', 'input_tokens': 2},
+        {
+          'at_ms': ago(0),
+          'model': 'last',
+          'output_tokens': 8,
+          'reasoning_tokens': 5,
+        },
+      ],
+    });
+    final all = summarizeLocalSessions([item], days: 0, now: clock);
+    expect(all.totalTokens, 19);
+    expect(all.undatedTokens, 9);
+    expect(all.byModel.first.totalTokens, 8);
+    expect(all.byDate.single.totalTokens, 10);
+    final today = summarizeLocalSessions([item], days: 1, now: clock);
+    expect(today.totalTokens, 10);
+    expect(today.reasoningTokens, 5);
   });
 
   test('Advice uses a measured context, not a cumulative count, and excludes ambiguous cleanup', () {

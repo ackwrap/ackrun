@@ -1,5 +1,3 @@
-part of 'ai_workbench_page.dart';
-
 enum AiPresetCategory {
   international,
   domestic,

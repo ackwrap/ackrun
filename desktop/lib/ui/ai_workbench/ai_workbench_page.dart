@@ -15,6 +15,7 @@ import '../window_title_bar.dart';
 import '../../ai_workbench/ai_client_environment.dart';
 import '../../ai_workbench/ai_client_integrator.dart';
 import '../../ai_workbench/ai_local_model_services.dart';
+import '../../ai_workbench/ai_provider_presets.dart';
 import '../../ai_workbench/ai_local_sessions.dart';
 import '../../ai_workbench/ai_local_report.dart';
 import '../../ai_workbench/ai_local_insights.dart';
@@ -23,6 +24,8 @@ import '../../ai_workbench/ai_model_metadata.dart';
 import '../../ai_workbench/ai_subscription_scanner.dart';
 import '../../l10n/desktop_language.dart';
 import '../advanced_tool_widgets.dart';
+
+export '../../ai_workbench/ai_provider_presets.dart';
 
 part 'ai_clients_panel.dart';
 part 'ai_model_catalog.dart';
@@ -37,7 +40,6 @@ part 'ai_history.dart';
 part 'ai_sessions.dart';
 part 'ai_resources.dart';
 part 'ai_resource_editor.dart';
-part 'ai_provider_presets.dart';
 part 'ai_provider_accounts.dart';
 part 'ai_model_picker.dart';
 part 'ai_gateway_settings.dart';
@@ -246,6 +248,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   String? _coreStatus;
   String? _networkSignature;
   final _modelFetches = <String, Object>{};
+  bool _importingAccounts = false;
   final _modelRefresh = <String, ({String signature, DateTime time})>{};
   List<AiClientStatus> _cliStatuses = const [];
   String? _error, _key, _historyError;
@@ -420,6 +423,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   bool _localScanning = false, _localServer = false, _localSaving = false;
   bool _localPrefsReady = false;
   bool _localReportReady = false;
+  bool _clearingIndex = false;
   bool get _localBusy => _localScanning || _localSaving;
   String? _localError;
   LocalPreferences _localPrefs = const LocalPreferences();
@@ -433,6 +437,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   bool _localSessionsEnabled = false;
   String _localSessionsQuery = '';
   List<AiLocalSessionEntry> _localSessionsItems = const [];
+  List<AiLocalSessionEntry> _localSource = const [];
+  Map<String, LocalModelPrices?> _localPrices = const {};
   String _environment = 'native';
   List<String> _distributions = const [];
   AiClientIntegrator? _wslIntegrator;
@@ -614,6 +620,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     widget.tray?.intent.addListener(_trayRequested);
     _refresh();
     _refreshCliStatuses();
+    unawaited(_restoreIndex());
   }
 
   void _trayRequested() {
@@ -803,6 +810,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             oldWidget.clientIntegrator?.homeDirectoryOverride?.path) {
       (oldWidget.localReport ?? _installedReader).cancel();
       _resetLocalSessions();
+      unawaited(_restoreIndex());
     }
     if (widget.realtimeEvents != oldWidget.realtimeEvents) {
       _subscribeRealtime();
@@ -836,7 +844,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       _resourceNotice = null;
       _sessionProject = '';
       _sessionClient = '';
-      _resetLocalSessions();
+      if (_localServer) _resetLocalSessions();
+      _updateLocalPrices();
       _compactionsOnly = false;
       _prefsLoaded = false;
       _pickerGeneration++;
@@ -1271,7 +1280,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       children: [
         _navigation(),
         if (localTab) ...[
-          if (_localSessionsEnabled) ..._localNotices(),
+          if (_localSessionsEnabled || _localError != null) ..._localNotices(),
           if (!_localSessionsEnabled || _localReportReady) ...[
             if (_tab == _Tab.overview) _overviewLocalAgentsCard(),
             if (_tab == _Tab.sessions) _localSessionsSection(),
@@ -1670,6 +1679,12 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           onPressed: () => _go(_Tab.sessions),
         ),
         if (available || _localServer) _serverScanButton(),
+        if (available && providers.isNotEmpty)
+          _aiAction(
+            label: strings.aiCatalogSync,
+            icon: Icons.sync_rounded,
+            onPressed: _busy ? null : _openCatalogSyncDialog,
+          ),
         _stopScanButton(),
       ],
       child: Column(

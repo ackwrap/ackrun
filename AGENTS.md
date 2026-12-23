@@ -26,6 +26,12 @@ Ackwrap embeds sing-box in a Go service. The Vue WebUI and native Flutter panel 
 - Develop on `ACKWRAP_LISTEN_ADDR=127.0.0.1:8080` by default. Non-loopback listeners require `ACKWRAP_API_TOKEN`. Operations on live services, routers and real nodes require authorization for that target.
 - By default, sign local Android test APKs with [`packaging/sign-android.sh test`](packaging/sign-android.sh). Both shells reuse `mobile/android/.test-signing/ackwrap-test.p12`; generate it only if absent. Never replace an unreadable key or commit or upload this directory. For an in-place upgrade, verify the installed signer and version code first.
 
+### Desktop AI workbench
+
+- Default to Dart for new desktop-only AI features. Keep [Flutter pages](desktop/lib/ui/ai_workbench/) focused on interaction. Put local analysis, client integration and new user-local storage in [Dart workbench code](desktop/lib/ai_workbench/). Keep these features usable with the AI gateway stopped.
+- Use Go for work that must continue after the desktop exits, [gateway execution](backend/internal/ai/gateway/), service-owned credentials and billing, or access to the embedded network core. For mixed features, reuse existing service operations and keep the desktop logic in Dart. Do not add a Go endpoint, action, helper command or service table for work Dart can handle locally.
+- Keep one owner for each data store. Access service data through the management API. Preserve existing implementations, including the Go session reader, SQLite index and catalog sync. Fix them in place. Do not migrate, duplicate or split existing code to conform to this rule unless explicitly requested.
+
 ## Validation
 
 Read the linked guidance for each affected area before editing. For cross-layer changes, check both sides of the contract. Start with the smallest meaningful reproduction, then run each applicable check once. Repeat only for changes, failures or unresolved risks.

@@ -3,6 +3,16 @@ part of 'ai_workbench_test.dart';
 class _FixtureLocalReport extends AiLocalReport {
   _FixtureLocalReport() : super('fixture');
   int scans = 0;
+  List<AiLocalSessionEntry>? cached;
+
+  @override
+  Future<List<AiLocalSessionEntry>?> restore(String untitled) async => cached;
+
+  @override
+  Future<void> clearIndex() async {
+    cached = null;
+    savedAt = null;
+  }
 
   @override
   Future<List<AiLocalSessionEntry>> scan(String untitled) async {
@@ -31,6 +41,49 @@ class _FixtureLocalReport extends AiLocalReport {
 }
 
 void _localInsightsTests() {
+  testWidgets('Reopening shows the saved local report without a scan', (
+    tester,
+  ) async {
+    final home = Directory.systemTemp.createTempSync('ack-index-fixture-');
+    addTearDown(() => home.deleteSync(recursive: true));
+    final reader = _FixtureLocalReport()
+      ..cached = AiLocalReport.parse(
+        [
+          {'client': 'codex', 'session_id': 'fixture', 'title': 'Cached title'},
+        ],
+        'Untitled',
+        local: true,
+      )
+      ..savedAt = DateTime.now().millisecondsSinceEpoch;
+    Widget page() => MaterialApp(
+      theme: ackwrapTheme(Brightness.dark),
+      home: Scaffold(
+        body: AiWorkbenchPage(
+          call: null,
+          localReport: reader,
+          clientIntegrator: AiClientIntegrator(homeDirectoryOverride: home),
+        ),
+      ),
+    );
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    expect(reader.scans, 0);
+    expect(find.textContaining(strings.aiLocalIndexTime), findsOneWidget);
+    final stop = find.byKey(const ValueKey('ai-local-stop'));
+    await tester.ensureVisible(stop);
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    expect(reader.cached, isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    expect(reader.scans, 0);
+    expect(
+      find.byKey(const ValueKey('ai-overview-local-scan')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'local preference read failure blocks writes until a successful refresh',
     (tester) async {

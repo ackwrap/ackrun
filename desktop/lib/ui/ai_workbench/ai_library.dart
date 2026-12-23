@@ -21,7 +21,7 @@ extension _Library on _AiWorkbenchPageState {
   // Keep discovery out of build(). Account revisions and exit choices
   // invalidate the successful or failed attempt, realtime usage updates do not.
   void _syncModelDirectories() {
-    if (!mounted || !available) return;
+    if (!mounted || !available || _importingAccounts) return;
     final now = DateTime.now();
     final ids = providers.map((p) => p['id']).toSet();
     _modelRefresh.removeWhere((id, _) => !ids.contains(id));
@@ -38,9 +38,15 @@ extension _Library on _AiWorkbenchPageState {
         continue;
       }
       final previous = _modelRefresh[id];
+      final result = _providerTests[id];
+      final cooldown = result?['ok'] == false &&
+              !const {'AI_MODELS_AUTH', 'AI_MODELS_LIMIT', 'AI_AUTH_EXPIRED'}
+                  .contains(result?['code'])
+          ? const Duration(seconds: 30)
+          : const Duration(minutes: 15);
       if (previous != null &&
           previous.signature == _modelSignature(p) &&
-          now.difference(previous.time) < const Duration(minutes: 15)) {
+          now.difference(previous.time) < cooldown) {
         continue;
       }
       unawaited(_testProvider(id));
@@ -106,6 +112,7 @@ extension _Library on _AiWorkbenchPageState {
       }
     } finally {
       if (mounted && _modelFetches[id] == token) {
+        if (!current()) _modelRefresh.remove(id);
         _updateState(() => _modelFetches.remove(id));
         scheduleMicrotask(_syncModelDirectories);
       }
@@ -737,7 +744,12 @@ extension _Library on _AiWorkbenchPageState {
     await _showAiDialog<void>(
       context: context,
       builder: (_) => _CatalogSyncDialog(
-        providers: providers,
+        providers: [
+          for (final p in providers)
+            if ((p['models'] as List?)?.isNotEmpty == true) p,
+          for (final p in providers)
+            if ((p['models'] as List?)?.isNotEmpty != true) p,
+        ],
         preview: (providerId, sourceUrl) async {
           final resp = await call(
             ManagementRoute.postAiPreview,
@@ -1001,6 +1013,7 @@ class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
       _url.text = preset.url;
       _clearPreview();
     });
+    unawaited(_fetch());
   }
 
   Future<void> _tryNextFallback() async {
@@ -1025,6 +1038,7 @@ class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
         setState(() {});
       }
     });
+    unawaited(_fetch());
   }
 
   void _clearPreview() {
@@ -1040,14 +1054,30 @@ class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
   }
 
   Future<void> _fetch() async {
-    if (_providerId.isEmpty) return;
+    if (_providerId.isEmpty || _busy) return;
     setState(() {
       _busy = true;
       _clearPreview();
     });
     try {
       _previewUrl = _url.text.trim();
-      final res = await widget.preview(_providerId, _previewUrl);
+      late _Row res;
+      try {
+        res = await widget.preview(_providerId, _previewUrl);
+      } on ApiException catch (e) {
+        // Only the automatic source can fall back. A user-chosen URL or
+        // a blocked network exit must never silently switch destinations.
+        if (!mounted || _previewUrl.isNotEmpty ||
+            !const {
+              'AI_CATALOG_FAILED', 'AI_CATALOG_FORMAT', 'AI_NETWORK_TIMEOUT',
+              'AI_NETWORK_DNS', 'AI_NETWORK_CONNECT',
+            }.contains(e.code)) {
+          rethrow;
+        }
+        _previewUrl = _kCatalogSyncSources[1].url;
+        _url.text = _previewUrl;
+        res = await widget.preview(_providerId, _previewUrl);
+      }
       if (!mounted) return;
       final revision = res['catalog_revision'];
       if (revision is! String ||
@@ -1119,6 +1149,11 @@ class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
     if (inP != null || outP != null) {
       parts.add('${_priceLabel(inP)} / ${_priceLabel(outP)}');
     }
+    final read = _effectivePrice(spec, null, 'cache_read');
+    final write = _effectivePrice(spec, null, 'cache_write');
+    if (read != null || write != null) {
+      parts.add('${strings.aiCatalogCacheRates} ${_priceLabel(read)} / ${_priceLabel(write)}');
+    }
     if (spec['supports_vision'] == true) parts.add(strings.aiModelVision);
     if (spec['supports_reasoning'] == true) parts.add(strings.aiModelReasoning);
     return parts.isEmpty ? '—' : parts.join(' · ');
@@ -1168,6 +1203,7 @@ class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
                             _providerId = v;
                             _clearPreview();
                           });
+                          unawaited(_fetch());
                         }
                       },
               ),
@@ -1212,6 +1248,7 @@ class _CatalogSyncDialogState extends State<_CatalogSyncDialog> {
                     ),
                 ],
               ),
+              if (_busy) const LinearProgressIndicator(),
               if (_preview != null) ...[
                 const Divider(height: 1),
                 if (items.isEmpty)

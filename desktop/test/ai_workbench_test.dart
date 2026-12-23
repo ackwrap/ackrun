@@ -10,6 +10,7 @@ import 'package:ackwrap_desktop/ai_workbench/ai_client_integrator.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_local_model_services.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_local_report.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_local_sessions.dart';
+import 'package:ackwrap_desktop/ai_workbench/ai_subscription_scanner.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_tray.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/window_title_bar.dart';
@@ -64,24 +65,48 @@ Future<({bool installed, String version})> _fixtureInstalled(
 void main() {
   test('local report transfers complete UTF-8 history and rejects malformed data', () async {
     final data = utf8.encode(jsonEncode({
+      'saved_at': 1234567890,
       'sessions': [
         for (var i = 0; i < 1200; i++) {'title': 'session-$i-\u2603'},
       ],
     }));
-    final rows = await AiLocalReport.parseReport(
+    final reader = AiLocalReport(null);
+    final rows = await reader.parseReport(
       TransferableTypedData.fromList([data]),
       'untitled',
     );
     expect(rows, hasLength(1200));
     expect(rows.last.title, 'session-1199-\u2603');
     expect(rows.last.localReport, isTrue);
+    expect(reader.savedAt, 1234567890);
     await expectLater(
-      AiLocalReport.parseReport(
+      reader.parseReport(
         TransferableTypedData.fromList([Uint8List.fromList([0xff])]),
         'untitled',
       ),
       throwsFormatException,
     );
+  });
+
+  test('Local key imports keep provider endpoints isolated', () {
+    final home = Directory.systemTemp.createTempSync('ack-import-scope-');
+    addTearDown(() => home.deleteSync(recursive: true));
+    void write(String path, String data) {
+      final file = File('${home.path}/$path');
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(data);
+    }
+    write('.codex/auth.json', '{"OPENAI_API_KEY":"fixture-key"}');
+    write('.claude/settings.json', '{"env":{"ANTHROPIC_API_KEY":"fixture-key","ANTHROPIC_MODEL":"fixture-model"}}');
+    write('.local/share/opencode/auth.json', '{"openai":{"type":"api","key":"fixture-key"}}');
+    final accounts = scanLocalSubscriptions(homeDirectoryOverride: home);
+    expect(accounts, hasLength(3));
+    expect(accounts.every((a) => a.kind == 'api_key'), isTrue);
+    expect(accounts[1].suggestedModels, ['fixture-model']);
+    write('.codex/config.toml', 'model_provider = "custom"');
+    write('.claude/settings.json', '{"env":{"ANTHROPIC_BASE_URL":"https://fixture.invalid","ANTHROPIC_API_KEY":"fixture-key"}}');
+    write('.config/opencode/opencode.jsonc', '{"provider":{"openai":{"options":{"baseURL":"https://fixture.invalid"}}}}');
+    expect(scanLocalSubscriptions(homeDirectoryOverride: home), isEmpty);
   });
 
   _desktopOperationsTests();
@@ -2581,11 +2606,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(savedSpec?['api_format'], 'chat');
 
-      // Open catalog sync dialog, fetch preview, and apply selected update.
+      // Opening the dialog previews prices automatically. Applying still
+      // requires the reviewed revision.
       await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-btn')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-fetch')));
-      await tester.pumpAndSettle();
+      expect(catalogPreviews, 1);
       expect(find.byKey(const ValueKey('ai-catalog-sync-item-gpt-5')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-apply')));
       await tester.pumpAndSettle();
@@ -2681,11 +2706,28 @@ void main() {
 
       // Create synthetic local CLI login files (never real user creds).
       final sep = Platform.pathSeparator;
+      String token(int expiry) =>
+          'test.${base64Url.encode(utf8.encode(jsonEncode({'exp': expiry})))}.test';
+      final future = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600;
+      final openCode = Directory('${homeDir.path}/.local/share/opencode')
+        ..createSync(recursive: true);
+      File('${openCode.path}/auth.json').writeAsStringSync(jsonEncode({
+        'deepseek': {'type': 'api', 'key': 'fixture-opencode-key'},
+        'unknown': {'type': 'api', 'key': 'fixture-unrecognized'},
+        'anthropic': {'type': 'oauth', 'access': 'fixture-plugin-session'},
+      }));
       Directory('${homeDir.path}$sep.codex').createSync(recursive: true);
+      File('${homeDir.path}/.codex/models_cache.json').writeAsStringSync(
+        jsonEncode({'models': [
+          {'slug': 'fixture-local'},
+          {'slug': 'hidden-model', 'visibility': 'hide'},
+        ]}),
+      );
       File('${homeDir.path}$sep.codex${sep}auth.json').writeAsStringSync(
         jsonEncode({
           'tokens': {
-            'access_token': 'synthetic-codex-secret-token',
+            'access_token': token(future),
+            'id_token': token(1),
             'account_id': 'acct_synth_1',
           },
         }),
@@ -2721,6 +2763,7 @@ void main() {
         binaryProbe: _fixtureInstalled,
       );
       final savedAccounts = <Map<String, dynamic>>[];
+      final fetched = <String>[];
       final providersList = <Map<String, dynamic>>[
         {
           'id': 'p-bedrock',
@@ -2744,16 +2787,24 @@ void main() {
             ? Map<String, dynamic>.from(body)
             : <String, dynamic>{};
         if (route == ManagementRoute.postAiWorkspace) {
-          if (b['action'] == 'provider') {
+          if (b['action'] == 'account_import') {
             final p = Map<String, dynamic>.from(b['provider'] as Map);
+            savedAccounts.add(b);
             providersList.add({
               'id': 'p-new-${providersList.length}',
-              'accounts': <Map<String, dynamic>>[],
+              'enabled': true,
+              'has_key': true,
+              'accounts': [{...b['account'] as Map, 'enabled': true}],
               ...p,
             });
           } else if (b['action'] == 'account_save') {
             savedAccounts.add(b);
           }
+        }
+        if (route == ManagementRoute.postAiTestProvider) {
+          expect(b['sync_models'], isTrue);
+          fetched.add(b['id'] as String);
+          return {'ok': true, 'models': ['fixture-remote'], 'model_count': 1};
         }
         if (route == ManagementRoute.getAiHistory ||
             route == ManagementRoute.postAiHistory) {
@@ -2819,23 +2870,29 @@ void main() {
       );
       expect(savedAccounts.first['api_key'], contains('"region":"us-west-2"'));
 
-      // 2. Opt-in subscription import: opens dialog, scans on explicit click, never shows raw secrets.
+      // The scan button opens the redacted preview. Nothing is saved yet.
       await tester.ensureVisible(
         find.byKey(const ValueKey('ai-import-subscriptions-btn')),
       );
       await tester.tap(
         find.byKey(const ValueKey('ai-import-subscriptions-btn')),
       );
+      for (var i = 0; i < 100 &&
+          find.byKey(const ValueKey('ai-sub-item-codex')).evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('ai-sub-item-codex')), findsNothing);
-
-      await tester.tap(find.byKey(const ValueKey('ai-sub-scan-btn')));
-      await tester.pumpAndSettle();
+      expect(savedAccounts, hasLength(1));
+      expect(find.byKey(const ValueKey('ai-sub-item-opencode-deepseek')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ai-sub-item-opencode-unknown')), findsNothing);
+      expect(find.byKey(const ValueKey('ai-sub-item-opencode-anthropic')), findsNothing);
       expect(find.byKey(const ValueKey('ai-sub-item-codex')), findsOneWidget);
       expect(find.byKey(const ValueKey('ai-sub-item-claude')), findsOneWidget);
       expect(find.byKey(const ValueKey('ai-sub-item-copilot')), findsOneWidget);
       // Verify raw secrets are NEVER rendered anywhere in UI.
-      expect(find.textContaining('synthetic-codex-secret-token'), findsNothing);
+      expect(find.textContaining(token(future)), findsNothing);
+      expect(find.textContaining('fixture-opencode-key'), findsNothing);
       expect(
         find.textContaining('synthetic-claude-secret-token'),
         findsNothing,
@@ -2845,21 +2902,25 @@ void main() {
         findsNothing,
       );
 
+      tester.view.physicalSize = const Size(380, 840);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(const ValueKey('ai-sub-apply-btn')));
       await tester.pumpAndSettle();
-      // 1 Bedrock + 3 imported CLI subscriptions = 4 account_save calls.
-      expect(savedAccounts.length, 4);
+      expect(savedAccounts.length, 5);
+      expect(fetched, hasLength(4));
+      expect(fetched.toSet(), hasLength(4));
+      expect((savedAccounts[1]['account'] as Map)['expires_at'], future * 1000);
+      expect((savedAccounts[1]['provider'] as Map)['models'], ['fixture-local']);
       final kinds = savedAccounts
           .map((e) => (e['account'] as Map)['kind'])
           .toSet();
       expect(
         kinds,
-        containsAll(['aws_sigv4', 'cli_codex', 'cli_claude', 'cli_copilot']),
+        containsAll(['aws_sigv4', 'cli_codex', 'cli_claude', 'cli_copilot', 'api_key']),
       );
 
-      // 3. Verify narrow 380px width renders cleanly with 0 exceptions.
-      tester.view.physicalSize = const Size(380, 840);
-      await tester.pumpAndSettle();
+      // The providers list also remains usable at narrow width.
       expect(tester.takeException(), isNull);
     },
   );
@@ -3476,7 +3537,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-btn')));
     await tester.pumpAndSettle();
 
-    // All 4 built-in preset chips exist; select LiteLLM CDN then trigger failure -> fallback to LiteLLM GitHub.
+    // The default source falls back automatically. Choosing a specific source
+    // previews it immediately and preserves manual switching.
+    expect(seenUrls, ['', 'https://openrouter.ai/api/v1/models']);
+    tester.view.physicalSize = const Size(380, 840);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(1280, 900);
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ai-catalog-source-models_dev')), findsOneWidget);
     expect(find.byKey(const ValueKey('ai-catalog-source-openrouter')), findsOneWidget);
     expect(find.byKey(const ValueKey('ai-catalog-source-litellm_cdn')), findsOneWidget);
@@ -3484,15 +3552,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('ai-catalog-source-litellm_cdn')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-fetch')));
+    await tester.tap(find.byKey(const ValueKey('ai-catalog-source-litellm_github')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('ai-catalog-sync-fallback')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-fallback')));
-    await tester.pumpAndSettle();
-    expect(seenUrls.length, 2);
-    expect(seenUrls[0], contains('cdn.jsdelivr.net'));
-    expect(seenUrls[1], contains('raw.githubusercontent.com'));
+    expect(seenUrls.length, 4);
+    expect(seenUrls[2], contains('cdn.jsdelivr.net'));
+    expect(seenUrls[3], contains('raw.githubusercontent.com'));
     expect(
       find.byKey(const ValueKey('ai-catalog-sync-item-deepseek-chat')),
       findsOneWidget,

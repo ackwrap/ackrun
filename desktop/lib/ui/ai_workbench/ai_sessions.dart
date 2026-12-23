@@ -106,10 +106,43 @@ extension _ConversationReports on _AiWorkbenchPageState {
   void _clearLocalReport() {
     _localReportReady = false;
     _localSummaries.clear();
+    _localSource = const [];
     _localSessionsItems = const [];
     if (_localSessionsBucket != null) _localSessionsQuery = '';
     _localSessionsBucket = null;
     _insights = LocalInsights.analyze(const [], const LocalPreferences());
+  }
+
+  void _updateLocalPrices() {
+    final prices = <String, LocalModelPrices?>{};
+    for (final p in providers) {
+      for (final spec in _rows(p['model_catalog'])) {
+        final id = spec['id'];
+        if (id is! String || id.isEmpty) continue;
+        final rate = (
+          input: _effectivePrice(spec, p, 'input'),
+          output: _effectivePrice(spec, p, 'output'),
+          read: _effectivePrice(spec, p, 'cache_read'),
+          write: _effectivePrice(spec, p, 'cache_write'),
+        );
+        // The session may only identify a model. Never pick an arbitrary
+        // provider if multiple accounts quote different rates for that ID.
+        prices[id] = prices.containsKey(id) && prices[id] != rate ? null : rate;
+      }
+    }
+    if (mapEquals(prices, _localPrices)) return;
+    _localPrices = prices;
+    if (_localReportReady) _setLocalItems(_localSource);
+  }
+
+  void _setLocalItems(List<AiLocalSessionEntry> items) {
+    _localSource = items;
+    _localSessionsItems = _localPrices.isEmpty
+        ? items
+        : [for (final item in items) item.priced(_localPrices)];
+    _localSummaries.clear();
+    _insights = LocalInsights.analyze(_localSessionsItems, _localPrefs);
+    _localReportReady = true;
   }
 
   File? get _localPreferenceFile {
@@ -120,12 +153,60 @@ extension _ConversationReports on _AiWorkbenchPageState {
   }
 
   void _toggleLocalSessions(bool enabled, {bool server = false}) {
+    if (_clearingIndex) return;
+    final clearIndex = !enabled && !_localServer && _usesLocalReader;
     _updateState(() {
       _resetLocalSessions();
       _localSessionsEnabled = enabled;
       _localServer = enabled && server;
+      _clearingIndex = clearIndex;
     });
+    if (clearIndex) unawaited(_clearIndex());
     if (enabled) unawaited(_scanRecords());
+  }
+
+  bool get _usesLocalReader =>
+      widget.localReport != null ||
+      (_nativeIntegrator.homeDirectoryOverride == null &&
+          _localReport.program != null);
+
+  Future<void> _clearIndex() async {
+    try {
+      await _localReport.clearIndex();
+    } catch (_) {
+      if (mounted) _updateState(() => _localError = strings.aiLocalIndexFailed);
+    } finally {
+      if (mounted) _updateState(() => _clearingIndex = false);
+    }
+  }
+
+  Future<void> _restoreIndex() async {
+    if (!_usesLocalReader || _clearingIndex) return;
+    final stamp = ++_localGeneration;
+    try {
+      final items = await _localReport.restore(strings.aiSessionUntitled);
+      if (items == null || !mounted || stamp != _localGeneration) return;
+      _updateState(() {
+        _localSessionsEnabled = true;
+        _readLocalPreferences();
+        _setLocalItems(items);
+      });
+    } catch (_) {
+      if (mounted && stamp == _localGeneration) {
+        _updateState(() => _localError = strings.aiLocalIndexFailed);
+      }
+    }
+  }
+
+  void _readLocalPreferences() {
+    try {
+      _localPrefs = LocalPreferences.read(_localPreferenceFile);
+      _localPrefsReady = true;
+    } catch (_) {
+      _localPrefsReady = false;
+      _localError = strings.aiLocalPrefFailed;
+    }
+    _insights = LocalInsights.analyze(_localSessionsItems, _localPrefs);
   }
 
   void _refreshLocalSessions() {
@@ -139,14 +220,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
     _updateState(() {
       _localScanning = true;
       _localError = null;
-      try {
-        _localPrefs = LocalPreferences.read(_localPreferenceFile);
-        _localPrefsReady = true;
-        _insights = LocalInsights.analyze(_localSessionsItems, _localPrefs);
-      } catch (_) {
-        _localPrefsReady = false;
-        _localError = strings.aiLocalPrefFailed;
-      }
+      _readLocalPreferences();
     });
     try {
       final untitled = strings.aiSessionUntitled;
@@ -173,19 +247,19 @@ extension _ConversationReports on _AiWorkbenchPageState {
       }
       if (!mounted || stamp != _localGeneration) return;
       _updateState(() {
-        _localSummaries.clear();
-        _localSessionsItems = parsed;
+        _setLocalItems(parsed);
         if (_localSessionsBucket != null) {
           _localSessionsQuery = "";
           _localSessionsBucket = null;
         }
-        _insights = LocalInsights.analyze(parsed, _localPrefs);
-        _localReportReady = true;
+        if (!_localServer && _localReport.saveFailed) {
+          _localError ??= strings.aiLocalIndexFailed;
+        }
       });
     } catch (_) {
       if (mounted && stamp == _localGeneration) {
         _updateState(() {
-          _clearLocalReport();
+          if (_localServer || _localReport.savedAt == null) _clearLocalReport();
           _localError = strings.aiLocalScanFailed;
         });
       }

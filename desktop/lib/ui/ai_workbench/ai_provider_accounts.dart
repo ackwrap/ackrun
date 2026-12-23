@@ -74,91 +74,42 @@ extension _ProviderAccounts on _AiWorkbenchPageState {
   }
 
   Future<void> _openSubscriptionImport() async {
-    final call = widget.call;
-    if (call == null) return;
+    final home = _integrator.resolveHomeDirectory();
+    if (widget.call == null || home == null) return;
     await _showAiDialog<void>(
       context: context,
       builder: (_) => _SubscriptionPoolDialog(
-        scan: () => scanLocalSubscriptions(
-          homeDirectoryOverride: _integrator.resolveHomeDirectory(),
-        ),
-        importSubscriptions: (items) async {
-          for (final sub in items) {
-            final targetUrl = sub.suggestedBaseUrl.replaceFirst(
-              RegExp(r'/+$'),
-              '',
-            );
-            var existing = providers
-                .where(
-                  (p) =>
-                      p['protocol'] == sub.suggestedProtocol &&
-                      (p['base_url'] as String? ?? '').replaceFirst(
-                            RegExp(r'/+$'),
-                            '',
-                          ) ==
-                          targetUrl,
-                )
-                .firstOrNull;
-            if (existing == null) {
-              var provName = sub.suggestedProviderName;
-              var seq = 2;
-              while (providers.any(
-                (p) =>
-                    (p['name'] as String? ?? '').toLowerCase() ==
-                    provName.toLowerCase(),
-              )) {
-                provName = '${sub.suggestedProviderName} $seq';
-                seq++;
-              }
-              final created = await _edit({
-                'action': 'provider',
-                'provider': {
-                  'name': provName,
-                  'protocol': sub.suggestedProtocol,
-                  'base_url': sub.suggestedBaseUrl,
-                  'enabled': true,
-                  'models': sub.suggestedModels,
-                },
-              });
-              if (!created) return false;
-              existing = providers
-                  .where(
-                    (p) =>
-                        (p['name'] as String? ?? '').toLowerCase() ==
-                        provName.toLowerCase(),
-                  )
-                  .firstOrNull;
-            }
-            if (existing == null) return false;
-            final existingAccounts = _rows(existing['accounts']);
-            var acctName = sub.accountName;
-            var n = 2;
-            while (existingAccounts.any(
-              (a) =>
-                  (a['name'] as String? ?? '').toLowerCase() ==
-                  acctName.toLowerCase(),
-            )) {
-              acctName = '${sub.accountName} $n';
-              n++;
-            }
-            final saved = await _edit({
-              'action': 'account_save',
-              'id': existing['id'],
-              'account': {
-                'name': acctName,
-                'kind': sub.kind,
-                'enabled': true,
-                if (sub.expiresAt > 0) 'expires_at': sub.expiresAt,
-              },
-              'api_key': sub.secretPayload,
-            });
-            if (!saved) return false;
-          }
-          if (mounted) {
-            AckwrapToastHost.show(context, strings.aiSubImported);
-          }
-          return true;
+        scan: () => readLocalAccounts(home),
+        onImport: (busy) {
+          _importingAccounts = busy;
+          if (!busy) scheduleMicrotask(_syncModelDirectories);
         },
+        save: (sub) async {
+          if (!mounted) throw ApiException(strings.aiUnavailable);
+          await _edit({
+            'action': 'account_import',
+            'provider': {
+              'name': sub.suggestedProviderName,
+              'protocol': sub.suggestedProtocol,
+              'base_url': sub.suggestedBaseUrl,
+              'models': sub.suggestedModels,
+            },
+            'account': {
+              'name': sub.accountName,
+              'kind': sub.kind,
+              if (sub.expiresAt > 0) 'expires_at': sub.expiresAt,
+            },
+            'api_key': sub.secretPayload,
+          });
+          if (!mounted) return;
+          for (final p in providers) {
+            if (p['base_url'] == sub.suggestedBaseUrl &&
+                p['protocol'] == sub.suggestedProtocol) {
+              _modelRefresh.remove(p['id']);
+            }
+          }
+        },
+        onSaved: () => AckwrapToastHost.show(context, strings.aiSubImported),
       ),
     );
   }
@@ -673,12 +624,15 @@ class _AccountEditorState extends State<_AccountEditor> {
 class _SubscriptionPoolDialog extends StatefulWidget {
   const _SubscriptionPoolDialog({
     required this.scan,
-    required this.importSubscriptions,
+    required this.onImport,
+    required this.save,
+    required this.onSaved,
   });
 
-  final List<AiDiscoveredSubscription> Function() scan;
-  final Future<bool> Function(List<AiDiscoveredSubscription> items)
-  importSubscriptions;
+  final Future<List<AiDiscoveredSubscription>> Function() scan;
+  final ValueChanged<bool> onImport;
+  final Future<void> Function(AiDiscoveredSubscription item) save;
+  final VoidCallback onSaved;
 
   @override
   State<_SubscriptionPoolDialog> createState() =>
@@ -691,15 +645,29 @@ class _SubscriptionPoolDialogState extends State<_SubscriptionPoolDialog> {
   bool _busy = false;
   String? _error;
 
-  void _scan() {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_scan());
+  }
+
+  Future<void> _scan() async {
     setState(() {
+      _busy = true;
       _error = null;
-      final items = widget.scan();
-      _found = items;
-      _selected
-        ..clear()
-        ..addAll(items.map((e) => e.sourceId));
+      _found = null;
+      _selected.clear();
     });
+    try {
+      final items = await widget.scan();
+      if (!mounted) return;
+      _found = items;
+      _selected.addAll(items.where((e) => !e.expired).map((e) => e.sourceId));
+    } catch (_) {
+      _error = strings.aiSubScanFailed;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _import() async {
@@ -710,16 +678,32 @@ class _SubscriptionPoolDialogState extends State<_SubscriptionPoolDialog> {
         if (_selected.contains(item.sourceId)) item,
     ];
     if (chosen.isEmpty) return;
+    final onImport = widget.onImport;
+    onImport(true);
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final ok = await widget.importSubscriptions(chosen);
-      if (ok && mounted) Navigator.pop(context);
-    } catch (e) {
-      if (mounted) setState(() => _error = advancedToolError(e));
+      final errors = <String>[];
+      for (final item in chosen) {
+        if (!mounted) return;
+        try {
+          await widget.save(item);
+          _selected.remove(item.sourceId);
+        } catch (e) {
+          errors.add('${item.displayName} · ${_accountError(e) ?? advancedToolError(e)}');
+        }
+      }
+      if (!mounted) return;
+      if (errors.isEmpty) {
+        widget.onSaved();
+        Navigator.pop(context);
+      } else {
+        _error = errors.join('\n');
+      }
     } finally {
+      onImport(false);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -742,6 +726,7 @@ class _SubscriptionPoolDialogState extends State<_SubscriptionPoolDialog> {
                 strings.aiSubImportHint,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+              if (_busy) const LinearProgressIndicator(),
               if (_error != null)
                 AckwrapNotice(message: _error!, isError: true),
               Align(
@@ -769,7 +754,7 @@ class _SubscriptionPoolDialogState extends State<_SubscriptionPoolDialog> {
                         key: ValueKey('ai-sub-item-${item.sourceId}'),
                         contentPadding: EdgeInsets.zero,
                         value: _selected.contains(item.sourceId),
-                        onChanged: _busy
+                        onChanged: _busy || item.expired
                             ? null
                             : (v) => setState(() {
                                 if (v == true) {
@@ -788,12 +773,18 @@ class _SubscriptionPoolDialogState extends State<_SubscriptionPoolDialog> {
                               style: Theme.of(context).textTheme.titleSmall,
                             ),
                             _tag(context, _accountKindLabel(item.kind)),
+                            if (item.expired)
+                              _tag(context, strings.aiAccountExpired),
                           ],
                         ),
                         subtitle: Padding(
                           padding: const EdgeInsets.only(top: 4),
                           child: Text(
-                            '${item.accountHint}  ·  ${item.suggestedProviderName}',
+                            [
+                              if (item.accountHint.isNotEmpty) item.accountHint,
+                              item.suggestedBaseUrl,
+                              if (item.expired) strings.aiDirectoryExpired,
+                            ].join(' · '),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ),

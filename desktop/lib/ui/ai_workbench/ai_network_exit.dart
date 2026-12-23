@@ -82,6 +82,7 @@ extension _AiNetworkSettings on _AiWorkbenchPageState {
 
   void _setWorkbenchStatus(_Row next) {
     _status = next;
+    _updateLocalPrices();
     // Compare the values, not map identities. Realtime refreshes also carry
     // usage data which should not discard a completed directory test.
     final signature = jsonEncode([

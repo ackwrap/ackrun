@@ -501,6 +501,8 @@ func (a *AIGateway) EditWithResult(edit model.AIEdit) (string, string) {
 		return "", a.editResource(w, edit)
 	case "project_save", "project_remove", "project_launched":
 		return "", a.editProject(w, edit)
+	case "account_import":
+		return "", a.importLocalAccount(w, edit)
 	case "account_save", "account_delete", "account_prefer":
 		kind := strings.ToLower(strings.TrimSpace(edit.Account.Kind))
 		if kind == "" {

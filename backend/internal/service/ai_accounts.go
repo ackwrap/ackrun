@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -237,6 +238,75 @@ func validateAccountName(p model.AIProvider, name, id string) string {
 		}
 	}
 	return ""
+}
+
+// Import in the same transaction as the provider. Repeated imports must not
+// create a second account or undo a user's choice to disable an existing one.
+func (a *AIGateway) importLocalAccount(w *model.AIWorkspace, edit model.AIEdit) string {
+	in := edit.Provider
+	base := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
+	kind := edit.Account.Kind
+	switch kind {
+	case gateway.AccountKindCLICodex, gateway.AccountKindCLIClaude, gateway.AccountKindCLICopilot, gateway.AccountKindAPIKey:
+	default:
+		return "AI_INVALID"
+	}
+	key, ok := gateway.NormalizeAccountCredential(kind, edit.APIKey)
+	if !ok || key == "" || !gateway.ValidProviderAccount(base, in.Protocol, kind, key, 0) ||
+		!aiName(in.Name, 96) || !aiName(edit.Account.Name, 96) || len(in.Models) > 128 {
+		return "AI_INVALID"
+	}
+	if edit.Account.ExpiresAt > 0 && edit.Account.ExpiresAt <= time.Now().UnixMilli() {
+		return "AI_AUTH_EXPIRED"
+	}
+	var p *model.AIProvider
+	for i := range w.Providers {
+		candidate := &w.Providers[i]
+		if candidate.Protocol == in.Protocol && candidate.BaseURL == base {
+			p = candidate
+			break
+		}
+	}
+	if p == nil {
+		name := in.Name
+		for n := 2; slices.ContainsFunc(w.Providers, func(other model.AIProvider) bool { return strings.EqualFold(other.Name, name) }); n++ {
+			name = fmt.Sprintf("%s %d", in.Name, n)
+		}
+		if !aiName(name, 96) {
+			return "AI_INVALID"
+		}
+		p = &model.AIProvider{ID: "p-" + rand.Text(), Name: name, Protocol: in.Protocol, BaseURL: base, Enabled: true}
+		w.Providers = append(w.Providers, *p)
+		p = &w.Providers[len(w.Providers)-1]
+	}
+	account := model.AIAccount{Name: edit.Account.Name, Kind: kind, Enabled: true, ExpiresAt: edit.Account.ExpiresAt}
+	for _, old := range p.Accounts {
+		if old.Kind != kind {
+			continue
+		}
+		saved, code := a.accountKey(w, *p, old.ID)
+		if code != "" {
+			return code
+		}
+		if saved == key {
+			account = old
+			account.ExpiresAt = edit.Account.ExpiresAt
+			break
+		}
+	}
+	for n := 2; validateAccountName(*p, account.Name, account.ID) == "AI_DUPLICATE"; n++ {
+		account.Name = fmt.Sprintf("%s %d", edit.Account.Name, n)
+	}
+	before := len(p.Models)
+	for _, id := range in.Models {
+		if len(p.Models) < 128 && aiName(id, 256) && !slices.Contains(p.Models, id) {
+			p.Models = append(p.Models, id)
+		}
+	}
+	if account.ID != "" && len(p.Models) == before && slices.Contains(p.Accounts, account) {
+		return ""
+	}
+	return a.editAccount(w, model.AIEdit{Action: "account_save", ID: p.ID, Account: account, APIKey: key}, kind)
 }
 
 // Caller holds a.mu. All metadata except the requested fields is taken from the store.

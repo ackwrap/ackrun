@@ -176,4 +176,62 @@ func TestScanLocalAgentsModernOpenCodeAndAntigravity(t *testing.T) {
 	if _, allowed := loadLocalAgentPreviewFromHomes(context.Background(), []string{home}, "ses_modern1", filepath.Join(home, "secret.txt")); allowed {
 		t.Fatalf("expected path outside allowed agent roots to be rejected")
 	}
+
+	// OpenCode 2.6 stores reasoning separately from visible output. A tool may
+	// be inline in the message or streamed into session_part. Forks also copy
+	// the parent's history, which must not be counted a second time.
+	ocDB, err = sql.Open("sqlite", ocDBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ocDB.Close()
+	start := time.Date(2026, 12, 20, 12, 0, 0, 0, time.Local)
+	day1, day2 := start.UnixMilli(), start.AddDate(0, 0, 1).UnixMilli()
+	_, err = ocDB.Exec(`
+		ALTER TABLE session_v2 ADD COLUMN fork_session_id TEXT;
+		ALTER TABLE session_message ADD COLUMN time_created INTEGER;
+		INSERT INTO session_v2 (id, project_id, directory, title, model, cost,
+			tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write,
+			time_created, time_updated, fork_session_id)
+		VALUES ('ses_fork', 'proj-1', '', 'Review', '{"id":"model-b"}', 0.75,
+			35, 8, 9, 14, 1, ?1, ?2, 'ses_modern1');
+	`, day1, day2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ocDB.Exec(`
+		INSERT INTO session_message (id,session_id,type,seq,time_created,data) VALUES
+			('old','ses_fork','assistant',0,?1-1000,'{"model":{"id":"parent"},"tokens":{"input":999}}'),
+			('u','ses_fork','user',1,?1,'{"text":"Example"}'),
+			('a','ses_fork','assistant',2,?1,'{"model":{"id":"model-a"},"tokens":{"input":10,"output":4,"reasoning":8,"cache":{"read":12,"write":1}},"cost":0.50,"content":[{"type":"tool"}]}'),
+			('c','ses_fork','compaction',3,?2,'{"model":{"id":"model-b"},"tokens":{"input":4,"output":1},"cost":0.05}'),
+			('b','ses_fork','assistant',4,?2,'{"model":{"id":"model-b"},"tokens":{"input":20,"output":3,"reasoning":1,"cache":{"read":2}},"cost":0.15,"content":[]}');
+		INSERT INTO session_part VALUES ('b','ses_fork',1,'tool','{}');
+	`, day1, day2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := scanOpenCodeSQLite(context.Background(), ocDBPath, map[string]string{}, 10)
+	if len(items) != 2 {
+		t.Fatalf("expected two sessions, got %d", len(items))
+	}
+	for _, s := range items {
+		if s.SessionID != "ses_fork" {
+			continue
+		}
+		if s.InputTokens != 35 || s.OutputTokens != 17 || s.ReasoningTokens != 9 || s.ToolCalls != 2 ||
+			s.Turns != 1 || s.Compactions != 1 || !s.CacheReported || len(s.Models) != 2 || len(s.Usage) != 3 {
+			t.Fatalf("incorrect OpenCode 2.6 totals: %+v", s)
+		}
+		rest, first, second := s.Usage[0], s.Usage[1], s.Usage[2]
+		if first.AtMs != day1 || first.Model != "model-a" || first.Input != 10 || first.Output != 12 ||
+			first.Read != 12 || first.Write != 1 || first.Tools != 1 || first.Turns != 1 || first.Cost != 0.50 ||
+			second.AtMs != day2 || second.Model != "model-b" || second.Input != 24 || second.Output != 5 ||
+			second.Tools != 1 || second.Cost != 0.20 || rest.AtMs != 0 || rest.Input != 1 ||
+			rest.Model != "" || rest.Cost < 0.04999 || rest.Cost > 0.05001 {
+			t.Fatalf("incorrect OpenCode daily usage: %+v", s.Usage)
+		}
+		return
+	}
+	t.Fatal("missing OpenCode fork")
 }

@@ -3,6 +3,13 @@ import 'dart:io';
 
 import 'ai_model_metadata.dart';
 
+typedef LocalModelPrices = ({
+  double? input,
+  double? output,
+  double? read,
+  double? write,
+});
+
 /// A single cleaned, bounded preview message extracted from a local agent
 /// session file. Only kept in memory for local display and never transmitted.
 class AiLocalSessionMessage {
@@ -120,7 +127,9 @@ class AiLocalSessionEntry {
               'project_name': map['project_name'],
               'project_path': map['project_path'],
               'git_branch': map['git_branch'],
-              'model': map['model'],
+              // OpenCode can retain totals with no surviving message. An
+              // unattributed remainder does not belong to the current model.
+              if (map['client'] != 'opencode') 'model': map['model'],
               ...Map<String, dynamic>.from(point),
               'updated_at_ms': point['at_ms'],
               'usage': null,
@@ -171,6 +180,80 @@ class AiLocalSessionEntry {
 
   int get totalTokens =>
       inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens;
+
+  // Apply the reviewed catalog to each model/day slice. Retain source costs
+  // when the store reports a charge or the catalog is incomplete.
+  AiLocalSessionEntry priced(Map<String, LocalModelPrices?> rates) {
+    if (rates.isEmpty || (sharedStore && costKnown)) return this;
+    var cost = 0.0;
+    final slices = <AiLocalSessionEntry>[];
+    if (usage.isNotEmpty) {
+      var changed = false;
+      for (final point in usage) {
+        final next = point.priced(rates);
+        changed |= !identical(next, point);
+        slices.add(next);
+        if (next.costKnown) cost += next.estimatedCostUsd;
+      }
+      if (!changed) return this;
+    } else {
+      final rate = rates[model];
+      if (rate == null ||
+          totalTokens == 0 ||
+          models.length > 1 ||
+          (inputTokens > 0 && rate.input == null) ||
+          (outputTokens > 0 && rate.output == null) ||
+          (cacheReadTokens > 0 && rate.read == null) ||
+          (cacheWriteTokens > 0 && rate.write == null)) {
+        return this;
+      }
+      cost =
+          (inputTokens * (rate.input ?? 0) +
+              outputTokens * (rate.output ?? 0) +
+              cacheReadTokens * (rate.read ?? 0) +
+              cacheWriteTokens * (rate.write ?? 0)) /
+          1e6;
+    }
+    return AiLocalSessionEntry(
+      client: client,
+      sessionId: sessionId,
+      title: title,
+      hasTitle: hasTitle,
+      projectName: projectName,
+      updatedAtMs: updatedAtMs,
+      filePath: filePath,
+      projectPath: projectPath,
+      gitBranch: gitBranch,
+      model: model,
+      models: models,
+      inputTokens: inputTokens,
+      outputTokens: outputTokens,
+      cacheReadTokens: cacheReadTokens,
+      cacheWriteTokens: cacheWriteTokens,
+      reasoningTokens: reasoningTokens,
+      estimatedCostUsd: cost,
+      costKnown: true,
+      turns: turns,
+      toolCalls: toolCalls,
+      startedAtMs: startedAtMs,
+      previewMessages: previewMessages,
+      fromBackend: fromBackend,
+      localReport: localReport,
+      fileBytes: fileBytes,
+      sharedStore: sharedStore,
+      metadataOnly: metadataOnly,
+      cacheReported: cacheReported,
+      partial: partial,
+      contextWindow: contextWindow,
+      lastInput: lastInput,
+      peakInput: peakInput,
+      peakAtMs: peakAtMs,
+      repeatedTools: repeatedTools,
+      compactions: compactions,
+      recentInputs: recentInputs,
+      usage: slices,
+    );
+  }
 }
 
 class AiLocalUsageBucket {
@@ -1244,7 +1327,8 @@ AiLocalUsageSummary summarizeLocalSessions(
     for (final e in session.usage.isEmpty ? [session] : session.usage) {
       // Cross-day store totals are useful for lifetime views but carry no
       // trustworthy daily timestamp. Do not charge them to the last day.
-      final at = session.usage.isNotEmpty && e.updatedAtMs > 0
+      final at = session.usage.isNotEmpty &&
+              (e.updatedAtMs > 0 || session.client == 'opencode')
           ? e.updatedAtMs
           : singleDay
           ? session.updatedAtMs

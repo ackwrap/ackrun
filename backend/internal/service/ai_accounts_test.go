@@ -69,6 +69,64 @@ func TestAIAccountSelectionAndRevocation(t *testing.T) {
 	}
 }
 
+func TestAIAccountImport(t *testing.T) {
+	svc, _ := newWorkbenchFixture(t)
+	edit := model.AIEdit{
+		Action: "account_import",
+		Provider: model.AIProvider{
+			Name: "Fixture", Protocol: "openai", BaseURL: "https://fixture.invalid/v1",
+			Models: []string{"one", "one"},
+		},
+		Account: model.AIAccount{Name: "OpenCode", Kind: "api_key"},
+		APIKey:  "fixture-secret",
+	}
+	edit.Account.ExpiresAt = 1
+	if code := svc.Edit(edit); code != "AI_AUTH_EXPIRED" || len(svc.Status().Workspace.Providers) != 2 {
+		t.Fatal("expired import created a provider", code)
+	}
+	edit.Account.ExpiresAt = 0
+	importOnce := func() model.AIProvider {
+		t.Helper()
+		if code := svc.Edit(edit); code != "" {
+			t.Fatal(code)
+		}
+		w := svc.Status().Workspace
+		if len(w.Providers) != 3 {
+			t.Fatal("unexpected provider count")
+		}
+		for _, p := range w.Providers {
+			if p.BaseURL == edit.Provider.BaseURL {
+				if len(p.Accounts) == 0 || !p.HasKey || !p.Enabled || !p.RequiresAccount {
+					t.Fatal("incomplete provider")
+				}
+				return p
+			}
+		}
+		t.Fatal("no imported provider")
+		return model.AIProvider{}
+	}
+	p := importOnce()
+	if len(p.Models) != 1 || len(p.Accounts) != 1 {
+		t.Fatal("bad initial import")
+	}
+	first := p.Accounts[0]
+	if again := importOnce(); len(again.Accounts) != 1 || again.Accounts[0] != first {
+		t.Fatal("identical import was not idempotent")
+	}
+	first.Enabled = false
+	if code := svc.Edit(model.AIEdit{Action: "account_save", ID: p.ID, Account: first}); code != "" {
+		t.Fatal(code)
+	}
+	edit.Provider.Models = []string{"two"}
+	if again := importOnce(); len(again.Models) != 2 || len(again.Accounts) != 1 || again.Accounts[0].Enabled {
+		t.Fatal("reimport did not preserve the disabled account")
+	}
+	edit.APIKey = "fixture-different"
+	if again := importOnce(); len(again.Accounts) != 2 || again.Accounts[0].Name == again.Accounts[1].Name {
+		t.Fatal("different credentials must not overwrite each other")
+	}
+}
+
 func TestAIAccountAuthorizationCancel(t *testing.T) {
 	svc, _ := newWorkbenchFixture(t)
 	ctx := context.Background()
