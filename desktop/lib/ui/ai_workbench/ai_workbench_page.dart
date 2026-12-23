@@ -413,6 +413,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   AiLocalUsageBucket? _localSessionsBucket;
   int _localGeneration = 0, _previewRevision = 0;
   bool _localScanning = false, _localServer = false, _localSaving = false;
+  bool _localPrefsReady = false;
   String? _localError;
   LocalPreferences _localPrefs = const LocalPreferences();
   LocalInsights _insights = LocalInsights.analyze(

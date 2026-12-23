@@ -52,7 +52,10 @@ watch(
   },
   { flush: "post" },
 );
-const ntpEnabled = ref(true),
+const ntpReady = ref(false),
+  ntpSaving = ref(false),
+  ntpError = ref(""),
+  ntpEnabled = ref(true),
   ntpServer = ref("time.apple.com"),
   ntpServerPort = ref(123),
   ntpInterval = ref("30m"),
@@ -61,8 +64,10 @@ function notify(v: string, t: "success" | "error" | "info" = "success") {
   message.value = v;
   messageType.value = t;
 }
-onMounted(() => {
-  api
+onMounted(loadNTP);
+function loadNTP() {
+  ntpError.value = "";
+  void api
     .getNTPSettings()
     .then((d) => {
       ntpEnabled.value = d.enabled !== false;
@@ -70,10 +75,15 @@ onMounted(() => {
       ntpServerPort.value = d.server_port || 123;
       ntpInterval.value = d.interval || "30m";
       ntpDetour.value = d.detour || "direct";
+      ntpReady.value = true;
     })
-    .catch(() => {});
-});
+    .catch((e) => {
+      ntpError.value = translate("加载失败: {0}", e.message);
+    });
+}
 async function saveNTP() {
+  if (!ntpReady.value || ntpSaving.value) return;
+  ntpSaving.value = true;
   try {
     await api.setNTPSettings({
       enabled: ntpEnabled.value,
@@ -85,6 +95,8 @@ async function saveNTP() {
     notify(translate("NTP 设置已保存，将自动应用"));
   } catch (e: any) {
     notify(translate("保存失败: {0}", e.message), "error");
+  } finally {
+    ntpSaving.value = false;
   }
 }
 const input =
@@ -142,7 +154,11 @@ const input =
           </div>
           <label class="flex shrink-0 items-center gap-2 text-xs">
             {{ translate("启用") }}
-            <input v-model="ntpEnabled" type="checkbox" />
+            <input
+              v-model="ntpEnabled"
+              type="checkbox"
+              :disabled="!ntpReady || ntpSaving"
+            />
           </label>
         </div>
         <div class="flex flex-1 flex-col gap-4">
@@ -153,7 +169,21 @@ const input =
               )
             }}
           </p>
-          <div v-if="ntpEnabled" class="grid gap-3 sm:grid-cols-2">
+          <div
+            v-if="ntpError"
+            role="alert"
+            class="text-sm text-[var(--color-error)]"
+          >
+            {{ ntpError }}
+            <Button size="sm" @click="loadNTP">{{
+              translate("重新读取")
+            }}</Button>
+          </div>
+          <fieldset
+            v-if="ntpReady && ntpEnabled"
+            :disabled="ntpSaving"
+            class="grid gap-3 sm:grid-cols-2"
+          >
             <label class="text-xs"
               >{{ translate("NTP 服务器")
               }}<input v-model="ntpServer" :class="input" /></label
@@ -173,16 +203,21 @@ const input =
                 <option value="proxy">{{ translate("proxy - 代理") }}</option>
               </select></label
             >
-          </div>
+          </fieldset>
           <div
-            v-if="ntpEnabled"
+            v-if="ntpReady && ntpEnabled"
             class="rounded-[var(--radius-md)] bg-[var(--color-primary-bg)] p-2 text-xs text-[var(--color-primary)]"
           >
             {{ translate("默认每 30 分钟同步一次；支持 30m、1h。") }}
           </div>
-          <Button class="mt-auto self-start" size="sm" @click="saveNTP">{{
-            translate("保存 NTP 设置")
-          }}</Button>
+          <Button
+            class="mt-auto self-start"
+            size="sm"
+            :disabled="!ntpReady || ntpSaving"
+            :loading="ntpSaving"
+            @click="saveNTP"
+            >{{ translate("保存 NTP 设置") }}</Button
+          >
         </div>
       </section>
 

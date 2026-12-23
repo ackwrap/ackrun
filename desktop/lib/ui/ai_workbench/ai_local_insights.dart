@@ -99,7 +99,7 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
   ];
 
   Future<void> _saveLocalPreferences(LocalPreferences next) async {
-    if (_localSaving) return;
+    if (_localSaving || !_localPrefsReady) return;
     _updateState(() => _localSaving = true);
     final file = _localPreferenceFile;
     try {
@@ -128,7 +128,7 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
   ) {
     Widget button(String label, LocalView view) => TextButton(
       key: ValueKey('ai-local-mark-${view.name}'),
-      onPressed: _localSaving
+      onPressed: _localSaving || !_localPrefsReady
           ? null
           : () {
               Navigator.pop(dialog);
@@ -313,7 +313,7 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
           label: strings.aiLocalRules,
           key: const ValueKey('ai-local-rules'),
           icon: Icons.tune_rounded,
-          onPressed: _localSaving ? null : _editPolicy,
+          onPressed: _localSaving || !_localPrefsReady ? null : _editPolicy,
         ),
         _aiAction(
           label: strings.aiLocalOverviewSessions,

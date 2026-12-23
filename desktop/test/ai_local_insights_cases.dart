@@ -32,6 +32,70 @@ class _FixtureLocalReport extends AiLocalReport {
 
 void _localInsightsTests() {
   testWidgets(
+    'local preference read failure blocks writes until a successful refresh',
+    (tester) async {
+      final home = Directory.systemTemp.createTempSync('ack-prefs-fixture-');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final file = File('${home.path}/ai-local-analysis.json')
+        ..writeAsStringSync('{');
+      tester.view.physicalSize = const Size(1280, 920);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AiWorkbenchPage(
+              call: null,
+              localReport: _FixtureLocalReport()..scans = 1,
+              clientIntegrator: AiClientIntegrator(homeDirectoryOverride: home),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder key(String name) => find.byKey(ValueKey(name));
+      Future<void> tap(Finder f) async {
+        await tester.ensureVisible(f);
+        await tester.pumpAndSettle();
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(key('ai-overview-local-scan'));
+      expect(find.text(strings.aiLocalPrefFailed), findsOneWidget);
+      final entry = key('ai-local-finding-codex-fixture-session');
+      await tap(entry);
+      expect(
+        tester.widget<TextButton>(key('ai-local-mark-archived')).onPressed,
+        isNull,
+      );
+      Navigator.of(tester.element(key('ai-local-mark-archived'))).pop();
+      await tester.pumpAndSettle();
+      file.writeAsStringSync(
+        jsonEncode({
+          'policy': {},
+          'marks': {'previous': -1},
+        }),
+      );
+      await tap(find.text(strings.aiLocalSessionsScan));
+      expect(find.text(strings.aiLocalPrefFailed), findsNothing);
+      await tap(entry);
+      await tap(key('ai-local-mark-archived'));
+      for (var i = 0; i < 50 && entry.evaluate().isNotEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      final marks = jsonDecode(file.readAsStringSync())['marks'] as Map;
+      expect(marks, hasLength(2));
+      expect(marks['previous'], -1);
+    },
+  );
+
+  testWidgets(
     'Installed local report retries and archives only after preview',
     (tester) async {
       final home = Directory.systemTemp.createTempSync('ack-local-reader-');

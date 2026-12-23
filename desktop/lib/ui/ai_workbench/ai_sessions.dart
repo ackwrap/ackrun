@@ -103,6 +103,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
     _localSessionsBucket = null;
     _insights = LocalInsights.analyze(const [], const LocalPreferences());
     _localPrefs = const LocalPreferences();
+    _localPrefsReady = false;
   }
 
   File? get _localPreferenceFile {
@@ -117,27 +118,30 @@ extension _ConversationReports on _AiWorkbenchPageState {
       _resetLocalSessions();
       _localSessionsEnabled = enabled;
       _localServer = enabled && server;
-      if (enabled) {
-        try {
-          _localPrefs = LocalPreferences.read(_localPreferenceFile);
-        } catch (_) {
-          _localError = strings.aiLocalPrefFailed;
-        }
-      }
     });
     if (enabled) unawaited(_scanRecords());
   }
 
   void _refreshLocalSessions() {
-    if (_localSessionsEnabled && !_localScanning) {
-      _updateState(() => _localError = null);
+    if (_localSessionsEnabled && !_localScanning && !_localSaving) {
       unawaited(_scanRecords());
     }
   }
 
   Future<void> _scanRecords() async {
     final stamp = ++_localGeneration;
-    _updateState(() => _localScanning = true);
+    _updateState(() {
+      _localScanning = true;
+      _localError = null;
+      try {
+        _localPrefs = LocalPreferences.read(_localPreferenceFile);
+        _localPrefsReady = true;
+        _insights = LocalInsights.analyze(_localSessionsItems, _localPrefs);
+      } catch (_) {
+        _localPrefsReady = false;
+        _localError = strings.aiLocalPrefFailed;
+      }
+    });
     try {
       final untitled = strings.aiSessionUntitled;
       final home = _nativeIntegrator.homeDirectoryOverride;

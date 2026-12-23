@@ -58,7 +58,8 @@ const content = ref(""),
   previewDetail = ref<NodeImportPreviewItem | null>(null),
   previewFlags = ref<Record<string, string>>({}),
   detailFormat = ref<"json" | "yaml">("json"),
-  lastPreview = ref("");
+  savingSubscription = ref(false);
+let previewRevision = 0;
 const editingFilter = ref<NodeFilter | null>(null),
   filterOpen = ref(false),
   filterSaving = ref(false),
@@ -165,6 +166,8 @@ function openEdit(x: Subscription) {
   formOpen.value = true;
 }
 async function save() {
+  if (savingSubscription.value) return;
+  savingSubscription.value = true;
   try {
     const p = {
       name: name.value,
@@ -189,6 +192,8 @@ async function save() {
     await load();
   } catch (e: any) {
     show(translate("保存失败: {0}", e.message));
+  } finally {
+    savingSubscription.value = false;
   }
 }
 async function syncOne(x: Subscription) {
@@ -217,34 +222,46 @@ async function syncAll() {
   }
 }
 async function parse(silent = false) {
-  if (!content.value.trim()) return;
+  if (!content.value.trim() || importing.value) return;
+  clearTimeout(debounce);
+  const revision = ++previewRevision;
+  preview.value = [];
   previewLoading.value = true;
   previewError.value = "";
   try {
     const r = await api.previewImportNodes({ content: content.value });
+    if (revision !== previewRevision) return;
     preview.value = r.items;
-    const inferred = await api.inferNodeFlags(
-      r.items.map((node) => ({
-        key: node.uid,
-        name: node.name,
-        server: node.server,
-      })),
-    );
-    previewFlags.value = Object.fromEntries(
-      inferred.items.map((item) => [item.key, item.flag]),
-    );
+    void api
+      .inferNodeFlags(
+        r.items.map((node) => ({
+          key: node.uid,
+          name: node.name,
+          server: node.server,
+        })),
+      )
+      .then((inferred) => {
+        if (revision !== previewRevision) return;
+        previewFlags.value = Object.fromEntries(
+          inferred.items.map((item) => [item.key, item.flag]),
+        );
+      })
+      .catch(() => {
+        // Flag decoration is optional and must not invalidate a parsed import.
+      });
     if (!silent) show(translate("预览完成：识别到 {0} 个节点", r.count));
   } catch (e: any) {
+    if (revision !== previewRevision) return;
     preview.value = [];
     silent
       ? (previewError.value = e.message)
       : show(translate("节点预览失败: {0}", e.message));
   } finally {
-    previewLoading.value = false;
+    if (revision === previewRevision) previewLoading.value = false;
   }
 }
 async function importNodes() {
-  if (importing.value || !content.value.trim()) return;
+  if (importing.value || previewLoading.value || !preview.value.length) return;
   importing.value = true;
   try {
     const r = await api.importNodes({ content: content.value });
@@ -360,25 +377,25 @@ watch(anySyncing, (v) => {
       1000,
     );
 });
-watch(content, (v) => {
-  clearTimeout(debounce);
-  if (!v.trim()) {
+watch(
+  content,
+  (v) => {
+    clearTimeout(debounce);
+    ++previewRevision;
     preview.value = [];
+    previewFlags.value = {};
     previewError.value = "";
-    return;
-  }
-  debounce = window.setTimeout(() => {
-    if (lastPreview.value !== v.trim()) {
-      lastPreview.value = v.trim();
-      parse(true);
-    }
-  }, 700);
-});
+    previewLoading.value = false;
+    if (v.trim()) debounce = window.setTimeout(() => parse(true), 700);
+  },
+  { flush: "sync" },
+);
 onMounted(async () => {
   await Promise.all([load(), loadFilters()]);
   userAgents.value = await api.getSubscriptionUserAgents().catch(() => []);
 });
 onUnmounted(() => {
+  ++previewRevision;
   if (poll) clearInterval(poll);
   clearTimeout(debounce);
 });
@@ -572,7 +589,7 @@ const pretty = (s: string) => {
           }}</button
         ><button
           class="aw-action-button"
-          :disabled="importing || !content.trim()"
+          :disabled="importing || previewLoading || !preview.length"
           @click="importNodes"
         >
           <Upload :size="15" />{{
@@ -771,8 +788,9 @@ const pretty = (s: string) => {
     <Modal
       :open="formOpen"
       :title="editing ? translate('编辑订阅') : translate('添加订阅')"
+      :closable="!savingSubscription"
       @close="formOpen = false"
-      ><div class="space-y-3">
+      ><fieldset :disabled="savingSubscription" class="space-y-3">
         <input
           v-model="name"
           class="aw-input w-full"
@@ -820,12 +838,20 @@ const pretty = (s: string) => {
           max="300"
           class="aw-input w-full"
         />
-      </div>
+      </fieldset>
       <template #footer
-        ><button class="aw-action-button" @click="formOpen = false">
+        ><button
+          class="aw-action-button"
+          :disabled="savingSubscription"
+          @click="formOpen = false"
+        >
           {{ translate("取消") }}</button
-        ><button class="aw-action-button" @click="save">
-          {{ translate("保存") }}
+        ><button
+          class="aw-action-button"
+          :disabled="savingSubscription"
+          @click="save"
+        >
+          {{ savingSubscription ? translate("保存中...") : translate("保存") }}
         </button></template
       ></Modal
     >
