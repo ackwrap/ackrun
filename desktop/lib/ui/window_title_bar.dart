@@ -11,7 +11,7 @@ const ackwrapWindowChannel = OptionalMethodChannel('ackwrap/window');
 const desktopCaptionHeight = 34.0;
 const _controlsWidth = 84.0;
 
-Future<void> syncDesktopTrayLanguage([
+Future<bool> syncDesktopTrayLanguage([
   Map<String, String> ai = const {},
 ]) async {
   try {
@@ -22,8 +22,9 @@ Future<void> syncDesktopTrayLanguage([
       'quit': strings.trayQuit,
       ...ai,
     });
+    return true;
   } on PlatformException {
-    // Flutter's window language is available without the native runner.
+    return false;
   }
 }
 

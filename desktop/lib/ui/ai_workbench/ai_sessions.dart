@@ -192,6 +192,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
 
   Future<void> _showLocalSessionPreview(AiLocalSessionEntry item) async {
     final stamp = _localGeneration;
+    final preview = ++_previewRevision;
     var messages = item.previewMessages;
     var failed = false;
     if (item.localReport) {
@@ -231,7 +232,9 @@ extension _ConversationReports on _AiWorkbenchPageState {
         failed = true;
       }
     }
-    if (!mounted || stamp != _localGeneration) return;
+    if (!mounted || stamp != _localGeneration || preview != _previewRevision) {
+      return;
+    }
     final finding = _insights.findings[item.identity];
 
     await _showAiDialog<void>(

@@ -411,7 +411,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   final _installedReader = AiLocalReport.installed();
   AiLocalReport get _localReport => widget.localReport ?? _installedReader;
   AiLocalUsageBucket? _localSessionsBucket;
-  int _localGeneration = 0;
+  int _localGeneration = 0, _previewRevision = 0;
   bool _localScanning = false, _localServer = false, _localSaving = false;
   String? _localError;
   LocalPreferences _localPrefs = const LocalPreferences();

@@ -156,6 +156,24 @@ class AiTrayMenu {
       add(label, 'profile', target: p, checked: aiProfileMatches(p, status));
     }
   }
+  bool matches(AiTrayMenu other) {
+    if (!mapEquals(labels, other.labels) || items.length != other.items.length) {
+      return false;
+    }
+    for (final entry in items.entries) {
+      final a = entry.value;
+      final b = other.items[entry.key];
+      if (b == null ||
+          a.kind != b.kind ||
+          a.model != b.model ||
+          a.target?['id'] != b.target?['id'] ||
+          a.target?['updated_at'] != b.target?['updated_at']) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   final labels = <String, String>{};
   final items = <String, ({String kind, AiTrayRow? target, String? model})>{};
 }
@@ -172,6 +190,7 @@ class AiTrayController {
   bool _disposed = false, _busy = false, _started = false;
   AiTrayRow _state = {};
   AiTrayMenu _menu = AiTrayMenu({}, 0);
+  (String, Object?, Object?)? _published;
   final _pending = <String>{};
   final _seen = <String>{};
   AckwrapApi? get _api =>
@@ -236,8 +255,21 @@ class AiTrayController {
 
   Future<void> _publish() async {
     if (_disposed) return;
-    _menu = AiTrayMenu(_state, ++_generation, busy: _busy);
-    await syncDesktopTrayLanguage(_menu.labels);
+    // Keep native commands valid only while their labels AND targets match.
+    final revision = (
+      desktopLocale.toLanguageTag(),
+      _state['instance'],
+      _state['switch_revision'],
+    );
+    if (_published == revision &&
+        _menu.matches(AiTrayMenu(_state, _generation, busy: _busy))) {
+      return;
+    }
+    final next = AiTrayMenu(_state, ++_generation, busy: _busy);
+    _menu = next;
+    _published = null;
+    final sent = await syncDesktopTrayLanguage(next.labels);
+    if (sent && identical(_menu, next)) _published = revision;
   }
 
   Future<void> refresh() async {

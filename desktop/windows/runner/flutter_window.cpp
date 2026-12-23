@@ -281,13 +281,15 @@ void FlutterWindow::PrepareWorkbenchClose(HWND window) {
     PostMessageW(window, kFinishWorkbenchClose, 0, 0);
     return;
   }
+  const auto finish = [window]() {
+    PostMessageW(window, kFinishWorkbenchClose, 0, 0);
+  };
   window_channel_->InvokeMethod(
       "prepareSshWorkbenchClose", nullptr,
       std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
-          [window](const auto*) {
-            PostMessageW(window, kFinishWorkbenchClose, 0, 0);
-          },
-          nullptr, nullptr));
+          [finish](const auto*) { finish(); },
+          [finish](const auto&, const auto&, const auto*) { finish(); },
+          finish));
 }
 
 LRESULT

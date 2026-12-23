@@ -173,6 +173,9 @@ void main() {
       addTearDown(tray.dispose);
       await tray.start();
       await tray.refresh();
+      final initialCount = menus.length;
+      await tray.refresh();
+      expect(menus, hasLength(initialCount));
       final menu = menus.last;
       final k = menu.keys.firstWhere(
         (k) => menu[k].toString().startsWith('b · '),

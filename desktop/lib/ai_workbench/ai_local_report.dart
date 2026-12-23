@@ -34,30 +34,43 @@ class AiLocalReport {
   );
 
   final String? program;
-  Process? _scan;
+  final _running = <Process>{};
+  Process? _preview;
+  int _previewRevision = 0;
   int _generation = 0;
 
   void cancel() {
     _generation++;
-    _scan?.kill();
-    _scan = null;
+    for (final process in _running) {
+      process.kill();
+    }
   }
 
   Future<TransferableTypedData> _read([AiLocalSessionEntry? preview]) async {
     final generation = _generation;
+    final ticket = preview == null ? null : ++_previewRevision;
+    if (preview != null) _preview?.kill();
     final process = await Process.start(program!, [
       preview == null ? 'local-agent-report' : 'local-agent-preview',
     ]);
-    if (generation != _generation) {
+    if (generation != _generation ||
+        (ticket != null && ticket != _previewRevision)) {
       process.kill();
       throw const FormatException();
     }
-    if (preview == null) _scan = process;
+    _running.add(process);
+    if (preview != null) _preview = process;
     final timer = Timer(const Duration(minutes: 3), process.kill);
     try {
-      final output = process.stdout
-          .map((bytes) => bytes is Uint8List ? bytes : Uint8List.fromList(bytes))
-          .toList();
+      // Never return a truncated report: it would undercount usage.
+      final limit = preview == null ? 64 << 20 : 1 << 20;
+      final chunks = <Uint8List>[];
+      var size = 0;
+      final output = process.stdout.forEach((bytes) {
+        size += bytes.length;
+        if (size > limit) throw const FormatException();
+        chunks.add(bytes is Uint8List ? bytes : Uint8List.fromList(bytes));
+      });
       final errors = process.stderr.drain<void>();
       if (preview != null) {
         process.stdin.add(
@@ -66,13 +79,23 @@ class AiLocalReport {
           ),
         );
       }
-      await process.stdin.close();
-      final raw = await output;
-      await errors;
-      if (await process.exitCode != 0) throw const FormatException();
-      return TransferableTypedData.fromList(raw);
+      await Future.wait<void>([
+        output,
+        errors,
+        process.stdin.close().then<void>((_) {}),
+      ], eagerError: true);
+      if (await process.exitCode != 0 ||
+          generation != _generation ||
+          (ticket != null && ticket != _previewRevision)) {
+        throw const FormatException();
+      }
+      return TransferableTypedData.fromList(chunks);
+    } catch (_) {
+      process.kill();
+      rethrow;
     } finally {
-      if (identical(_scan, process)) _scan = null;
+      _running.remove(process);
+      if (identical(_preview, process)) _preview = null;
       timer.cancel();
     }
   }
