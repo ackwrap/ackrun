@@ -366,6 +366,13 @@ class AiClientIntegrator {
     ]);
   }
 
+  /// Resolve the native executable without reading accounts or project config.
+  Future<String?> localExecutable(AiCliClient client) async {
+    if (inspectBinary != null) return (await inspectBinary!(client)).path;
+    if (homeDirectoryOverride != null || binaryProbe != null) return null;
+    return _binaryPath(client, await _windowsSearch());
+  }
+
   Future<AiClientBinary> _detectBinary(
     AiCliClient client,
     WindowsCliSearch? windows,

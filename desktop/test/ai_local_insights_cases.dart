@@ -258,6 +258,8 @@ void _localInsightsTests() {
                 'payload': {
                   'type': 'token_count',
                   'info': {
+                    'model_context_window': 1000,
+                    'last_token_usage': {'input_tokens': 500},
                     'total_token_usage': {
                       'input_tokens': 500 + i,
                       'output_tokens': 20,
@@ -300,6 +302,34 @@ void _localInsightsTests() {
 
       await tap('ai-overview-local-scan');
       expect(key('ai-local-finding-codex-fx-0'), findsOneWidget);
+      await tap('ai-overview-monitor');
+      expect(key('ai-monitor-codex-fx-0'), findsOneWidget);
+      expect(find.text('50%'), findsWidgets);
+      await tap('ai-monitor-order-recent');
+      await tap('ai-monitor-settings');
+      expect(key('ai-monitor-codexPort'), findsNothing);
+      expect(key('ai-monitor-openCodePort'), findsNothing);
+      expect(find.text(strings.aiMonitorDiscovery), findsOneWidget);
+      await tap('ai-monitor-toggle');
+      await tap('ai-monitor-auto-codex');
+      await tap('ai-monitor-auto-opencode');
+      expect(find.text(strings.aiMonitorThreshold), findsOneWidget);
+      await tap('ai-monitor-toggle');
+      await tap('ai-monitor-advanced');
+      expect(key('ai-monitor-openCodePort'), findsOneWidget);
+      await tester.enterText(key('ai-monitor-codexPort'), '70000');
+      await tester.pumpAndSettle();
+      expect(find.text(strings.aiMonitorInvalidPort), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(key('ai-monitor-save')).onPressed,
+        isNull,
+      );
+      await tester.enterText(key('ai-monitor-codexPort'), '');
+      await tester.pumpAndSettle();
+      expect(find.text(strings.aiMonitorDiscovery), findsOneWidget);
+      await tester.tap(find.byType(TextButton).last);
+      await tester.pumpAndSettle();
+      await tap('ai-tab-overview');
       await tap('ai-overview-insights');
       await tap('ai-local-rules');
       await tap('ai-local-rule-days-60');

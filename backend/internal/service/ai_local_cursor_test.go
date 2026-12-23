@@ -110,6 +110,17 @@ func TestLocalAgentDesktopSources(t *testing.T) {
 		t.Fatalf("cannot restore v1 snapshot: %v", err)
 	}
 	report(false)
+	if _, err = db.Exec(`UPDATE snapshot SET version=2;
+		UPDATE sessions SET metadata=json_set(CAST(metadata AS TEXT),'$.compactions',1,'$.last_input',88000,'$.recent_inputs',json('[88000]'))
+		WHERE json_extract(CAST(metadata AS TEXT),'$.session_id')='main'`); err != nil {
+		t.Fatal(err)
+	}
+	if s := report(true)["main"]; s.LastInput != 0 || len(s.RecentInputs) > 0 || s.Compactions != 1 {
+		t.Fatal("stale v2 context on restore")
+	}
+	if s := report(false)["main"]; s.LastInput != 100 || s.Compactions != 0 {
+		t.Fatal("v2 session not re-indexed")
+	}
 }
 
 func TestLocalAgentCursorStores(t *testing.T) {

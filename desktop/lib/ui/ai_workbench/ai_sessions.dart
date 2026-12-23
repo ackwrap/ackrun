@@ -97,6 +97,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
     _localGeneration++;
     _localSessionsEnabled = false;
     _localScanning = false;
+    _localRefreshing = false;
     _localServer = false;
     _localError = null;
     _localSessionsQuery = '';
@@ -105,6 +106,8 @@ extension _ConversationReports on _AiWorkbenchPageState {
   }
 
   void _clearLocalReport() {
+    _monitor.reset();
+    _monitorClient = null;
     _localReportReady = false;
     _localSummaries.clear();
     _localSource = const [];
@@ -192,6 +195,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
         _readLocalPreferences();
         _setLocalItems(items);
       });
+      _syncMonitor(fresh: false);
     } catch (_) {
       if (mounted && stamp == _localGeneration) {
         _updateState(() => _localError = strings.aiLocalIndexFailed);
@@ -216,10 +220,11 @@ extension _ConversationReports on _AiWorkbenchPageState {
     }
   }
 
-  Future<void> _scanRecords() async {
+  Future<void> _scanRecords({bool background = false}) async {
     final stamp = ++_localGeneration;
     _updateState(() {
-      _localScanning = true;
+      _localScanning = !background;
+      _localRefreshing = background;
       _localError = null;
       _readLocalPreferences();
     });
@@ -249,7 +254,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
       if (!mounted || stamp != _localGeneration) return;
       _updateState(() {
         _setLocalItems(parsed);
-        if (_localSessionsBucket != null) {
+        if (!background && _localSessionsBucket != null) {
           _localSessionsQuery = "";
           _localSessionsBucket = null;
         }
@@ -257,6 +262,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
           _localError ??= strings.aiLocalIndexFailed;
         }
       });
+      _syncMonitor(fresh: true);
     } catch (_) {
       if (mounted && stamp == _localGeneration) {
         _updateState(() {
@@ -266,7 +272,10 @@ extension _ConversationReports on _AiWorkbenchPageState {
       }
     } finally {
       if (mounted && stamp == _localGeneration) {
-        _updateState(() => _localScanning = false);
+        _updateState(() {
+          _localScanning = false;
+          _localRefreshing = false;
+        });
       }
     }
   }

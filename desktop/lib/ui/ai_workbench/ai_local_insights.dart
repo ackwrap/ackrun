@@ -134,6 +134,7 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
         _insights = LocalInsights.analyze(_localSessionsItems, next);
         if (_localError == strings.aiLocalPrefFailed) _localError = null;
       });
+      _syncMonitor(fresh: false);
     } catch (_) {
       if (mounted && stamp == _localGeneration) {
         _updateState(() => _localError = strings.aiLocalPrefFailed);
@@ -451,7 +452,11 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
     );
     if (next != null && mounted && _localSessionsEnabled) {
       await _saveLocalPreferences(
-        LocalPreferences(policy: next, marks: _localPrefs.marks),
+        LocalPreferences(
+          policy: next,
+          marks: _localPrefs.marks,
+          monitor: _localPrefs.monitor,
+        ),
       );
     }
   }

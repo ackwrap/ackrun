@@ -1237,6 +1237,7 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 		updatedMs                            int64
 		usage                                localUsageTracker
 		variantOrder                         []string
+		contextStart                         int
 		seenTools                            = map[string]bool{}
 		models                               = map[string]bool{}
 		byMsg                                = map[string]usageRec{}
@@ -1275,6 +1276,7 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 		case "system":
 			if row["subtype"] == "compact_boundary" {
 				usage.compact()
+				contextStart = len(variantOrder)
 			}
 		case "custom-title":
 			if v := cleanLocalSnippet(row["customTitle"], 100); v != "" {
@@ -1384,13 +1386,23 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 	if branch == "" && cwd != "" {
 		branch = readGitBranchReadOnly(cwd, branchCache)
 	}
-	for _, slot := range variantOrder {
+	// Streaming updates are deduplicated before accounting. Replay only
+	// the current epoch into live context, retaining lifetime costs/peaks.
+	var previousModel string
+	for i, slot := range variantOrder {
 		rec := byMsg[slot]
 		m := rec.model
 		if m == "" {
 			m = lastModel
 		}
+		if previousModel != m {
+			usage.recent = nil
+			previousModel = m
+		}
 		usage.record(rec.at, m, localTokenCount{input: rec.in, output: rec.out, cached: rec.cr, written: rec.cw}, rec.in+rec.cr+rec.cw)
+		if i+1 == contextStart {
+			usage.lastInput, usage.recent = 0, nil
+		}
 	}
 	// A copied log can be much newer than its last recorded interaction.
 	if updatedMs == 0 {

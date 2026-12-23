@@ -58,14 +58,63 @@ class LocalPolicy {
   };
 }
 
-/// Local organization only. No titles, prompt text, paths, or client IDs in
+class MonitorOptions {
+  const MonitorOptions({
+    this.enabled = false,
+    this.warning = 70,
+    this.automatic = 90,
+    this.cooldown = 15,
+    this.codexPort = 0,
+    this.openCodePort = 0,
+    this.autoClients = const {},
+  });
+
+  final bool enabled;
+  final int warning, automatic, cooldown, codexPort, openCodePort;
+  final Set<String> autoClients;
+
+  factory MonitorOptions.fromJson(Map data) {
+    int number(String key, int min, int max, int fallback) {
+      final v = data[key];
+      return v is int && v >= min && v <= max ? v : fallback;
+    }
+
+    return MonitorOptions(
+      enabled: data['enabled'] == true,
+      warning: number('warning', 50, 100, 70),
+      automatic: number('automatic', 80, 100, 90),
+      cooldown: number('cooldown', 5, 120, 15),
+      codexPort: number('codexPort', 0, 65535, 0),
+      openCodePort: number('openCodePort', 0, 65535, 0),
+      autoClients: {
+        if (data['autoClients'] case final List clients)
+          for (final c in ['codex', 'opencode'])
+            if (clients.contains(c)) c,
+      },
+    );
+  }
+
+  Map<String, Object> toJson() => {
+    'enabled': enabled,
+    'warning': warning,
+    'automatic': automatic,
+    'cooldown': cooldown,
+    'codexPort': codexPort,
+    'openCodePort': openCodePort,
+    'autoClients': autoClients.toList(),
+  };
+}
+
+/// Local organization only. No titles, prompt text, paths, or session IDs in
 /// preferences. A changed session automatically returns to the active list.
 class LocalPreferences {
   const LocalPreferences({
     this.policy = const LocalPolicy(),
     this.marks = const {},
+    this.monitor = const MonitorOptions(),
   });
   final LocalPolicy policy;
+  final MonitorOptions monitor;
   // -1 is archived. A timestamp is the expiry of a snooze.
   final Map<String, int> marks;
   static String key(AiLocalSessionEntry e) => sha256
@@ -87,12 +136,17 @@ class LocalPreferences {
     return LocalPreferences(
       policy: LocalPolicy.fromJson(map['policy'] as Map),
       marks: Map<String, int>.from(map['marks'] as Map),
+      monitor: MonitorOptions.fromJson(map['monitor'] as Map? ?? const {}),
     );
   }
 
   Future<void> write(File? file) => writeDesktopPreference(
     file,
-    jsonEncode({'policy': policy.toJson(), 'marks': marks}),
+    jsonEncode({
+      'policy': policy.toJson(),
+      'marks': marks,
+      'monitor': monitor.toJson(),
+    }),
   );
 
   LocalPreferences mark(AiLocalSessionEntry e, LocalView view, DateTime now) {
@@ -106,7 +160,7 @@ class LocalPreferences {
     } else {
       next.remove(id);
     }
-    return LocalPreferences(policy: policy, marks: next);
+    return LocalPreferences(policy: policy, marks: next, monitor: monitor);
   }
 }
 

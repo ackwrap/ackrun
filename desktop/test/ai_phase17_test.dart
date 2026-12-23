@@ -7,6 +7,32 @@ import 'package:ackwrap_desktop/ai_workbench/ai_model_metadata.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Claude fallback keeps lifetime usage but clears compacted context', () {
+    final home = Directory.systemTemp.createTempSync('claude_boundary_');
+    addTearDown(() => home.deleteSync(recursive: true));
+    final file = File('${home.path}/.claude/projects/demo/main.jsonl');
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync('''
+{"type":"user","sessionId":"main","message":{"content":"first"}}
+{"type":"assistant","message":{"id":"m1","model":"test","usage":{"input_tokens":8000,"cache_read_input_tokens":80000}}}
+{"type":"system","subtype":"compact_boundary"}
+''');
+    AiLocalSessionEntry read() =>
+        scanLocalNativeSessions(homeDirectoryOverride: home).single;
+    final before = read();
+    expect(before.compactions, 1);
+    expect(before.lastInput, 0);
+    expect(before.recentInputs, isEmpty);
+    expect(before.peakInput, 88000);
+    expect(before.cacheReadTokens, 80000);
+    file.writeAsStringSync(
+      '{"type":"assistant","message":{"id":"m2","model":"test","usage":{"input_tokens":5,"cache_creation_input_tokens":40}}}\n',
+      mode: FileMode.append,
+    );
+    expect(read().recentInputs, [45]);
+    expect(read().inputTokens, 8005);
+  });
+
   test('Claude parent, fork and Cursor transcripts stay distinct', () {
     final home = Directory.systemTemp.createTempSync('local_sources_');
     addTearDown(() => home.deleteSync(recursive: true));

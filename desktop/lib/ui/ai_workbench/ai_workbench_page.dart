@@ -19,6 +19,8 @@ import '../../ai_workbench/ai_provider_presets.dart';
 import '../../ai_workbench/ai_local_sessions.dart';
 import '../../ai_workbench/ai_local_report.dart';
 import '../../ai_workbench/ai_local_insights.dart';
+import '../../ai_workbench/native_compaction.dart';
+import '../../ai_workbench/session_monitor.dart';
 import '../../desktop_preferences.dart';
 import '../../ai_workbench/ai_model_metadata.dart';
 import '../../ai_workbench/ai_subscription_scanner.dart';
@@ -46,6 +48,7 @@ part 'ai_gateway_settings.dart';
 part 'ai_route_topology.dart';
 part 'ai_usage_analytics.dart';
 part 'ai_local_insights.dart';
+part 'ai_session_monitor.dart';
 
 typedef AiCall = Future<Object?> Function(
   ManagementRoute route, {
@@ -195,6 +198,7 @@ enum _Tab {
   overview,
   usage,
   sessions,
+  monitor,
   insights,
   clients,
   resources,
@@ -421,12 +425,17 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   AiLocalUsageBucket? _localSessionsBucket;
   int _localGeneration = 0, _previewRevision = 0;
   bool _localScanning = false, _localServer = false, _localSaving = false;
+  bool _localRefreshing = false;
   bool _localPrefsReady = false;
   bool _localReportReady = false;
   bool _clearingIndex = false;
-  bool get _localBusy => _localScanning || _localSaving;
+  bool get _localBusy => _localScanning || _localRefreshing || _localSaving;
   String? _localError;
   LocalPreferences _localPrefs = const LocalPreferences();
+  late final SessionMonitor _monitor = _createMonitor();
+  NativeCompaction? _monitorClient;
+  MonitorOrder _monitorOrder = MonitorOrder.pressure;
+  int _monitorLimit = 20;
   LocalInsights _insights = LocalInsights.analyze(
     const [],
     const LocalPreferences(),
@@ -873,6 +882,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   @override
   void dispose() {
     widget.windowVisibility?.removeListener(_visibilityChanged);
+    _monitor.reset();
     _localReport.cancel();
     _recoveryTimer?.cancel();
     _summaryTimer?.cancel();
@@ -1157,6 +1167,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       (strings.aiOverview, Icons.space_dashboard_outlined),
       (strings.aiUsage, Icons.bar_chart_rounded),
       (strings.aiSessions, Icons.forum_outlined),
+      (strings.aiSessionMonitor, Icons.monitor_heart_outlined),
       (strings.aiLocalInsights, Icons.tips_and_updates_outlined),
       (strings.aiClients, Icons.terminal_rounded),
       (strings.aiResources, Icons.inventory_2_outlined),
@@ -1274,6 +1285,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       _Tab.overview,
       _Tab.sessions,
       _Tab.usage,
+      _Tab.monitor,
       _Tab.insights,
     }.contains(_tab);
     return AdvancedToolScroll(
@@ -1284,6 +1296,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           if (!_localSessionsEnabled || _localReportReady) ...[
             if (_tab == _Tab.overview) _overviewLocalAgentsCard(),
             if (_tab == _Tab.sessions) _localSessionsSection(),
+            if (_tab == _Tab.monitor) _monitorCard(),
             if (_tab == _Tab.insights) _localInsightsCard(),
             if (_tab == _Tab.usage)
               _AiLocalAgentsUsageCard(
@@ -1319,7 +1332,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                 _Tab.sessions,
               ].contains(_tab))
             AckwrapNotice(message: _historyError!, isError: true),
-          if (_tab != _Tab.usage && _tab != _Tab.insights) ..._quotaReminders(),
+          if (_tab != _Tab.usage &&
+              _tab != _Tab.insights &&
+              _tab != _Tab.monitor)
+            ..._quotaReminders(),
           if (_tab == _Tab.overview) ...[
             AdvancedToolSection(
               title: strings.aiGateway,
@@ -1662,6 +1678,13 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           icon: Icons.refresh_rounded,
           onPressed: _localBusy ? null : _refreshLocalSessions,
         ),
+        if (!_localServer)
+          _aiAction(
+            key: const ValueKey('ai-overview-monitor'),
+            label: '${strings.aiSessionMonitor} · $_monitorWarnings',
+            icon: Icons.monitor_heart_outlined,
+            onPressed: () => _go(_Tab.monitor),
+          ),
         _aiAction(
           key: const ValueKey('ai-overview-insights'),
           label: '${strings.aiLocalInsights} · ${pending.length}',

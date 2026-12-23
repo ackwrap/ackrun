@@ -176,6 +176,33 @@ func TestLocalAgentResetAndStreaming(t *testing.T) {
 	}
 }
 
+func TestLocalAgentClaudeContextBoundary(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.jsonl")
+	read := func(tail string) model.AILocalAgentSession {
+		t.Helper()
+		data := `{"type":"user","sessionId":"root","message":{"content":"test"}}
+{"type":"assistant","message":{"id":"m1","model":"claude-opus-4","usage":{"input_tokens":88000,"output_tokens":3}}}
+{"type":"assistant","message":{"id":"m1","model":"claude-opus-4","usage":{"input_tokens":88000,"output_tokens":5}}}
+{"type":"system","subtype":"compact_boundary"}
+{"type":"user","isCompactSummary":true,"message":{"content":"summary"}}
+` + tail
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, ok := parseClaudeFile(path, 1, int64(len(data)), nil, 0, 100)
+		if !ok || s.PeakInput != 88000 || s.OutputTokens != 5 || !s.CostKnown || s.Turns != 1 || s.Compactions != 1 {
+			t.Fatalf("lost historical usage: %+v", s)
+		}
+		return s
+	}
+	if s := read(""); s.LastInput != 0 || len(s.RecentInputs) != 0 || s.InputTokens != 88000 {
+		t.Fatalf("stale context after compaction: %+v", s)
+	}
+	if s := read(`{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":40,"cache_read_input_tokens":15}}}`); s.LastInput != 55 || len(s.RecentInputs) != 1 || s.InputTokens != 88040 {
+		t.Fatalf("history leaked into new context: %+v", s)
+	}
+}
+
 func TestLocalAgentMetadataAndMissingMeasurements(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent.jsonl")
 	meta := `{"timestamp":"2026-05-05T11:00:00Z","type":"session_meta","payload":{"id":"example","model":"one"}}`

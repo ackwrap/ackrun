@@ -815,11 +815,29 @@ AiLocalSessionEntry? _parseSessionFile({
   var turns = 0;
   var toolCalls = 0;
   final preview = <AiLocalSessionMessage>[];
+  final recent = <int>[];
+  var window = 0, peak = 0, compactions = 0;
+  void sample(int n) {
+    if (n <= 0) return;
+    if (n > peak) peak = n;
+    recent.add(n);
+    if (recent.length > 5) recent.removeAt(0);
+  }
+
+  void compact() {
+    compactions++;
+    window = 0;
+    recent.clear();
+  }
 
   void recordModel(Object? raw) {
     if (raw is! String) return;
     final m = raw.trim();
     if (m.isEmpty || m.startsWith('<')) return;
+    if (lastModel.isNotEmpty && m != lastModel) {
+      window = 0;
+      recent.clear();
+    }
     lastModel = m;
     models.add(m);
   }
@@ -882,7 +900,13 @@ AiLocalSessionEntry? _parseSessionFile({
         tokens.input += _intField(row['input_tokens']);
         tokens.cacheRead += _intField(row['cache_read_tokens']);
         tokens.output += _intField(row['output_tokens']);
-        if (role == 'checkpoint') continue;
+        if (role == 'checkpoint') {
+          compact();
+          continue;
+        }
+        sample(
+          _intField(row['input_tokens']) + _intField(row['cache_read_tokens']),
+        );
         if (row['tool_calls'] case final List tools) toolCalls += tools.length;
         _appendPreview(
           preview,
@@ -969,6 +993,7 @@ AiLocalSessionEntry? _parseSessionFile({
     var codexDeltaWrite = 0;
     var codexDeltaReasoning = 0;
     final byMessage = <String, _MessageUsage>{};
+    var contextStart = 0;
     final toolIDs = <String>{};
     var anonymous = 0;
     var autoTitle = '', summary = '';
@@ -1019,6 +1044,12 @@ AiLocalSessionEntry? _parseSessionFile({
           }
 
           if (codexClient) {
+            if (row['type'] == 'compacted' ||
+                (row['type'] == 'event_msg' &&
+                    payload is Map &&
+                    payload['type'] == 'context_compacted')) {
+              compact();
+            }
             if (title.isEmpty) {
               title = codexTitles[id.toLowerCase()] ?? '';
             }
@@ -1026,6 +1057,12 @@ AiLocalSessionEntry? _parseSessionFile({
               final pType = payload['type'];
               if (pType == 'token_count' && payload['info'] is Map) {
                 final info = payload['info'] as Map;
+                if (info['model_context_window'] case final int capacity) {
+                  window = capacity;
+                }
+                if (info['last_token_usage'] case final Map last) {
+                  sample(_intField(last['input_tokens']));
+                }
                 if (info['total_token_usage'] case final Map u) {
                   codexHasTotalUsage = true;
                   final rawIn = _intField(u['input_tokens']);
@@ -1106,6 +1143,11 @@ AiLocalSessionEntry? _parseSessionFile({
             final role = cursor == null
                 ? row['type']
                 : row['role'] ?? msg['role'];
+            if (row['type'] == 'system' &&
+                row['subtype'] == 'compact_boundary') {
+              compact();
+              contextStart = byMessage.length;
+            }
             if (row['type'] == 'fork-context-ref' && !hasMessage) {
               forkHead = true;
             }
@@ -1237,7 +1279,12 @@ AiLocalSessionEntry? _parseSessionFile({
       }
       var perMsgCost = 0.0;
       var anyPriced = false;
-      for (final rec in byMessage.values) {
+      var previous = '';
+      for (final (index, rec) in byMessage.values.indexed) {
+        if (previous != rec.model) recent.clear();
+        previous = rec.model;
+        sample(rec.input + rec.cacheRead + rec.cacheWrite);
+        if (index + 1 == contextStart) recent.clear();
         tokens.input += rec.input;
         tokens.output += rec.output;
         tokens.cacheRead += rec.cacheRead;
@@ -1298,6 +1345,11 @@ AiLocalSessionEntry? _parseSessionFile({
     models: modelList,
     updatedAtMs: updated,
     fileBytes: fileSize,
+    contextWindow: window,
+    compactions: compactions,
+    lastInput: recent.lastOrNull ?? 0,
+    peakInput: peak,
+    recentInputs: recent,
     partial: fileSize > (2 << 20),
     startedAtMs: started > 0 ? started : updated,
     filePath: file.path,
