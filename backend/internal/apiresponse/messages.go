@@ -77,6 +77,8 @@ var messages = map[string]translation{
 	"The embedded core is updated with Ackwrap":                                                          {"核心已内嵌，随 Ackwrap 更新", "The embedded core is updated with Ackwrap"},
 	"An update is being installed. Please wait":                                                          {"更新正在安装，请稍候", "An update is being installed. Please wait"},
 	"The previous update failed to install":                                                              {"上次更新安装失败", "The previous update failed"},
+	"The available version changed. Check for updates again":                                             {"可用版本已变化，请重新检查更新。", "The available version changed. Check for updates again."},
+	"Invalid update request":                                                                             {"更新请求无效", "Invalid update request"},
 	"The update package has been verified. Ackwrap will restart after installation":                      {"更新包已校验，正在安装；Ackwrap 将自动重启", "The update package has been verified. Ackwrap will restart after installation"},
 	"Version comparison is unavailable for development builds":                                           {"当前是开发构建，无法自动判断版本新旧", "Version comparison is unavailable for development builds"},
 	"You are running the latest version":                                                                 {"当前已是最新版本", "You are running the latest version"},

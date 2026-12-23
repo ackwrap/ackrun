@@ -4,7 +4,8 @@ import type {
 } from "@/services/types";
 
 type InstallResult =
-  { kind: "installed" | "handoff" } | { kind: "failed"; message: string };
+  | { kind: "installed" | "handoff" | "unconfirmed" }
+  | { kind: "failed"; message: string };
 
 interface InstallMonitor {
   initial: string;
@@ -23,6 +24,8 @@ interface InstallMonitor {
 export function monitorInstall(options: InstallMonitor) {
   let target = options.target;
   let observed = !options.submit;
+  let pending = !!options.submit;
+  let idleReads = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout>;
   let reading: AbortController | undefined;
@@ -56,6 +59,7 @@ export function monitorInstall(options: InstallMonitor) {
       options.progress(current);
       if (current.updating) {
         observed = true;
+        idleReads = 0;
       } else if (current.update_error) {
         return finish({ kind: "failed", message: current.update_error });
       } else if (
@@ -67,7 +71,13 @@ export function monitorInstall(options: InstallMonitor) {
         return finish({ kind: "installed" });
       } else if (options.mobile && observed) {
         return finish({ kind: "handoff" });
+      } else if (!pending && ++idleReads >= 3) {
+        // A single idle response may predate the POST or a service restart.
+        // Never retry the write. Let the user recheck after confirmed idleness.
+        return finish({ kind: "unconfirmed" });
       }
+    } else {
+      idleReads = 0;
     }
     timer = setTimeout(poll, 3000);
   }
@@ -76,13 +86,13 @@ export function monitorInstall(options: InstallMonitor) {
   options.submit?.().then(
     (result) => {
       if (stopped) return;
+      pending = false;
       observed = true;
       target = result.version;
       options.accepted(result.message);
     },
     (error) => {
-      // A lost response can be followed by a stale idle snapshot. Only
-      // a definitive refusal or the install result can settle this request.
+      pending = false;
       if (stopped || !options.rejected(error)) return;
       finish({
         kind: "failed",

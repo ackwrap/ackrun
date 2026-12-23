@@ -225,8 +225,11 @@ export const api = {
   checkAppUpdate: () => request<AppUpdateStatus>("/app/update"),
   getAppUpdateInstallStatus: (signal?: AbortSignal) =>
     request<AppUpdateInstallStatus>("/app/update/status", { signal, cache: "no-store" }),
-  installAppUpdate: () =>
-    request<AppUpdateInstallResponse>("/app/update", { method: "POST" }),
+  installAppUpdate: (version: string) =>
+    request<AppUpdateInstallResponse>("/app/update", {
+      method: "POST",
+      body: JSON.stringify({ expected_version: version }),
+    }),
   getTrafficBypassSettings: () =>
     request<TrafficBypassSettings>("/settings/traffic-bypass"),
   setTrafficBypassSettings: (body: TrafficBypassSettings) =>

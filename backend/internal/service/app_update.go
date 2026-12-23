@@ -33,9 +33,10 @@ const (
 )
 
 var (
-	ErrAppUpdateUnavailable = errors.New("No Ackwrap update to install")
-	ErrAppUpdateUnsupported = errors.New("The current platform does not support automatic updates")
-	ErrAppUpdateInProgress  = errors.New("Ackwrap update is in progress")
+	ErrAppUpdateUnavailable    = errors.New("No Ackwrap update to install")
+	ErrAppUpdateUnsupported    = errors.New("The current platform does not support automatic updates")
+	ErrAppUpdateInProgress     = errors.New("Ackwrap update is in progress")
+	ErrAppUpdateVersionChanged = errors.New("The available version changed. Check for updates again")
 )
 
 type appUpdateCore interface {
@@ -110,8 +111,24 @@ func (svc *AppUpdateService) Check(ctx context.Context) (*model.AppUpdateStatus,
 	return status, nil
 }
 
+func (svc *AppUpdateService) packageType() string {
+	switch {
+	case svc.isMobileTarget():
+		return "mobile"
+	case svc.isOpenWrt():
+		return "openwrt"
+	case svc.managedService || svc.goos == "windows" || svc.goos == "darwin":
+		return "desktop"
+	default:
+		return "service"
+	}
+}
+
 func (svc *AppUpdateService) InstallStatus() *model.AppUpdateInstallStatus {
 	status := &model.AppUpdateInstallStatus{
+		PackageType:    svc.packageType(),
+		Platform:       svc.goos,
+		Architecture:   svc.goarch,
 		CurrentVersion: strings.TrimPrefix(strings.TrimSpace(buildinfo.Version), "v"),
 		InstallLog:     svc.readInstallLog(),
 	}
@@ -132,7 +149,11 @@ func (svc *AppUpdateService) isMobileTarget() bool {
 	return svc.goos == "android" || svc.goos == "ios" || (svc.goos == "" && mobileOS())
 }
 
-func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUpdateInstallResponse, returnErr error) {
+func (svc *AppUpdateService) Install(ctx context.Context) (*model.AppUpdateInstallResponse, error) {
+	return svc.InstallVersion(ctx, "")
+}
+
+func (svc *AppUpdateService) InstallVersion(ctx context.Context, expected string) (response *model.AppUpdateInstallResponse, returnErr error) {
 	mobileInstall := svc.canInstallMobile()
 	if svc.isMobileTarget() && !mobileInstall {
 		return nil, fmt.Errorf("%w: %s", ErrAppUpdateUnsupported, mobileManualUpdateGuidance)
@@ -161,6 +182,9 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	status, release, err := svc.check(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if expected != "" && expected != release.Version {
+		return nil, ErrAppUpdateVersionChanged
 	}
 	if !status.UpdateAvailable {
 		return nil, ErrAppUpdateUnavailable
@@ -362,6 +386,7 @@ func (svc *AppUpdateService) check(ctx context.Context) (*model.AppUpdateStatus,
 func (svc *AppUpdateService) statusForRelease(release *appRelease) *model.AppUpdateStatus {
 	current := strings.TrimPrefix(strings.TrimSpace(buildinfo.Version), "v")
 	status := &model.AppUpdateStatus{
+		PackageType:    svc.packageType(),
 		CurrentVersion: current,
 		LatestVersion:  release.Version,
 		Platform:       svc.goos,
@@ -541,13 +566,26 @@ func downloadAppUpdateAsset(ctx context.Context, attempts []updateRequestAttempt
 		return err
 	}
 	var lastErr error
-	for _, attempt := range attempts {
-		if err := downloadAppUpdateAssetOnce(ctx, attempt.client, attempt.url, destination, asset.Size, expectedDigest); err == nil {
-			return nil
-		} else {
-			lastErr = err
-			logging.Info("app_update.download", "download attempt failed: %s: %v", attempt.name, err)
+	for i, attempt := range attempts {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
+		// Reserve a share of the remaining budget for each fallback. A quick
+		// failure leaves its unused time available to subsequent mirrors.
+		attemptCtx := ctx
+		var cancel context.CancelFunc
+		if deadline, ok := ctx.Deadline(); ok && i+1 < len(attempts) {
+			attemptCtx, cancel = context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(attempts)-i))
+		}
+		err := downloadAppUpdateAssetOnce(attemptCtx, attempt.client, attempt.url, destination, asset.Size, expectedDigest)
+		if cancel != nil {
+			cancel()
+		}
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		logging.Info("app_update.download", "download attempt failed: %s: %v", attempt.name, err)
 	}
 	return lastErr
 }

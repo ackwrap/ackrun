@@ -31,6 +31,8 @@ class UpdateDownloadSettings {
 
 typedef AppInstallObservation = ({
   String? version,
+  String? system,
+  bool? desktop,
   bool updating,
   bool failed,
   String log,
@@ -41,7 +43,7 @@ typedef AppReleaseCheck = ({
   String latest,
   bool available,
   bool canInstall,
-  bool desktopInstaller,
+  bool? desktopInstaller,
   String platform,
   String architecture,
   DateTime? publishedAt,
@@ -104,12 +106,11 @@ extension AppUpdateApi on DesktopSettingsApi {
         latest: latest.replaceFirst(RegExp(r'^v'), ''),
         available: available,
         canInstall: canInstall,
-        desktopInstaller:
-            platform == 'windows' ||
-            platform == 'darwin' ||
-            (platform == 'linux' &&
-                asset is String &&
-                (asset.endsWith('.deb') || asset.endsWith('.rpm'))),
+        desktopInstaller: _desktopPackage(
+          data['package_type'],
+          platform,
+          asset,
+        ),
         platform: _safePlatform(platform),
         architecture: _safePlatform(architecture),
         publishedAt: published is String && published.length <= 40
@@ -122,8 +123,19 @@ extension AppUpdateApi on DesktopSettingsApi {
     throw DesktopSettingsApi._invalid;
   }
 
-  Future<String> installAppUpdate() async {
-    if (await _request('POST', _check)
+  static bool? _desktopPackage(Object? kind, Object? platform, Object? asset) {
+    if (kind == 'desktop') return true;
+    if (kind == 'openwrt') return false;
+    if (platform == 'windows' || platform == 'darwin') return true;
+    if (platform == 'linux' && asset is String) {
+      if (asset.endsWith('.ipk')) return false;
+      if (asset.endsWith('.deb') || asset.endsWith('.rpm')) return true;
+    }
+    return null;
+  }
+
+  Future<String> installAppUpdate(String version) async {
+    if (await _request('POST', _check, body: {'expected_version': version})
         case {'success': true, 'version': final String version}
         when _isReleaseVersion(version)) {
       return version.replaceFirst(RegExp(r'^v'), '');
@@ -139,7 +151,17 @@ extension AppUpdateApi on DesktopSettingsApi {
       final error = data['update_error'];
       final log = data['install_log'];
       final version = current.trim();
+      final platform = data['platform'];
+      final arch = data['architecture'];
       return (
+        system: platform is String && arch is String
+            ? '${_safePlatform(platform)} / ${_safePlatform(arch)}'
+            : null,
+        desktop: _desktopPackage(
+          data['package_type'],
+          platform,
+          data['asset_name'],
+        ),
         version: _isReleaseVersion(version)
             ? version.replaceFirst(RegExp(r'^v'), '')
             : version == 'dev'
@@ -262,6 +284,7 @@ const _installMilestones = {
   'Running opkg install',
   '安装完成',
   'Installation complete',
+  'Could not reopen the Ackwrap panel. Open it from the application menu.',
 };
 final _installTimestamp = RegExp(
   r'^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:?\d{2})\] ',

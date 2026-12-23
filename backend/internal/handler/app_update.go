@@ -36,11 +36,23 @@ func (handler *AppUpdateHandler) Status(c *gin.Context) {
 }
 
 func (handler *AppUpdateHandler) Install(c *gin.Context) {
-	response, err := handler.service.Install(c.Request.Context())
+	// Older panels sent an empty POST. New panels pin the version displayed
+	// in the confirmation dialog, never a URL or a checksum.
+	var request struct {
+		ExpectedVersion string `json:"expected_version"`
+	}
+	if c.Request.ContentLength != 0 && c.ShouldBindJSON(&request) != nil {
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "APP_UPDATE_INVALID", Message: "Invalid update request"}})
+		return
+	}
+	response, err := handler.service.InstallVersion(c.Request.Context(), request.ExpectedVersion)
 	if err != nil {
 		status := http.StatusInternalServerError
 		code := "APP_UPDATE_INSTALL_FAILED"
 		switch {
+		case errors.Is(err, service.ErrAppUpdateVersionChanged):
+			status = http.StatusConflict
+			code = "APP_UPDATE_VERSION_CHANGED"
 		case errors.Is(err, service.ErrAppUpdateInProgress):
 			status = http.StatusConflict
 			code = "APP_UPDATE_IN_PROGRESS"

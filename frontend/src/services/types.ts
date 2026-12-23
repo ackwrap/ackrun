@@ -188,6 +188,7 @@ export interface UpdateSettingsResponse {
 }
 
 export interface AppUpdateStatus {
+  package_type?: string;
   current_version: string;
   latest_version: string;
   update_available: boolean;
@@ -210,6 +211,9 @@ export interface AppUpdateInstallResponse {
 }
 
 export interface AppUpdateInstallStatus {
+  platform?: string;
+  architecture?: string;
+  package_type?: string;
   current_version: string;
   message?: string;
   updating: boolean;

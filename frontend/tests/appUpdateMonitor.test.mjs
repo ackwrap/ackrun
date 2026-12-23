@@ -70,6 +70,16 @@ test("lost POST and offline status reads do not lose the target or resubmit", as
   assert.equal(submit.mock.callCount(), 1);
 });
 
+test("lost request followed by repeated idle results releases the UI without resubmitting", async (t) => {
+  const submit = t.mock.fn(async () => {
+    throw new TypeError("lost");
+  });
+  const { results } = watch(t, async () => idle, { submit });
+  await advance(t, 41);
+  assert.deepEqual(results, [{ kind: "unconfirmed" }]);
+  assert.equal(submit.mock.callCount(), 1);
+});
+
 test("a resumed install observes version changes without submitting", async (t) => {
   const { results, submit } = watch(t, async () => installed, {
     target: "",

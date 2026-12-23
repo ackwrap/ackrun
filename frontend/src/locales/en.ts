@@ -1,4 +1,8 @@
 const english: Record<string, string> = {
+  "不使用镜像": "No download mirror",
+  "服务未在安装，版本未变。请重新检查更新。": "No installation is running and the version has not changed. Check for updates again.",
+  "请先保存下载设置，再安装更新。": "Save the download settings before installing the update.",
+  "版本和校验值来自 GitHub 官方。镜像仅用于下载安装包。内核运行时，官方请求可使用当前代理。": "Version and checksum information comes from GitHub. Mirrors are used only for package downloads. When the core is running, official requests can use the current proxy.",
   "配置已生效，dnsmasq 缓存清理和节点暴露同步均失败，请重试":
     "Configuration applied. Retry clearing the dnsmasq cache and syncing node exposures.",
   "配置已生效，节点暴露同步失败，请重试":

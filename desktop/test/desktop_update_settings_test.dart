@@ -210,6 +210,54 @@ void main() {
     });
   }
 
+  testWidgets(
+    'Linux without an asset keeps its local version and desktop label offline',
+    (tester) async {
+      final fixture = _Fixture();
+      fixture.status.addAll({
+        'platform': 'linux',
+        'architecture': 'amd64',
+        'package_type': 'desktop',
+      });
+      fixture.release.addAll({
+        ...fixture.status,
+        'update_available': false,
+        'can_install': false,
+      });
+      await _open(tester, fixture);
+      expect(find.text('linux / amd64'), findsOneWidget);
+      await _tap(tester, _check);
+      expect(find.text(strings.appUpdateSubtitleDesktop), findsOneWidget);
+      fixture.onCheck = () async => throw const ApiException('offline');
+      await _tap(tester, _check);
+      expect(find.text('v1.2.3'), findsOneWidget);
+      expect(find.text(strings.appUpdateSubtitleDesktop), findsOneWidget);
+      expect(find.textContaining('OpenWrt'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'version conflict unlocks checking and never retries installation',
+    (tester) async {
+      final fixture = _Fixture()
+        ..onInstall = () async => throw const ApiException(
+          'changed',
+          statusCode: 409,
+          code: 'APP_UPDATE_VERSION_CHANGED',
+        );
+      await _open(tester, fixture);
+      await _tap(tester, _check);
+      await _tap(tester, _key('update-install'));
+      await _tap(tester, _key('update-confirm-install'));
+      expect(find.text(strings.updateVersionChanged), findsOneWidget);
+      expect(_enabled(tester, _check), isTrue);
+      expect(
+        fixture.updateCalls.where((call) => call == 'POST app/update'),
+        hasLength(1),
+      );
+    },
+  );
+
   testWidgets('a long update stays single-flight and can still finish', (
     tester,
   ) async {
@@ -443,7 +491,7 @@ void main() {
       expect(tester.widget<TextField>(_mirror).controller!.text, isEmpty);
       expect(find.textContaining(existing), findsNothing);
       await _tap(tester, _key('update-acceleration'));
-      await _tap(tester, find.text('无加速（直连）').last);
+      await _tap(tester, find.text('不使用镜像').last);
       await _tap(tester, _save);
       expect(fixture.writes.single, {
         'acceleration': '',
@@ -467,7 +515,7 @@ void main() {
     expect(_enabled(tester, _save), isFalse);
     await _tap(tester, find.text('重新读取'));
     await _tap(tester, _key('update-acceleration'));
-    await _tap(tester, find.text('无加速（直连）').last);
+    await _tap(tester, find.text('不使用镜像').last);
     fixture.onPreferencesRead = () async {
       if (fixture.writes.isNotEmpty) {
         throw const ApiException('fixture backend error');
@@ -499,7 +547,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_state(tester), '尚未检查');
       expect(_key('update-install'), findsNothing);
-      expect(find.text('无加速（直连）'), findsOneWidget);
+      expect(find.text('不使用镜像'), findsOneWidget);
       expect(fixture.writes, isEmpty);
       expect(replacement.writes, isEmpty);
     },
@@ -678,6 +726,7 @@ class _Fixture {
         await onCheck?.call();
         return {...release};
       case 'POST app/update':
+        expect(body, {'expected_version': release['latest_version']});
         await onInstall?.call();
         return {'success': true, 'version': release['latest_version']};
       case 'GET settings/update':

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/buildinfo"
 	"github.com/ackwrap/ackrun/internal/model"
@@ -83,6 +84,17 @@ func TestFetchLatestAppRelease(t *testing.T) {
 	}
 }
 
+func TestLinuxDesktopStatusWithoutAssetOrExternalCheck(t *testing.T) {
+	svc := &AppUpdateService{goos: "linux", goarch: "amd64", managedService: true, paths: paths.ForDataDir(t.TempDir())}
+	local := svc.InstallStatus()
+	if local.PackageType != "desktop" || local.Platform != "linux" || local.Architecture != "amd64" {
+		t.Fatalf("wrong local platform: %+v", local)
+	}
+	if s := svc.statusForRelease(&appRelease{Version: local.CurrentVersion}); s.PackageType != "desktop" || s.AssetName != "" {
+		t.Fatalf("wrong platform without an update: %+v", s)
+	}
+}
+
 func TestAppUpdateStatusUsesOpenWrtFilenameAndDigest(t *testing.T) {
 	originalVersion := buildinfo.Version
 	buildinfo.Version = "1.0.0"
@@ -114,7 +126,7 @@ func TestAppUpdateStatusUsesOpenWrtFilenameAndDigest(t *testing.T) {
 				Name: name, Digest: test.digest, Size: 10, DownloadURL: "https://example.com/fixture.ipk",
 			}}}
 			status := service.statusForRelease(release)
-			if !status.UpdateAvailable || status.CanInstall != test.canInstall || status.AssetName != name || !strings.Contains(status.Message, test.message) {
+			if status.PackageType != "openwrt" || !status.UpdateAvailable || status.CanInstall != test.canInstall || status.AssetName != name || !strings.Contains(status.Message, test.message) {
 				t.Fatalf("%s status = %+v", pkgarch, status)
 			}
 		}
@@ -163,12 +175,39 @@ func TestOpenWrtUpdateDownloadLogAndFailure(t *testing.T) {
 	}))
 	defer server.Close()
 	svc.releaseAPIURL = server.URL + "/latest"
+	if _, err := svc.InstallVersion(context.Background(), "1.6.5"); !errors.Is(err, ErrAppUpdateVersionChanged) {
+		t.Fatalf("unexpected error when release changed: %v", err)
+	}
 	if _, err := svc.Install(context.Background()); err == nil {
 		t.Fatal("expected download failure")
 	}
 	status := svc.InstallStatus()
 	if status.Updating || status.UpdateError == "" || !strings.Contains(status.InstallLog, "Preparing to install v1.6.4") || !strings.Contains(status.InstallLog, "Downloading "+name) {
 		t.Fatalf("unexpected update status: %+v", status)
+	}
+}
+
+func TestSlowMirrorLeavesTimeForVerifiedFallback(t *testing.T) {
+	data := []byte("mock package")
+	digest := sha256.Sum256(data)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			<-r.Context().Done()
+			return
+		}
+		w.Write(data)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	attempts := []updateRequestAttempt{
+		{name: "slow", client: server.Client(), url: server.URL + "/slow"},
+		{name: "fallback", client: server.Client(), url: server.URL + "/package"},
+	}
+	if err := downloadAppUpdateAsset(ctx, attempts, filepath.Join(t.TempDir(), "fixture"), appReleaseAsset{
+		Size: int64(len(data)), Digest: hex.EncodeToString(digest[:]),
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
