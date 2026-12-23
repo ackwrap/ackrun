@@ -27,12 +27,13 @@ func WriteLocalAgentReport(w io.Writer, preview io.Reader, cachedOnly bool) erro
 	if err != nil {
 		return err
 	}
+	paths := desktopPaths(home)
 	if preview != nil {
 		var request struct{ ID, Path string }
 		if err := json.NewDecoder(io.LimitReader(preview, 64<<10)).Decode(&request); err != nil {
 			return err
 		}
-		messages, ok := loadLocalAgentPreviewFromHomes(context.Background(), []string{home}, request.ID, request.Path)
+		messages, ok := paths.preview(context.Background(), home, request.ID, request.Path)
 		if !ok {
 			return errors.New("unsupported local session")
 		}
@@ -52,7 +53,7 @@ func WriteLocalAgentReport(w io.Writer, preview io.Reader, cachedOnly bool) erro
 		}
 		return json.NewEncoder(w).Encode(map[string]any{"sessions": index.Sessions, "saved_at": index.SavedAt})
 	}
-	cache := &localFileCache{byPath: map[string]model.AILocalAgentSession{}, modified: index.Modified}
+	cache := &localFileCache{byPath: map[string]model.AILocalAgentSession{}, modified: index.Modified, desktop: paths}
 	if cache.modified == nil {
 		cache.modified = map[string]int64{}
 	}

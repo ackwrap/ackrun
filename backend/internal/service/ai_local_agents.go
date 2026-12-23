@@ -170,6 +170,7 @@ func scanLocalAgentsFromHomes(ctx context.Context, homes []string, maxTotal int)
 type localFileCache struct {
 	byPath   map[string]model.AILocalAgentSession
 	modified map[string]int64
+	desktop  desktopAgentPaths
 }
 
 func (c *localFileCache) read(f recentFile, parse func() (model.AILocalAgentSession, bool)) (model.AILocalAgentSession, bool) {
@@ -214,7 +215,7 @@ func scanIndexedAgents(ctx context.Context, homes []string, maxTotal int, cache 
 					item.Partial = true
 				}
 				item.FileBytes = fi.Size()
-				item.SharedStore = strings.HasSuffix(item.FilePath, ".db")
+				item.SharedStore = item.SharedStore || strings.HasSuffix(item.FilePath, ".db")
 			} else {
 				item.Partial = true
 			}
@@ -233,9 +234,18 @@ func scanIndexedAgents(ctx context.Context, homes []string, maxTotal int, cache 
 		// 3. Codex CLI (~/.codex/sessions/**/*.jsonl)
 		appendUnique(scanCodexJSONL(ctx, filepath.Join(home, ".codex"), branchCache, maxTotal, cache))
 		// 4. Claude Code (~/.claude/projects/**/*.jsonl)
-		appendUnique(scanClaudeJSONL(ctx, filepath.Join(home, ".claude", "projects"), branchCache, maxTotal, cache))
+		projects := filepath.Join(home, ".claude", "projects")
+		if cache != nil && cache.desktop.claude != "" {
+			projects = cache.desktop.claude
+		}
+		appendUnique(scanClaudeJSONL(ctx, projects, branchCache, maxTotal, cache))
 		// 5. Gemini CLI (~/.gemini/tmp/*/chats/session-*.json)
 		appendUnique(scanGeminiCLIJSON(ctx, filepath.Join(home, ".gemini", "tmp"), branchCache, maxTotal, cache))
+	}
+	// Only the signed-in desktop reader has a private index. Never expose
+	// Cursor's application databases through the service's preview API.
+	if cache != nil {
+		appendUnique(scanCursor(ctx, cache))
 	}
 
 	sort.Slice(all, func(i, j int) bool {
@@ -1213,13 +1223,16 @@ func loadClaudeJSONLPreview(filePath string, maxCount int) []model.AILocalAgentM
 }
 
 func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]string, maxPreview, maxChars int) (model.AILocalAgentSession, bool) {
-	id := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
+	stem := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
+	id := stem
 	type usageRec struct {
 		in, out, cr, cw, at int64
 		model               string
 	}
 	var (
 		cwd, branch, title, first, lastModel string
+		autoTitle, summary                   string
+		forkHead, hasMessage                 bool
 		startedMs                            int64
 		updatedMs                            int64
 		usage                                localUsageTracker
@@ -1256,6 +1269,9 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 		}
 		rType, _ := row["type"].(string)
 		switch rType {
+		case "fork-context-ref":
+			// A fork can start with the parent's last reply and its usage.
+			forkHead = !hasMessage
 		case "system":
 			if row["subtype"] == "compact_boundary" {
 				usage.compact()
@@ -1264,11 +1280,23 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 			if v := cleanLocalSnippet(row["customTitle"], 100); v != "" {
 				title = v
 			}
+		case "ai-title":
+			if v := cleanLocalSnippet(row["aiTitle"], 100); v != "" {
+				autoTitle = v
+			}
+		case "summary":
+			if v := cleanLocalSnippet(row["summary"], 100); v != "" {
+				summary = v
+			}
 		case "assistant":
+			if forkHead {
+				return
+			}
 			msg, ok := row["message"].(map[string]any)
 			if !ok {
 				return
 			}
+			hasMessage = true
 			m, _ := msg["model"].(string)
 			m = strings.TrimSpace(m)
 			if m != "" && !strings.HasPrefix(m, "<") {
@@ -1312,7 +1340,7 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 				}
 			}
 		default:
-			if isMeta, _ := row["isMeta"].(bool); isMeta {
+			if row["isMeta"] == true || row["isCompactSummary"] == true || row["toolUseResult"] != nil {
 				return
 			}
 			var userContent any
@@ -1324,6 +1352,8 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 				userContent = row["content"]
 			}
 			if userContent != nil {
+				forkHead = false
+				hasMessage = true
 				txt := extractAnyText(userContent)
 				if short := cleanLocalSnippet(txt, 100); short != "" {
 					usage.user(ts, lastModel)
@@ -1335,17 +1365,21 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 			}
 		}
 	})
-	if !valid {
+	if !valid || !hasMessage {
 		return model.AILocalAgentSession{}, false
 	}
-	if id == "" {
-		return model.AILocalAgentSession{}, false
+	// Claude writes the parent's sessionId into subagent logs. Keep each
+	// agent's own requests without letting a newer child hide its parent.
+	if filepath.Base(filepath.Dir(filePath)) == "subagents" || strings.HasPrefix(stem, "agent-") {
+		if id != stem {
+			id += "/" + stem
+		}
 	}
-	if title == "" || title == id {
-		title = first
-	}
-	if title == "" {
-		title = id
+	for _, candidate := range []string{title, autoTitle, summary, first} {
+		if candidate != "" && candidate != id && !localAgentUUIDRe.MatchString(candidate) {
+			title = candidate
+			break
+		}
 	}
 	if branch == "" && cwd != "" {
 		branch = readGitBranchReadOnly(cwd, branchCache)

@@ -132,8 +132,10 @@ func LoadLocalAgentIndex(path string) (LocalAgentIndex, error) {
 		return LocalAgentIndex{}, err
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT saved_at, modified, metadata FROM snapshot
-		LEFT JOIN sessions ON 1=1 WHERE version = 1 ORDER BY sessions.rowid`)
+	// Retain opt-in and cached display across upgrades. Reparse v1 Claude
+	// logs on the next refresh to recover subagents and generated titles.
+	rows, err := db.Query(`SELECT saved_at, version, modified, metadata FROM snapshot
+		LEFT JOIN sessions ON 1=1 WHERE version IN (1, 2) ORDER BY sessions.rowid`)
 	if err != nil {
 		return LocalAgentIndex{}, err
 	}
@@ -142,7 +144,8 @@ func LoadLocalAgentIndex(path string) (LocalAgentIndex, error) {
 	for rows.Next() {
 		var raw []byte
 		var modified sql.NullInt64
-		if err := rows.Scan(&result.SavedAt, &modified, &raw); err != nil {
+		var version int
+		if err := rows.Scan(&result.SavedAt, &version, &modified, &raw); err != nil {
 			return LocalAgentIndex{}, err
 		}
 		if raw == nil {
@@ -154,7 +157,7 @@ func LoadLocalAgentIndex(path string) (LocalAgentIndex, error) {
 		}
 		s.PreviewMessages = nil
 		result.Sessions = append(result.Sessions, s)
-		if modified.Int64 != 0 {
+		if modified.Int64 != 0 && !(version == 1 && s.Client == "claude-code") {
 			result.Modified[s.FilePath] = modified.Int64
 		}
 	}
@@ -185,7 +188,7 @@ func SaveLocalAgentIndex(path string, index LocalAgentIndex) error {
 		DELETE FROM snapshot; DELETE FROM sessions;`); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("INSERT INTO snapshot VALUES(1, ?)", time.Now().UnixMilli()); err != nil {
+	if _, err := tx.Exec("INSERT INTO snapshot VALUES(2, ?)", time.Now().UnixMilli()); err != nil {
 		return err
 	}
 	stmt, err := tx.Prepare("INSERT INTO sessions VALUES(?, ?)")

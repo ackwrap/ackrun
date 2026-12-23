@@ -230,6 +230,12 @@ void _localInsightsTests() {
     testWidgets('Local analysis without service at $width', (tester) async {
       final home = Directory.systemTemp.createTempSync('ack-local-ui-');
       addTearDown(() => home.deleteSync(recursive: true));
+      final cursor = Directory(
+        '${home.path}/.cursor/projects/demo/agent-transcripts',
+      )..createSync(recursive: true);
+      File('${cursor.path}/editor.jsonl').writeAsStringSync(
+        '{"role":"user","content":"<user_query>Editor question</user_query>"}',
+      );
       final dir = Directory('${home.path}/.codex/sessions')
         ..createSync(recursive: true);
       for (var i = 0; i < 23; i++) {
@@ -316,6 +322,23 @@ void _localInsightsTests() {
         findsOneWidget,
       );
       await tap('ai-tab-sessions');
+      final editor = key('ai-local-session-editor');
+      expect(
+        find.descendant(of: editor, matching: find.text('Cursor')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: editor,
+          matching: find.text(strings.aiUsageMissing),
+        ),
+        findsOneWidget,
+      );
+      await tap('ai-local-session-preview-editor');
+      expect(key('ai-local-session-preview-dialog'), findsOneWidget);
+      expect(find.text('Editor question'), findsWidgets);
+      await tester.tap(find.byType(FilledButton).last);
+      await tester.pumpAndSettle();
       expect(key('ai-local-session-fx-22'), findsNothing);
       await tap('ai-local-more');
       expect(key('ai-local-session-fx-22'), findsOneWidget);

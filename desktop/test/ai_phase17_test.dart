@@ -7,6 +7,62 @@ import 'package:ackwrap_desktop/ai_workbench/ai_model_metadata.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Claude parent, fork and Cursor transcripts stay distinct', () {
+    final home = Directory.systemTemp.createTempSync('local_sources_');
+    addTearDown(() => home.deleteSync(recursive: true));
+    void write(String path, String log) {
+      final file = File('${home.path}/$path');
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(log);
+    }
+
+    write('.claude/projects/demo/main.jsonl', '''
+{"type":"user","sessionId":"main","message":{"content":"first"}}
+{"type":"ai-title","aiTitle":"Generated title"}
+{"type":"assistant","message":{"id":"one","usage":{"input_tokens":50}}}
+''');
+    write('.claude/projects/demo/main/subagents/agent-a.jsonl', '''
+{"type":"fork-context-ref"}
+{"type":"assistant","sessionId":"main","message":{"id":"one","usage":{"input_tokens":50}}}
+{"type":"user","isCompactSummary":true,"message":{"content":"ignore"}}
+{"type":"user","message":{"content":"subtask"}}
+{"type":"assistant","message":{"id":"two","usage":{"input_tokens":7}}}
+{"type":"custom-title","customTitle":"Custom title"}
+{"type":"ai-title","aiTitle":"Other title"}
+''');
+    const base = '.cursor/projects/demo/agent-transcripts';
+    write('$base/c1/c1.jsonl', '''
+{"role":"user","message":{"content":[{"type":"text","text":"<rules>private</rules><user_query>Fix search</user_query>"}]}}
+{"role":"assistant","message":{"content":"Done","tokenCount":999}}
+''');
+    write('$base/c2.jsonl', '''
+{"role":"user","content":"Other question"}
+{"role":"assistant","message":{"content":"Done","model":"test","usage":{"input_tokens":4,"output_tokens":6}}}
+''');
+    write(
+      '.cursor/projects/demo/ignore.jsonl',
+      '{"role":"user","content":"ignore"}',
+    );
+    final items = scanLocalNativeSessions(homeDirectoryOverride: home);
+    expect(items, hasLength(4));
+    final byId = {for (final item in items) item.sessionId: item};
+    expect(byId['main']!.title, 'Generated title');
+    expect(byId['main/agent-a']!.title, 'Custom title');
+    expect(byId['main/agent-a']!.turns, 1);
+    final cursor = byId['c1']!;
+    expect(cursor.title, 'Fix search');
+    expect(cursor.projectName, 'demo');
+    expect(cursor.costKnown, isFalse);
+    expect(cursor.totalTokens, 0);
+    expect(loadLocalSessionPreview(cursor).map((e) => e.text), [
+      'Fix search',
+      'Done',
+    ]);
+    expect(filterLocalSessions(items, 'cursor'), hasLength(2));
+    expect(filterLocalSessions(items, 'Claude Code'), hasLength(2));
+    expect(summarizeLocalSessions(items, days: 0).totalTokens, 67);
+  });
+
   test('Codex renames, context wrappers, large records and missing titles', () {
     final home = Directory.systemTemp.createTempSync('title_index_');
     addTearDown(() => home.deleteSync(recursive: true));

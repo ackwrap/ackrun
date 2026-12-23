@@ -14,12 +14,20 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
-func TestLocalAgentReport(t *testing.T) {
+func localAgentTestHome(t *testing.T) string {
+	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CACHE_HOME", home)
-	t.Setenv("LocalAppData", home)
+	for _, key := range []string{"HOME", "USERPROFILE", "XDG_CACHE_HOME", "LocalAppData", "APPDATA"} {
+		t.Setenv(key, home)
+	}
+	for _, key := range []string{"XDG_CONFIG_HOME", "CURSOR_DATA_DIR", "CURSOR_CONFIG_DIR", "CLAUDE_CONFIG_DIR"} {
+		t.Setenv(key, "")
+	}
+	return home
+}
+
+func TestLocalAgentReport(t *testing.T) {
+	home := localAgentTestHome(t)
 	dir := filepath.Join(home, ".codex", "sessions")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -84,10 +92,7 @@ func TestLocalAgentReport(t *testing.T) {
 }
 
 func TestLocalAgentCachedReport(t *testing.T) {
-	home := t.TempDir()
-	for _, key := range []string{"HOME", "USERPROFILE", "XDG_CACHE_HOME", "LocalAppData"} {
-		t.Setenv(key, home)
-	}
+	home := localAgentTestHome(t)
 	dir := filepath.Join(home, ".codex", "sessions")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)

@@ -595,7 +595,7 @@ class _TokenAccumulator {
   bool hasKnownCost = false;
 }
 
-class _ClaudeMessageUsage {
+class _MessageUsage {
   int input = 0;
   int output = 0;
   int cacheRead = 0;
@@ -657,7 +657,24 @@ List<AiLocalSessionEntry> scanLocalNativeSessions({
   }
 
   add(Directory('${codex.path}${sep}sessions'), 'codex', '.jsonl');
-  add(Directory('$root$sep.claude${sep}projects'), 'claude-code', '.jsonl');
+  String source(String key, String fallback) {
+    final override = homeDirectoryOverride == null
+        ? Platform.environment[key]
+        : null;
+    return override != null && Directory(override).isAbsolute
+        ? override
+        : '$root$sep$fallback';
+  }
+
+  final claude = source('CLAUDE_CONFIG_DIR', '.claude');
+  final cursor = source('CURSOR_DATA_DIR', '.cursor');
+  add(Directory('$claude${sep}projects'), 'claude-code', '.jsonl');
+  add(
+    Directory('$cursor${sep}projects'),
+    'cursor-ide',
+    '.jsonl',
+    predicate: (file) => _cursorTranscript(file) != null,
+  );
   add(
     Directory('$root$sep.gemini${sep}tmp'),
     'gemini-cli',
@@ -749,6 +766,26 @@ List<AiLocalSessionMessage> loadLocalSessionPreview(
   return parsed.previewMessages;
 }
 
+({String id, String project})? _cursorTranscript(File file) {
+  final parts = file.path.replaceAll('\\', '/').split('/');
+  final pos = parts.lastIndexOf('agent-transcripts');
+  if (pos < 2 || parts[pos - 2] != 'projects') return null;
+  final id = parts.last.replaceFirst(RegExp(r'\.jsonl$'), '');
+  final key = switch (parts.sublist(pos + 1)) {
+    [_] => id,
+    [final folder, _] when folder == id => id,
+    [final parent, 'subagents', _] => '$parent/$id',
+    _ => '',
+  };
+  return key.isEmpty ? null : (id: key, project: parts[pos - 1]);
+}
+
+final _cursorQuery = RegExp(r'<user_query>(.*?)</user_query>', dotAll: true);
+final _cursorContext = RegExp(
+  r'<(user_info|rules|project_layout|agent_skills|agent_transcripts|attached_files|git_status|system_reminder|open_and_recently_viewed_files)\b[^>]*>.*?</\1>',
+  dotAll: true,
+);
+
 AiLocalSessionEntry? _parseSessionFile({
   required File file,
   required String client,
@@ -765,6 +802,8 @@ AiLocalSessionEntry? _parseSessionFile({
   var cwd = '';
   var gitBranch = '';
   var id = _baseName(file.path).replaceFirst(RegExp(r'\.jsonl?$'), '');
+  final stem = id;
+  final cursor = client == 'cursor-ide' ? _cursorTranscript(file) : null;
   if (id.length >= 36 && _idOnly.hasMatch(id)) {
     id = id.substring(id.length - 36);
   }
@@ -916,6 +955,7 @@ AiLocalSessionEntry? _parseSessionFile({
     }
   } else {
     final codexClient = client == 'codex';
+    if (!codexClient) updated = 0;
     var hasSessionId = false;
     var codexHasTotalUsage = false;
     var codexLastTotalIn = 0;
@@ -928,8 +968,11 @@ AiLocalSessionEntry? _parseSessionFile({
     var codexDeltaCache = 0;
     var codexDeltaWrite = 0;
     var codexDeltaReasoning = 0;
-    final claudeByMsgId = <String, _ClaudeMessageUsage>{};
-    var claudeAnonymousIdx = 0;
+    final byMessage = <String, _MessageUsage>{};
+    final toolIDs = <String>{};
+    var anonymous = 0;
+    var autoTitle = '', summary = '';
+    var forkHead = false, hasMessage = false;
 
     void scan(String raw) {
       for (final line in const LineSplitter().convert(raw)) {
@@ -1057,18 +1100,38 @@ AiLocalSessionEntry? _parseSessionFile({
               }
             }
           } else {
-            // Claude Code JSONL
+            // Cursor transcripts wrap the same text blocks with a top-level
+            // role. Only count explicit assistant usage, never tokenCount.
+            final msg = row['message'] is Map ? row['message'] as Map : row;
+            final role = cursor == null
+                ? row['type']
+                : row['role'] ?? msg['role'];
+            if (row['type'] == 'fork-context-ref' && !hasMessage) {
+              forkHead = true;
+            }
+            if (row['type'] == 'ai-title') {
+              final name = _cleanSnippet(row['aiTitle']);
+              if (name.isNotEmpty) autoTitle = name;
+            }
+            if (row['type'] == 'summary') {
+              final name = _cleanSnippet(row['summary']);
+              if (name.isNotEmpty) summary = name;
+            }
             if (row['type'] == 'custom-title') {
               final name = _cleanSnippet(row['customTitle']);
               if (name.isNotEmpty) title = name;
             }
-            if (row['type'] == 'assistant' && row['message'] is Map) {
-              final msg = row['message'] as Map;
+            if (role == 'assistant') {
+              if (forkHead) continue;
+              hasMessage = true;
               recordModel(msg['model']);
               final content = msg['content'];
               if (content is List) {
                 for (final block in content) {
-                  if (block is Map && block['type'] == 'tool_use') {
+                  if (block is Map &&
+                      (block['type'] == 'tool_use' ||
+                          block['type'] == 'tool-call') &&
+                      (block['id'] == null || toolIDs.add('${block['id']}'))) {
                     toolCalls++;
                   }
                 }
@@ -1086,23 +1149,30 @@ AiLocalSessionEntry? _parseSessionFile({
                     .trim();
                 final slotKey = msgId.isNotEmpty
                     ? msgId
-                    : 'anon_${claudeAnonymousIdx++}';
-                final rec = _ClaudeMessageUsage()
+                    : 'anon_${anonymous++}';
+                final rec = _MessageUsage()
                   ..input = _intField(u['input_tokens'])
                   ..output = _intField(u['output_tokens'])
                   ..cacheRead = _intField(u['cache_read_input_tokens'])
                   ..cacheWrite = _intField(u['cache_creation_input_tokens'])
                   ..model = (msg['model'] as String? ?? '').trim();
-                claudeByMsgId[slotKey] = rec;
+                byMessage[slotKey] = rec;
               }
-            } else if (row['isMeta'] != true) {
-              final userContent = switch (row) {
-                {'type': 'user', 'message': {'content': final c}} => c,
-                {'role': 'user', 'content': final c} => c,
-                _ => null,
-              };
+            } else if (row['isMeta'] != true &&
+                row['isCompactSummary'] != true &&
+                row['toolUseResult'] == null) {
+              final userContent = role == 'user' || row['role'] == 'user'
+                  ? msg['content']
+                  : null;
               if (userContent != null) {
-                final txt = _extractText(userContent);
+                forkHead = false;
+                hasMessage = true;
+                var txt = _extractText(userContent);
+                if (cursor != null) {
+                  txt =
+                      _cursorQuery.firstMatch(txt)?.group(1) ??
+                      txt.replaceAll(_cursorContext, ' ');
+                }
                 final short = _cleanSnippet(txt);
                 if (short.isNotEmpty) {
                   turns++;
@@ -1150,9 +1220,24 @@ AiLocalSessionEntry? _parseSessionFile({
         tokens.reasoning = codexDeltaReasoning;
       }
     } else {
+      if (!hasMessage) return null;
+      if (updated == 0) updated = fileTimeMs;
+      if (cursor != null) {
+        id = cursor.id;
+        if (turns == 0 && byMessage.isEmpty && toolCalls == 0) return null;
+      } else {
+        if (id != stem &&
+            (_baseName(file.parent.path) == 'subagents' ||
+                stem.startsWith('agent-'))) {
+          id = '$id/$stem';
+        }
+        if (title.isEmpty || title == id) {
+          title = autoTitle.isNotEmpty ? autoTitle : summary;
+        }
+      }
       var perMsgCost = 0.0;
       var anyPriced = false;
-      for (final rec in claudeByMsgId.values) {
+      for (final rec in byMessage.values) {
         tokens.input += rec.input;
         tokens.output += rec.output;
         tokens.cacheRead += rec.cacheRead;
@@ -1206,7 +1291,7 @@ AiLocalSessionEntry? _parseSessionFile({
     sessionId: id,
     title: title,
     hasTitle: hasTitle,
-    projectName: _baseName(cwd),
+    projectName: cwd.isEmpty ? cursor?.project ?? '' : _baseName(cwd),
     projectPath: cwd,
     gitBranch: gitBranch,
     model: lastModel,
@@ -1256,7 +1341,9 @@ List<AiLocalSessionEntry> filterLocalSessions(
             e.model.toLowerCase().contains(q) ||
             e.models.any((m) => m.toLowerCase().contains(q)) ||
             e.sessionId.toLowerCase().contains(q) ||
-            e.client.toLowerCase().contains(q),
+            e.client.toLowerCase().contains(q) ||
+            e.client.replaceAll('-', ' ').toLowerCase().contains(q) ||
+            (e.client == 'cursor' && 'cursor cli'.contains(q)),
       )
       .toList();
 }

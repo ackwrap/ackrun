@@ -550,6 +550,7 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
       _LocalUsageDimension.date => summary.byDate,
     };
     final totalTokens = summary.totalTokens;
+    final missingUsage = totalTokens == 0 && summary.sessions > 0;
     final cacheBase =
         summary.inputTokens +
         summary.cacheReadTokens +
@@ -620,8 +621,10 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
                   context,
                   t,
                   label: strings.aiLocalUsageTotalTokens,
-                  value: _count(totalTokens),
-                  sub: cacheRate != null
+                  value: missingUsage ? '—' : _count(totalTokens),
+                  sub: missingUsage
+                      ? strings.aiUsageMissing
+                      : cacheRate != null
                       ? '${strings.aiCacheHitRate} $cacheRate%'
                       : 'In ${_count(summary.inputTokens)} / Out ${_count(summary.outputTokens)}',
                   accentValue: totalTokens > 0,
@@ -635,6 +638,8 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
                       : '—',
                   sub: summary.pricedSessions > 0
                       ? '${_count(summary.pricedSessions)} / ${_count(summary.sessions)} ${strings.aiSessions}'
+                      : missingUsage
+                      ? strings.aiUsageMissing
                       : strings.aiRateMissing,
                 ),
                 _localKpiTile(
@@ -724,7 +729,10 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
                           : b.label;
                       final metaParts = <String>[
                         '${strings.aiSessions} ${_count(b.sessions)}',
-                        if (b.totalTokens > 0) '${_count(b.totalTokens)} Token',
+                        if (b.totalTokens > 0)
+                          '${_count(b.totalTokens)} Token'
+                        else
+                          strings.aiUsageMissing,
                         if (b.totalTokens > 0)
                           'In ${_count(b.inputTokens)} / Out ${_count(b.outputTokens)}',
                         if (b.cacheReadTokens + b.cacheWriteTokens > 0)

@@ -8,6 +8,7 @@ String _sessionClientLabel(String id) => switch (id) {
   'claude-code' || 'claude' => 'Claude Code',
   'claude-desktop' => 'Claude Desktop',
   'cursor' => 'Cursor CLI',
+  'cursor-ide' => 'Cursor',
   'copilot' => 'GitHub Copilot CLI',
   'gemini-cli' => 'Gemini CLI',
   'opencode' => 'OpenCode',
@@ -1236,13 +1237,14 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                                       ),
                                   if (item.model.isNotEmpty)
                                     _tag(context, item.model),
-                                  if (item.totalTokens > 0)
-                                    Text(
-                                      '${_count(item.totalTokens)} Token',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    ),
+                                  Text(
+                                    item.totalTokens > 0
+                                        ? '${_count(item.totalTokens)} Token'
+                                        : strings.aiUsageMissing,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
                                   if (item.costKnown)
                                     Text(
                                       _cost(item.estimatedCostUsd),
