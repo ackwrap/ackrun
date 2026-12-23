@@ -167,7 +167,10 @@ begin
     Result := FmtMessage(CustomMessage('UpgradeBlocked'), [ExpandConstant('{app}')]);
     Exit;
   end;
-  if not FileExists(AppFile('ackwrap.exe')) then
+  { The legacy uninstaller may have removed the executable before SCM
+    finished, leaving a service, a tray process or a versioned panel. }
+  if not FileExists(AppFile('ackwrap.exe')) and not DirExists(AppFile('Panel')) and
+      not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\Ackwrap') then
     Exit;
 
   { Finish extraction before interrupting the old service. Move files on the
@@ -195,8 +198,11 @@ begin
       if (OldState <> 'running') and (OldState <> 'stopped') and (OldState <> 'absent') then
         RaiseException(FmtMessage(CustomMessage('UpgradeBlocked'), [AppFile('ackwrap.exe')]));
 
-      MoveFileChecked('ackwrap.exe', 'ackwrap.exe.previous');
-      BackendSaved := True;
+      if FileExists(AppFile('ackwrap.exe')) then
+      begin
+        MoveFileChecked('ackwrap.exe', 'ackwrap.exe.previous');
+        BackendSaved := True;
+      end;
       if FileExists(AppFile('wintun.dll')) then
       begin
         MoveFileChecked('wintun.dll', 'wintun.dll.previous');
@@ -251,7 +257,8 @@ begin
   end;
   Upgrading := False;
   try
-    RemoveFileChecked('ackwrap.exe.previous');
+    if BackendSaved then
+      RemoveFileChecked('ackwrap.exe.previous');
     if DriverSaved then
       RemoveFileChecked('wintun.dll.previous');
     UpdateLaunchers();

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/buildinfo"
 	"golang.org/x/sys/windows"
@@ -33,17 +34,9 @@ func prepareWindowsUpgrade(service *mgr.Service) error {
 		if !installedWindowsService(root, config.BinaryPathName) {
 			return errors.New("the Ackwrap service belongs to a different installation")
 		}
-		status, err := service.Query()
+		state, err = upgradeServiceState(service)
 		if err != nil {
 			return err
-		}
-		switch status.State {
-		case svc.Stopped:
-			state = "stopped"
-		case svc.Running:
-			state = "running"
-		default:
-			return errors.New("wait for the Ackwrap service to finish starting or stopping")
 		}
 	}
 	if err := stopPanelsIn(root); err != nil {
@@ -55,6 +48,27 @@ func prepareWindowsUpgrade(service *mgr.Service) error {
 		return stopWindowsService(service)
 	}
 	return nil
+}
+
+// Do not mistake an in-flight old start/stop for an incompatible installation.
+func upgradeServiceState(service windowsServiceController) (string, error) {
+	deadline := time.Now().Add(45 * time.Second)
+	for {
+		status, err := service.Query()
+		if err != nil {
+			return "", fmt.Errorf("read previous Ackwrap service state: %w", err)
+		}
+		switch status.State {
+		case svc.Stopped:
+			return "stopped", nil
+		case svc.Running, svc.Paused:
+			return "running", nil
+		}
+		if time.Now().After(deadline) {
+			return "", errors.New("previous Ackwrap service is still starting or stopping after 45 seconds")
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
 }
 
 func installedWindowsService(root, command string) bool {
@@ -79,7 +93,7 @@ func checkUpgradePaths(root, version string) error {
 	if !panelVersion.MatchString(version) {
 		return errors.New("invalid panel version")
 	}
-	if err := plainPath(filepath.Join(root, "ackwrap.exe"), false); err != nil {
+	if err := plainPath(filepath.Join(root, "ackwrap.exe"), false); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	for _, path := range []string{filepath.Join(root, "Panel"), filepath.Join(root, "Panel", version)} {

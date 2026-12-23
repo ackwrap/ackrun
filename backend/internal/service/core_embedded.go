@@ -35,6 +35,7 @@ type embeddedRun struct {
 	cancel          context.CancelFunc
 	exited          chan struct{}
 	closeErr        error // published by closing exited
+	checkTUNRelease bool  // lifecycleMu, first Close succeeded but the adapter still exists
 	releaseLease    func()
 	ownership       *embeddedOwnership
 	tun             bool
@@ -161,6 +162,7 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	run.deviceDNSCIDRs = slices.Clone(tunState.DeviceDNSCIDRs)
 	slices.Sort(run.deviceDNSCIDRs)
 	svc.embeddedRun = run
+	svc.retryStartup = false
 	logging.Info("core.start", "starting embedded sing-box %s", svc.embeddedCore.Version())
 	startErr := func() (err error) {
 		// Rule-set initialization can download from upstream. Keep status
@@ -180,9 +182,14 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 		startErr = fmt.Errorf("Embedded core startup failed: %s", embeddedStartupErrorMessage(embeddedDiagnostic(startErr.Error(), run.logValues)))
 		closeErr := svc.closeEmbeddedRun(run)
 		if tunState.Enabled && svc.mobileVPN == nil {
-			// Box.Start has already called Close, but does not return the
-			// cleanup error. A second Close cannot prove that TUN is gone.
-			closeErr = errors.Join(closeErr, errors.New("Could not verify that embedded TUN was cleaned up after the startup failure. Exit Ackwrap and check the network"))
+			observer, ok := run.instance.(interface{ startupTUNReleased() bool })
+			allowCheck := closeErr == nil && !pending && ok
+			if allowCheck && observer.startupTUNReleased() {
+				logging.Info("core.start", "Verified TUN release after failed startup, allowing recovery")
+			} else {
+				run.checkTUNRelease = allowCheck
+				closeErr = errors.Join(closeErr, errors.New("Could not verify that embedded TUN was cleaned up after the startup failure. Exit Ackwrap and check the network"))
+			}
 		}
 		if closeErr != nil {
 			run.closeErr = closeErr
@@ -190,6 +197,7 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 			close(run.exited)
 		} else {
 			svc.embeddedRun = nil
+			svc.retryStartup = true
 		}
 		return nil, errors.Join(startErr, closeErr)
 	}

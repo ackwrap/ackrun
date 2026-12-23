@@ -256,13 +256,15 @@ const _installMilestones = {
   'coreutils-nohup installed',
   '安装脚本已启动',
   'Installation script started',
+  'Waiting for the system installer',
+  'System installer is still running',
   '开始执行 opkg install',
   'Running opkg install',
   '安装完成',
   'Installation complete',
 };
 final _installTimestamp = RegExp(
-  r'^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{4})\] ',
+  r'^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:?\d{2})\] ',
 );
 final _installExit = RegExp(
   r'^(?:安装失败，退出码|Installation failed with exit code): [0-9]{1,3}$',

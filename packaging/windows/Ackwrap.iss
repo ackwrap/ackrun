@@ -56,8 +56,10 @@ english.ServicePortInUse=Windows could not assign a local management port to the
 chinesesimplified.ServicePortInUse=Windows 无法为 Ackwrap 后台服务分配本机管理端口。请查看服务日志后重试。
 english.ServiceFailed=The Ackwrap service operation %1 failed (code %2).%n%n%3%n%nService log: %4
 chinesesimplified.ServiceFailed=Ackwrap 后台服务操作 %1 失败（错误码 %2）。%n%n%3%n%n服务日志：%4
-english.UninstallBlocked=Ackwrap could not finish closing the desktop panel or removing the background service. No application files have been removed. Close Ackwrap from the tray and retry.%n%n%1
-chinesesimplified.UninstallBlocked=未能完全退出 Ackwrap 桌面端或移除后台服务，已暂停卸载，程序文件仍保留。请从托盘退出 Ackwrap 后重试。%n%n%1
+english.UninstallBlocked=Windows could not remove the Ackwrap service. No application files have been removed. Close any open service properties windows and retry. If the installation is damaged, run the latest installer over it first.%n%n%1
+chinesesimplified.UninstallBlocked=Windows 未能移除 Ackwrap 后台服务，程序文件仍保留。请关闭服务属性窗口后重试。若安装文件缺失，可直接覆盖安装最新版后再卸载。%n%n%1
+english.PanelCloseFailed=Ackwrap could not close the installed panel. Exit Ackwrap from the tray and retry. Application files and data are unchanged.%n%n%1
+chinesesimplified.PanelCloseFailed=未能关闭已安装的面板。请从托盘退出 Ackwrap 后重试。程序文件和数据均已保留。%n%n%1
 english.UninstallOptions=Uninstall Ackwrap
 chinesesimplified.UninstallOptions=卸载 Ackwrap
 english.RemoveData=Also delete local Ackwrap data
@@ -144,7 +146,12 @@ begin
   end;
   if Operation = 'service-remove' then
   begin
-    Result := FmtMessage(CustomMessage('UninstallBlocked'), [Details]);
+    if Details = '' then
+      Details := 'service-remove (' + IntToStr(ExitCode) + ')';
+    if Pos('stop installed Ackwrap desktop panels', Details) > 0 then
+      Result := FmtMessage(CustomMessage('PanelCloseFailed'), [Details])
+    else
+      Result := FmtMessage(CustomMessage('UninstallBlocked'), [Details]);
     Exit;
   end;
   Result := FmtMessage(CustomMessage('ServiceFailed'), [Operation, IntToStr(ExitCode), Details,
@@ -290,9 +297,16 @@ begin
     { Hold until the uninstaller exits, including while files are removed. }
     CreateMutex('Global\AckwrapUninstall');
     Log('Closing the installed Ackwrap panels before stopping and removing the service');
-    Error := ServiceCommand('service-remove');
-    if Error <> '' then
-      RaiseException(Error);
+    repeat
+      Error := ServiceCommand('service-remove');
+      if Error = '' then
+        Break;
+      Log(Error);
+      if UninstallSilent then
+        RaiseException(Error);
+      if MsgBox(Error, mbError, MB_RETRYCANCEL) <> IDRETRY then
+        Abort;
+    until False;
   end
   else if (Step = usPostUninstall) and RemoveLocalData then
   begin

@@ -29,11 +29,11 @@ func manageSystemService(action string) error {
 			return fmt.Errorf("stop installed Ackwrap desktop panels: %w", err)
 		}
 	}
-	service, err := manager.OpenService(windowsServiceName)
+	service, err := openManagedService(manager.OpenService)
+	if err != nil && !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return fmt.Errorf("open Ackwrap service: %w", err)
+	}
 	if action == "service-prepare-upgrade" {
-		if err != nil && !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-			return err
-		}
 		if service != nil {
 			defer service.Close()
 		}
@@ -98,13 +98,29 @@ func manageSystemService(action string) error {
 		return waitServiceRunning(service)
 	case "service-stop", "service-remove":
 		if err := stopWindowsService(service); err != nil {
-			return err
+			return fmt.Errorf("stop Ackwrap service: %w", err)
 		}
 		if action == "service-remove" {
-			return service.Delete()
+			if err := service.Delete(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) &&
+				!errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+				return fmt.Errorf("remove stopped Ackwrap service: %w", err)
+			}
 		}
 	}
 	return nil
+}
+
+// A previous uninstaller can leave SCM finishing deletion while Setup starts.
+// Never create a second registration or assume a pending deletion is stopped.
+func openManagedService(open func(string) (*mgr.Service, error)) (*mgr.Service, error) {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		service, err := open(windowsServiceName)
+		if !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) || time.Now().After(deadline) {
+			return service, err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
 }
 
 type windowsServiceController interface {

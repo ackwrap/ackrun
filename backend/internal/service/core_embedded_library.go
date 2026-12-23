@@ -60,7 +60,11 @@ func linkedCoreVersion() string { return C.Version }
 func decodeEmbeddedOptions(ctx context.Context, data []byte) (context.Context, option.Options, error) {
 	// Use the same registry for decoding types and constructing outbounds.
 	outbounds := embeddedOutboundRegistry{include.OutboundRegistry()}
-	ctx = box.Context(ctx, include.InboundRegistry(), outbounds, include.EndpointRegistry(),
+	var inbounds adapter.InboundRegistry = include.InboundRegistry()
+	if runtime.GOOS == "windows" {
+		inbounds = windowsTUNRegistry{inbounds}
+	}
+	ctx = box.Context(ctx, inbounds, outbounds, include.EndpointRegistry(),
 		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, data)
 	if err == nil && options.Experimental != nil && options.Experimental.ClashAPI != nil {

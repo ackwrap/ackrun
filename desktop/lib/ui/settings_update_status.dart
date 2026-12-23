@@ -31,12 +31,10 @@ class _UpdateStatusCard extends StatefulWidget {
     super.key,
     required this.api,
     this.checkOnOpen = false,
-    this.onInstalling,
   });
 
   final DesktopSettingsApi? api;
   final bool checkOnOpen;
-  final ValueChanged<bool>? onInstalling;
 
   @override
   State<_UpdateStatusCard> createState() => _UpdateStatusCardState();
@@ -53,6 +51,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
   String? _installNotice;
   bool _submitting = false;
   bool _installed = false;
+  bool _delayed = false;
   var _reading = false;
   var _checking = false;
   var _checked = false;
@@ -100,10 +99,25 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
 
   void _scheduleStatusRead() {
     _statusTimer?.cancel();
-    widget.onInstalling?.call(_installing);
-    if (mounted && _installing) {
-      _statusTimer = Timer(const Duration(seconds: 3), _readStatus);
+    if (!mounted || !_installing) {
+      _verificationTimer?.cancel();
+      _verificationTimer = null;
+      return;
     }
+    // A status response is not proof of progress. Arm once per operation,
+    // including installs already in progress when this page was opened.
+    _verificationTimer ??= Timer(const Duration(seconds: 90), () {
+      if (!mounted) return;
+      setState(() {
+        if (_submitting || _observed?.updating == true) {
+          _delayed = true;
+        } else {
+          _finishInstall(notice: strings.appUpdateUnconfirmed);
+        }
+      });
+      _scheduleStatusRead();
+    });
+    _statusTimer = Timer(const Duration(seconds: 3), _readStatus);
   }
 
   Future<void> _readStatus() async {
@@ -127,7 +141,6 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         _observed = value;
         _statusUnavailable = false;
         final target = _targetVersion;
-        if (target != null && value.updating) _armVerificationDeadline();
         if (!_submitting && target != null && !value.updating) {
           if (value.version == target && !value.failed) {
             _finishInstall(installed: true, notice: strings.appUpdateVerified);
@@ -135,7 +148,11 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
             _finishInstall();
           } else if (mobile) {
             _finishInstall(notice: strings.appUpdateInstallerLaunched);
+          } else if (_delayed) {
+            _finishInstall(notice: strings.appUpdateUnconfirmed);
           }
+        } else if (target == null && !value.updating) {
+          _delayed = false;
         }
       });
     } catch (_) {
@@ -181,19 +198,11 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
   void _finishInstall({bool installed = false, String? notice}) {
     _verificationTimer?.cancel();
     _targetVersion = null;
+    _delayed = false;
     _installed = installed;
     _installNotice = notice;
     _release = null;
     _checked = false;
-  }
-
-  void _armVerificationDeadline() {
-    _verificationTimer?.cancel();
-    _verificationTimer = Timer(const Duration(seconds: 90), () {
-      if (!mounted) return;
-      setState(() => _finishInstall(notice: strings.appUpdateUnconfirmed));
-      _scheduleStatusRead();
-    });
   }
 
   Future<void> _confirmInstall() async {
@@ -252,7 +261,6 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     } finally {
       if (mounted) {
         setState(() => _submitting = false);
-        _armVerificationDeadline();
         await _readStatus();
       }
     }
@@ -287,6 +295,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     final message = switch (phase) {
       _UpdatePhase.checkError => strings.canNotCheckUpdateTryAgain,
       _UpdatePhase.installError => strings.lastUpdateInstallationFailed,
+      _UpdatePhase.installing when _delayed => strings.appUpdateDelayed,
       _ when _statusUnavailable =>
         _installing
             ? strings.itNotPossibleToReadInstallation
@@ -317,7 +326,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _UpdateHeader(phase: phase),
+          _UpdateHeader(phase: phase, desktop: release?.desktopInstaller),
           const SizedBox(height: 24),
           AckwrapFormColumns(
             columns: 2,
@@ -417,7 +426,9 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
 }
 
 class _UpdateHeader extends StatelessWidget {
-  const _UpdateHeader({required this.phase});
+  const _UpdateHeader({required this.phase, required this.desktop});
+
+  final bool? desktop;
 
   final _UpdatePhase phase;
 
@@ -480,7 +491,11 @@ class _UpdateHeader extends StatelessWidget {
                       Text(
                         mobile
                             ? strings.appUpdateSubtitleMobile
-                            : strings.webuiBackendAndEmbeddedSingBox,
+                            : switch (desktop) {
+                                true => strings.appUpdateSubtitleDesktop,
+                                false => strings.webuiBackendAndEmbeddedSingBox,
+                                null => strings.appUpdateSubtitleService,
+                              },
                         style: _settingCaption(context),
                       ),
                     ],

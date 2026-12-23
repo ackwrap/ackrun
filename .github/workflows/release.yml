@@ -208,7 +208,7 @@ jobs:
           try {
             $legacyPort.Start()
             $exe = (Resolve-Path "dist/ackwrap_${env:VERSION}_windows_amd64.exe").Path
-            $setup = Start-Process $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            $setup = Start-Process $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -WindowStyle Hidden -Wait -PassThru
             if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
             $account = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             $connectionFile = Join-Path $env:ProgramFiles "Ackwrap/PanelConnections/$account.json"
@@ -231,6 +231,18 @@ jobs:
             }
           } finally {
             $legacyPort.Stop()
+          }
+          # Exercise the upgrade and uninstall hooks on this disposable runner.
+          $repair = Start-Process $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -WindowStyle Hidden -Wait -PassThru
+          if ($repair.ExitCode -ne 0) { throw "Repair exited with $($repair.ExitCode)" }
+          $null = Get-ManagedEndpointPort
+          $uninstall = Join-Path $env:ProgramFiles 'Ackwrap/unins000.exe'
+          $removed = Start-Process $uninstall -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -WindowStyle Hidden -Wait -PassThru
+          if ($removed.ExitCode -ne 0) { throw "Uninstall exited with $($removed.ExitCode)" }
+          if ((Get-Service -Name Ackwrap -ErrorAction SilentlyContinue) -or
+              (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Ackwrap/ackwrap.exe')) -or
+              (Test-Path -LiteralPath $connectionFile)) {
+            throw 'Uninstall left the managed service, executable or panel connection in place'
           }
       - name: Upload desktop package
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

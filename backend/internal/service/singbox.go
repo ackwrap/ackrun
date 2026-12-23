@@ -53,6 +53,7 @@ type SingboxService struct {
 	mu                   sync.Mutex
 	lifecycleMu          sync.Mutex
 	networkLifecycleMu   sync.Mutex
+	retryStartup         bool // lifecycleMu, a failed launch released its resources
 	stopping             bool
 	closing              atomic.Bool
 	embeddedCallUntil    atomic.Pointer[time.Time]
@@ -155,6 +156,7 @@ func (svc *SingboxService) Start() (*model.ActionResponse, error) {
 	}
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	svc.recheckFailedStartup()
 	if svc.IsRunning() {
 		return nil, errors.New("The embedded core is running or not yet confirmed closed")
 	}
@@ -520,6 +522,8 @@ func (svc *SingboxService) shouldActivateDNSMasqTakeover(tunState activeTUNState
 func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	svc.recheckFailedStartup()
+	svc.retryStartup = false
 	if !svc.IsRunning() {
 		// A failed restore can leave no live instance but still have a running
 		// intent. A manual stop must cancel that intent as well.
@@ -720,19 +724,25 @@ func (svc *SingboxService) routeTableStatePath() string {
 }
 
 func (svc *SingboxService) Restart() (*model.ActionResponse, error) {
-	return svc.restartWithReason("manual restart request")
+	return svc.restartWithReason("manual restart request", true)
 }
 
 func (svc *SingboxService) ScheduledRestart() (*model.ActionResponse, error) {
-	return svc.restartWithReason("scheduled restart")
+	return svc.restartWithReason("scheduled restart", false)
 }
 
-func (svc *SingboxService) restartWithReason(reason string) (*model.ActionResponse, error) {
+func (svc *SingboxService) restartWithReason(reason string, manual bool) (*model.ActionResponse, error) {
 	if err := svc.prepareStartConfig(); err != nil {
 		return nil, err
 	}
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	if manual {
+		svc.recheckFailedStartup()
+		if svc.retryStartup && !svc.IsRunning() {
+			return svc.startAppliedCore()
+		}
+	}
 	return svc.restart(reason)
 }
 
@@ -843,6 +853,7 @@ func (svc *SingboxService) reloadConfig(prepare func() (*coreLaunchConfig, error
 		return nil, errors.New("Ackwrap is closing")
 	}
 	logging.Info("core.reload_config", "reloading sing-box config")
+	svc.recheckFailedStartup()
 	running := svc.IsRunning()
 	if !running {
 		// Approving a stopped configuration can still change nftables.

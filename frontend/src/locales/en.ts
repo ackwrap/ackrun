@@ -274,6 +274,11 @@ const english: Record<string, string> = {
   "UUID / Reality 密钥": "UUID / Reality Key",
   "UUID / WebSocket 路径": "UUID / WebSocket Path",
   "UUID / 访问密码": "UUID/ Access Password",
+  "检查并更新所连接服务的版本。": "Check for updates to the connected service.",
+  "面板、后台服务和内嵌 sing-box 随桌面安装包一起更新。":
+    "The desktop package updates the panel, background service and embedded sing-box together.",
+  "安装时间较长，尚未确认结果。可稍后在更新设置中查看进度。":
+    "Installation is taking longer than expected. Check progress later in Update settings.",
   "WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。":
     "WebUI, backend and embedded sing-box are updated with the same OpenWrt IPK.",
   "客户端、后端和内嵌 sing-box 随同一个移动端安装包更新。":

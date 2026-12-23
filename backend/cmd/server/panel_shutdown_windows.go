@@ -144,9 +144,10 @@ func stopWindowsPanelWithOps(root string, pid uint32, ops windowsPanelProcessOps
 		}
 		return imageErr
 	}
-	if err := ops.requestQuit(pid); err != nil {
-		return err
-	}
+	// An installer in the service session may have no interactive desktop.
+	// A failed window enumeration does not establish whether the verified
+	// panel is still alive. Keep the same wait and pinned-process checks.
+	quitErr := ops.requestQuit(pid)
 	// The workbench close timer allows 12 seconds. Older panels do not
 	// implement the quit message, and other sessions have separate desktops.
 	state, err := ops.waitExit(process, 20000)
@@ -165,5 +166,5 @@ func stopWindowsPanelWithOps(root string, pid uint32, ops windowsPanelProcessOps
 	if err != nil || state == windows.WAIT_OBJECT_0 {
 		return err
 	}
-	return errors.Join(errors.New("desktop panel is still running"), killErr)
+	return errors.Join(errors.New("desktop panel is still running"), quitErr, killErr)
 }

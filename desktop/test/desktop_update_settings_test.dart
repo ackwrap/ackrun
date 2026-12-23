@@ -163,6 +163,94 @@ void main() {
     });
   }
 
+  for (final width in [390.0, 1160.0]) {
+    testWidgets('a stalled Windows update can be dismissed at $width px', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = Size(width, 850);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final fixture = _Fixture()
+        ..release['platform'] = 'windows'
+        ..release['architecture'] = 'amd64'
+        ..release['updating'] = true
+        ..status['updating'] = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => AppUpdateDialog(api: fixture.api),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await _tap(tester, find.text('Open'));
+      expect(find.textContaining('OpenWrt'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 88));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.appUpdateDelayed), findsOneWidget);
+      expect(_enabled(tester, _check), isFalse);
+      await _tap(
+        tester,
+        find.widgetWithText(AckwrapActionButton, strings.close),
+      );
+      expect(find.byType(AppUpdateDialog), findsNothing);
+      final calls = fixture.updateCalls.length;
+      await tester.pump(const Duration(seconds: 6));
+      expect(fixture.updateCalls, hasLength(calls));
+      expect(fixture.updateCalls, isNot(contains('POST app/update')));
+    });
+  }
+
+  testWidgets('a long update stays single-flight and can still finish', (
+    tester,
+  ) async {
+    final fixture = _Fixture()..release['platform'] = 'windows';
+    await _open(tester, fixture);
+    await _tap(tester, _check);
+    await _tap(tester, _key('update-install'));
+    await _tap(tester, _key('update-confirm-install'));
+    fixture.status['updating'] = true;
+    for (var i = 0; i < 31; i++) {
+      await tester.pump(const Duration(seconds: 3));
+    }
+    expect(find.text(strings.appUpdateDelayed), findsOneWidget);
+    expect(_enabled(tester, _check), isFalse);
+    fixture.status
+      ..['updating'] = false
+      ..['current_version'] = '1.2.4';
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text(strings.appUpdateVerified), findsOneWidget);
+    expect(
+      fixture.updateCalls.where((call) => call == 'POST app/update'),
+      hasLength(1),
+    );
+  });
+
+  testWidgets(
+    'Windows script milestones use colon offsets and redact arbitrary text',
+    (tester) async {
+      const stage = '[2026-12-23T10:26:44+08:00] Installation script started';
+      const failed =
+          '[2026-12-23T10:26:50-07:00] Installation failed with exit code: 10';
+      final fixture = _Fixture()
+        ..status['install_log'] = '$stage\r\n$failed\r\n$stage private detail';
+      await _open(tester, fixture);
+      expect(find.textContaining(stage), findsOneWidget);
+      expect(find.textContaining(failed), findsOneWidget);
+      expect(find.textContaining('private detail'), findsNothing);
+    },
+  );
+
   testWidgets('confirmed update waits for the restarted backend version', (
     tester,
   ) async {

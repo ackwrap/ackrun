@@ -37,6 +37,8 @@ const checkError = ref("");
 let installPollTimer: number | undefined;
 let installPollGeneration = 0;
 let disposed = false;
+const delayed = ref(false);
+let delayTimer: number | undefined;
 
 const panel =
   "rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]";
@@ -69,7 +71,32 @@ const isMobileTarget = computed(
     status.value?.platform === "android" ||
     status.value?.platform === "ios",
 );
-watch(busy, (value) => emit("busy", value), { immediate: true });
+const updateSubtitle = computed(() => {
+  if (isMobileTarget.value)
+    return translate("客户端、后端和内嵌 sing-box 随同一个移动端安装包更新。");
+  if (status.value?.asset_name?.endsWith(".ipk"))
+    return translate("WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。");
+  if (
+    status.value?.platform === "windows" ||
+    status.value?.platform === "darwin" ||
+    /\.(deb|rpm)$/.test(status.value?.asset_name ?? "")
+  )
+    return translate("面板、后台服务和内嵌 sing-box 随桌面安装包一起更新。");
+  return translate("检查并更新所连接服务的版本。");
+});
+watch(
+  busy,
+  (value) => {
+    emit("busy", value);
+    window.clearTimeout(delayTimer);
+    delayed.value = false;
+    if (value)
+      delayTimer = window.setTimeout(() => {
+        delayed.value = true;
+      }, 90000);
+  },
+  { immediate: true },
+);
 
 function formatPublishedAt(value?: string) {
   if (!value) return "--";
@@ -258,6 +285,7 @@ async function waitForInstalledVersion(version: string, generation: number) {
       // The management API is expected to be briefly unavailable while opkg runs.
     }
   }
+  if (generation !== installPollGeneration) return;
   installing.value = false;
   if (status.value?.updating) startInstallPolling(generation);
   emit(
@@ -285,6 +313,7 @@ onMounted(async () => {
 });
 onUnmounted(() => {
   disposed = true;
+  window.clearTimeout(delayTimer);
   installPollGeneration++;
   stopInstallPolling();
   emit("busy", false);
@@ -310,15 +339,7 @@ onUnmounted(() => {
                 {{ translate("Ackwrap 更新") }}
               </h2>
               <p class="mt-1 text-xs text-[var(--text-secondary)]">
-                {{
-                  isMobileTarget
-                    ? translate(
-                        "客户端、后端和内嵌 sing-box 随同一个移动端安装包更新。",
-                      )
-                    : translate(
-                        "WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。",
-                      )
-                }}
+                {{ updateSubtitle }}
               </p>
             </div>
           </div>
@@ -374,7 +395,9 @@ onUnmounted(() => {
         </div>
 
         <div
-          v-if="checkError || status?.update_error || status?.message"
+          v-if="
+            checkError || status?.update_error || delayed || status?.message
+          "
           class="mt-4 rounded-[var(--radius-md)] p-3 text-xs"
           :class="
             checkError || status?.update_error
@@ -382,7 +405,15 @@ onUnmounted(() => {
               : 'bg-[var(--color-primary-bg)] text-[var(--color-primary)]'
           "
         >
-          {{ checkError || status?.update_error || status?.message }}
+          {{
+            checkError ||
+            status?.update_error ||
+            (delayed
+              ? translate(
+                  "安装时间较长，尚未确认结果。可稍后在更新设置中查看进度。",
+                )
+              : status?.message)
+          }}
         </div>
 
         <div
