@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 final _regionEmoji = RegExp(r'[\u{1f1e6}-\u{1f1ff}]{2}', unicode: true);
 

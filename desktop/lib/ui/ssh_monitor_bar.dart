@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../ssh_sessions_api.dart';
 import 'advanced_tool_widgets.dart';

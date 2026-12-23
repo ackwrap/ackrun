@@ -487,15 +487,15 @@ class _AckTierConfigState extends State<_AckTierConfig> {
                       value: _relay,
                       label: strings.ackTierRelayMode,
                       items: [
-                        cockpit.DropdownMenuItem(
+                        DropdownMenuItem(
                           value: 'off',
                           child: Text(strings.ackTierRelayOff),
                         ),
-                        cockpit.DropdownMenuItem(
+                        DropdownMenuItem(
                           value: 'auto',
                           child: Text(strings.ackTierRelayAuto),
                         ),
-                        cockpit.DropdownMenuItem(
+                        DropdownMenuItem(
                           value: 'on',
                           child: Text(strings.ackTierRelayOn),
                         ),

@@ -91,8 +91,8 @@ class _AckTierStartDialogState extends State<_AckTierStartDialog> {
             enabled: !saving,
             hint: 'https://mesh.example.com',
           ),
-          cockpit.Material(
-            type: cockpit.MaterialType.transparency,
+          Material(
+            type: MaterialType.transparency,
             child: tier.LocalNodeEnrollmentCodeField(
               controller: _key,
               enabled: !saving,

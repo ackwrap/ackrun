@@ -1,7 +1,7 @@
 import 'package:ackwrap_desktop/library_options_api.dart';
 import 'package:ackwrap_desktop/ui/source_subscription_dialog.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

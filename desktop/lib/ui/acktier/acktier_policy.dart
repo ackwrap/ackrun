@@ -25,7 +25,7 @@ enum _PolicyTab { rules, members, keys, dns, source }
 class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel>
     with SingleTickerProviderStateMixin {
   final _dialogs = SourceDialogScope();
-  late final _tabs = cockpit.TabController(
+  late final _tabs = TabController(
     length: _PolicyTab.values.length,
     vsync: this,
   );
@@ -383,17 +383,17 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel>
           ),
           child: Padding(
             padding: const EdgeInsets.all(4),
-            child: cockpit.TabBar(
+            child: TabBar(
               key: const ValueKey('acktier-policy-tabs'),
               controller: _tabs,
               isScrollable: true,
-              tabAlignment: cockpit.TabAlignment.start,
+              tabAlignment: TabAlignment.start,
               labelPadding: const EdgeInsets.symmetric(horizontal: 12),
               labelStyle: Theme.of(context).textTheme.labelMedium
                   ?.copyWith(fontSize: 13),
               labelColor: t.buttonText,
               unselectedLabelColor: t.text,
-              indicatorSize: cockpit.TabBarIndicatorSize.tab,
+              indicatorSize: TabBarIndicatorSize.tab,
               dividerHeight: 0,
               indicator: BoxDecoration(
                 color: t.buttonPrimary,
@@ -405,7 +405,7 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel>
               },
               tabs: [
                 for (final label in labels)
-                  cockpit.Tab(height: t.controlHeight(28), text: label),
+                  Tab(height: t.controlHeight(28), text: label),
               ],
             ),
           ),

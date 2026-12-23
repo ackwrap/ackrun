@@ -3,9 +3,8 @@ import 'dart:convert';
 
 import 'package:acktier_app/acktier.dart' as tier;
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart' as cockpit;
+import 'package:material_ui/material_ui.dart';
 
 import '../../ackwrap_api.dart' show ApiException;
 import '../../acktier_api.dart';
@@ -64,12 +63,15 @@ class AckTierPage extends StatelessWidget {
     if (_ackTierCompact(context)) {
       text = text.copyWith(bodySmall: text.bodySmall?.copyWith(fontSize: 10.5));
     }
-    return cockpit.Theme(
-      data: baseTheme.copyWith(textTheme: text),
+    final extensions = Map<Object, ThemeExtension<dynamic>>.from(
+      baseTheme.extensions,
+    )..[AckwrapTokens] = tokens;
+    return Theme(
+      data: baseTheme.copyWith(textTheme: text, extensions: extensions.values),
       child: tier.CockpitCardSurface(
         builder: tokens.glass ? _meshGlassCard : null,
-        child: cockpit.ScaffoldMessenger(
-          child: cockpit.Scaffold(
+        child: ScaffoldMessenger(
+          child: Scaffold(
             backgroundColor: Colors.transparent,
             body: _AckTierLocalWorkbench(
               key: ObjectKey(api),

@@ -1,6 +1,7 @@
 analyzer:
   exclude:
     - build/**
+    - lib/l10n/generated/**
     - windows/**
     - macos/**
     - linux/**

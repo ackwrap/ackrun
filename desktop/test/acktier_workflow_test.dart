@@ -9,10 +9,9 @@ import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/acktier/acktier_files.dart';
 import 'package:ackwrap_desktop/ui/acktier/acktier_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' as cockpit;
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -652,9 +651,9 @@ void main() {
         await tester.pump();
         expect(find.text('#2'), findsOneWidget);
         expect(find.text('#1'), findsNothing);
-        final move = tester.widgetList<cockpit.IconButton>(
+        final move = tester.widgetList<IconButton>(
           find.byWidgetPredicate(
-            (w) => w is cockpit.IconButton && w.tooltip == '清空搜索后可调整顺序',
+            (w) => w is IconButton && w.tooltip == '清空搜索后可调整顺序',
           ),
         );
         expect(move, hasLength(2));
@@ -662,7 +661,7 @@ void main() {
         await _tap(tester, find.byTooltip('编辑 ACL 规则'));
         _expectNoExit();
         await _tap(tester, find.text('运维 SSH/HTTPS'));
-        await _tap(tester, find.byType(cockpit.FilledButton).last);
+        await _tap(tester, find.byType(FilledButton).last);
         await tester.enterText(search, '');
         await tester.pump();
         expect(fixture.savedAcl, isNull);
@@ -741,7 +740,7 @@ void main() {
           find
               .descendant(
                 of: find.byType(tier.StudioAclTab),
-                matching: find.byIcon(cockpit.Icons.copy_rounded),
+                matching: find.byIcon(Icons.copy_rounded),
               )
               .first,
         );
@@ -974,7 +973,7 @@ void main() {
           strings.ackTierServerUrl,
           'https://mesh.example.test',
         );
-        await _tap(tester, find.widgetWithText(cockpit.ListTile, 'HY2'));
+        await _tap(tester, find.widgetWithText(ListTile, 'HY2'));
         await _tap(tester, find.text('Save transport protocols'));
         await _wait(tester, find.text('Saved for the next node start.'));
         expect(fixture.savedServerUrl, isEmpty);
@@ -1099,7 +1098,7 @@ void main() {
       await _wait(tester, find.byType(tier.CockpitField));
       final field = find.byType(tier.CockpitField).first;
       Color fill() =>
-          cockpit.Theme.of(tester.element(field))
+          Theme.of(tester.element(field))
               .inputDecorationTheme
               .fillColor!;
       expect(fill().a, lessThan(1));
@@ -2057,7 +2056,7 @@ Future<void> _policyTab(WidgetTester tester, String label) => _tap(
   find.descendant(
     of: find.byKey(const ValueKey('acktier-policy-tabs')),
     matching: find.byWidgetPredicate(
-      (w) => w is cockpit.Tab && w.text!.startsWith(label),
+      (w) => w is Tab && w.text!.startsWith(label),
     ),
   ),
 );

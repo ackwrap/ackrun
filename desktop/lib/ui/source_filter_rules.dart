@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../source_filter_rules_api.dart';
 import 'source_filter_rule_dialog.dart';

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 final _suffix = RegExp(
   r'(?:节点|節點|流媒[体體]|串流|\s+(?:nodes?|proxies|streaming))$',

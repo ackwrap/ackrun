@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:ackwrap_desktop/dashboard_probe_api.dart';
 import 'package:ackwrap_desktop/desktop_app.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
