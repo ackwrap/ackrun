@@ -8,7 +8,8 @@ import {
   RefreshCw,
   Rocket,
 } from "lucide-vue-next";
-import { api } from "@/services/api";
+import { api, ApiRequestError } from "@/services/api";
+import { monitorInstall } from "./appUpdateMonitor";
 import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type { AppUpdateInstallStatus, AppUpdateStatus } from "@/services/types";
 import Button from "@/components/ui/Button.vue";
@@ -34,8 +35,7 @@ const checked = ref(false);
 const installing = ref(false);
 const confirmOpen = ref(false);
 const checkError = ref("");
-let installPollTimer: number | undefined;
-let installPollGeneration = 0;
+let stopMonitoring: (() => void) | undefined;
 let disposed = false;
 const delayed = ref(false);
 let delayTimer: number | undefined;
@@ -136,7 +136,7 @@ async function checkUpdate() {
     if (disposed) return;
     status.value = value;
     checked.value = true;
-    if (value.updating) startInstallPolling(installPollGeneration);
+    if (value.updating) observeInstall();
   } catch (cause: any) {
     if (disposed) return;
     checked.value = true;
@@ -147,7 +147,7 @@ async function checkUpdate() {
   }
 }
 
-async function installUpdate() {
+function installUpdate() {
   if (
     busy.value ||
     props.disabled ||
@@ -157,7 +157,6 @@ async function installUpdate() {
   )
     return;
   confirmOpen.value = false;
-  installing.value = true;
   checkError.value = "";
   if (status.value) {
     status.value = {
@@ -167,54 +166,51 @@ async function installUpdate() {
       install_log: undefined,
     };
   }
-  const generation = ++installPollGeneration;
-  startInstallPolling(generation);
-  try {
-    const result = await api.installAppUpdate();
-    if (generation !== installPollGeneration) return;
-    stopInstallPolling();
-    emit("notify", result.message, "info");
-    await waitForInstalledVersion(result.version, generation);
-  } catch (cause: any) {
-    if (generation !== installPollGeneration) return;
-    stopInstallPolling();
-    try {
-      const current = await api.getAppUpdateInstallStatus();
-      if (generation !== installPollGeneration) return;
-      applyInstallStatus(current);
-    } catch {
-      // Keep the original install error when the API is unavailable.
-    }
-    installing.value = false;
-    if (status.value?.updating) {
-      startInstallPolling(generation);
-      emit("notify", translate("后端仍在安装更新，请等待结果"), "info");
-    } else {
-      const detail = status.value?.update_error || cause.message;
-      if (status.value)
-        status.value = { ...status.value, update_error: detail };
-      emit("notify", translate("安装更新失败: {0}", detail), "error");
-    }
-  }
+  observeInstall(true);
 }
 
-function startInstallPolling(generation: number) {
-  stopInstallPolling();
-  installPollTimer = window.setInterval(async () => {
-    if (generation !== installPollGeneration) {
-      stopInstallPolling();
-      return;
-    }
-    try {
-      const current = await api.getAppUpdateInstallStatus();
-      if (generation === installPollGeneration) {
-        applyInstallStatus(current);
-        if (!current.updating && !installing.value) stopInstallPolling();
+function observeInstall(submit = false) {
+  if (!status.value || stopMonitoring) return;
+  installing.value = true;
+  const { current_version, latest_version } = status.value;
+  stopMonitoring = monitorInstall({
+    initial: current_version,
+    target: latest_version,
+    mobile: isMobileTarget.value,
+    submit: submit ? () => api.installAppUpdate() : undefined,
+    rejected: (error) =>
+      error instanceof ApiRequestError &&
+      error.code !== "APP_UPDATE_IN_PROGRESS" &&
+      (error.code.startsWith("APP_UPDATE_") ||
+        (error.status >= 400 && error.status < 500)),
+    read: (signal) => api.getAppUpdateInstallStatus(signal),
+    progress: applyInstallStatus,
+    accepted: (message) => emit("notify", message, "info"),
+    finish(result) {
+      stopMonitoring = undefined;
+      installing.value = false;
+      if (result.kind === "installed") {
+        window.location.reload();
+        return;
       }
-    } catch {
-      // Dependency installation and service restart may briefly interrupt the API.
-    }
-  }, 3000);
+      if (result.kind === "failed") {
+        if (status.value) {
+          status.value = {
+            ...status.value,
+            updating: false,
+            update_error: result.message,
+          };
+        }
+        emit("notify", translate("安装更新失败: {0}", result.message), "error");
+        return;
+      }
+      const message = translate(
+        "安装包已校验并调起系统安装器，请在系统弹窗或安装权限设置中确认完成更新。",
+      );
+      if (status.value) status.value = { ...status.value, message };
+      emit("notify", message, "info");
+    },
+  });
 }
 
 function applyInstallStatus(current: AppUpdateInstallStatus) {
@@ -239,62 +235,6 @@ function applyInstallStatus(current: AppUpdateInstallStatus) {
   };
 }
 
-function stopInstallPolling() {
-  if (installPollTimer === undefined) return;
-  window.clearInterval(installPollTimer);
-  installPollTimer = undefined;
-}
-
-async function waitForInstalledVersion(version: string, generation: number) {
-  const deadline = Date.now() + 90000;
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => window.setTimeout(resolve, 3000));
-    if (generation !== installPollGeneration) return;
-    try {
-      const current = await api.getAppUpdateInstallStatus();
-      if (generation !== installPollGeneration) return;
-      applyInstallStatus(current);
-      if (current.update_error) {
-        installing.value = false;
-        emit(
-          "notify",
-          translate("安装更新失败: {0}", current.update_error),
-          "error",
-        );
-        return;
-      }
-      if (!current.updating && current.current_version === version) {
-        window.location.reload();
-        return;
-      }
-      if (!current.updating && isMobileTarget.value) {
-        installing.value = false;
-        const handoffNotice = translate(
-          "安装包已校验并调起系统安装器，请在系统弹窗或安装权限设置中确认完成更新。",
-        );
-        if (status.value) {
-          status.value = {
-            ...status.value,
-            message: handoffNotice,
-          };
-        }
-        emit("notify", handoffNotice, "info");
-        return;
-      }
-    } catch {
-      // The management API is expected to be briefly unavailable while opkg runs.
-    }
-  }
-  if (generation !== installPollGeneration) return;
-  installing.value = false;
-  if (status.value?.updating) startInstallPolling(generation);
-  emit(
-    "notify",
-    translate("尚未确认新版本已启动，请稍后手动刷新页面查看版本"),
-    "info",
-  );
-}
-
 onMounted(async () => {
   if (props.compact) {
     await checkUpdate();
@@ -306,7 +246,7 @@ onMounted(async () => {
     const value = await api.getAppUpdateInstallStatus();
     if (disposed) return;
     applyInstallStatus(value);
-    if (value.updating) startInstallPolling(installPollGeneration);
+    if (value.updating) observeInstall();
   } catch {
     // A manual update check will surface API errors.
   }
@@ -314,8 +254,7 @@ onMounted(async () => {
 onUnmounted(() => {
   disposed = true;
   window.clearTimeout(delayTimer);
-  installPollGeneration++;
-  stopInstallPolling();
+  stopMonitoring?.();
   emit("busy", false);
 });
 </script>
@@ -410,7 +349,7 @@ onUnmounted(() => {
             status?.update_error ||
             (delayed
               ? translate(
-                  "安装时间较长，尚未确认结果。可稍后在更新设置中查看进度。",
+                  "安装时间较长，正在等待服务返回结果。确认新版本启动后，页面会自动刷新。",
                 )
               : status?.message)
           }}

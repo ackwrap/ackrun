@@ -277,8 +277,8 @@ const english: Record<string, string> = {
   "检查并更新所连接服务的版本。": "Check for updates to the connected service.",
   "面板、后台服务和内嵌 sing-box 随桌面安装包一起更新。":
     "The desktop package updates the panel, background service and embedded sing-box together.",
-  "安装时间较长，尚未确认结果。可稍后在更新设置中查看进度。":
-    "Installation is taking longer than expected. Check progress later in Update settings.",
+  "安装时间较长，正在等待服务返回结果。确认新版本启动后，页面会自动刷新。":
+    "Waiting for the service to confirm the update. This page will refresh when the new version starts.",
   "WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。":
     "WebUI, backend and embedded sing-box are updated with the same OpenWrt IPK.",
   "客户端、后端和内嵌 sing-box 随同一个移动端安装包更新。":
@@ -983,8 +983,6 @@ const english: Record<string, string> = {
   尚未发布: "Not yet published",
   尚未更新: "Not updated",
   尚未检查: "Not yet inspected",
-  "尚未确认新版本已启动，请稍后手动刷新页面查看版本":
-    "New version is not confirmed yet. Please update page manually later to see version",
   尚未选择节点: "No node selected",
   展开: "Expand",
   展开侧栏: "Expand Sidebar",

@@ -171,7 +171,7 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	if asset == nil {
 		return nil, fmt.Errorf("%w: release asset %s not found", ErrAppUpdateUnsupported, status.AssetName)
 	}
-	svc.appendInstallLog(fmt.Sprintf("Ready to update to v %s", release.Version))
+	svc.appendInstallLog("Preparing to install v" + release.Version)
 
 	settings, err := svc.store.GetUpdateSettings()
 	if err != nil {
@@ -180,6 +180,10 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	attempts, err := buildAppUpdateDownloadAttempts(settings, asset.DownloadURL)
 	if err != nil {
 		return nil, err
+	}
+	transport := svc.updateTransport()
+	for _, attempt := range attempts {
+		attempt.client.Transport = transport
 	}
 	if mobileInstall {
 		if err := svc.startAndroidUpdate(attempts, *asset, release.Version); err != nil {
@@ -219,7 +223,7 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	}()
 
 	svc.broadcast("downloading", 0, "")
-	svc.appendInstallLog("Start Downloading" + asset.Name)
+	svc.appendInstallLog("Downloading " + asset.Name)
 	logging.Info("app_update.download", "downloading %s through configured update proxy", asset.Name)
 	if err := downloadAppUpdateAsset(ctx, attempts, stagedPath, *asset); err != nil {
 		return nil, err
@@ -338,7 +342,9 @@ func (svc *AppUpdateService) check(ctx context.Context) (*model.AppUpdateStatus,
 		url:  svc.releaseAPIURL,
 		client: &http.Client{
 			Timeout:   60 * time.Second,
-			Transport: directHTTPTransport(),
+			Transport: svc.updateTransport(),
+			// Never delegate release metadata or package digests to a mirror.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}}
 	release, err := fetchLatestAppRelease(ctx, attempts)

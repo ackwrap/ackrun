@@ -121,6 +121,57 @@ func TestAppUpdateStatusUsesOpenWrtFilenameAndDigest(t *testing.T) {
 	}
 }
 
+func TestAppUpdateRejectsReleaseMetadataRedirect(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/latest" {
+			t.Error("release metadata redirected away from the official endpoint")
+			return
+		}
+		http.Redirect(w, r, "/mirror", http.StatusFound)
+	}))
+	defer server.Close()
+	svc := &AppUpdateService{releaseAPIURL: server.URL + "/latest"}
+	if _, _, err := svc.check(context.Background()); err == nil || !strings.Contains(err.Error(), "302") {
+		t.Fatalf("expected refused metadata redirect, got %v", err)
+	}
+}
+
+func TestOpenWrtUpdateDownloadLogAndFailure(t *testing.T) {
+	before := buildinfo.Version
+	buildinfo.Version = "1.6.3"
+	t.Cleanup(func() { buildinfo.Version = before })
+	p := paths.ForDataDir(t.TempDir())
+	db := openTestStore(t)
+	if err := db.SetUpdateSettings(&model.UpdateSettings{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewAppUpdateService(db, p, nil, nil)
+	svc.goos, svc.goarch = "linux", "amd64"
+	svc.openWrtReleasePath = filepath.Join(p.DataDir, "openwrt_release")
+	if err := os.WriteFile(svc.openWrtReleasePath, []byte("DISTRIB_ID='OpenWrt'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	svc.lookPath = func(name string) (string, error) { return "/fixture/" + name, nil }
+	svc.launchInstaller = func(string) error { t.Fatal("unexpected installer launch"); return nil }
+	const name = "ackwrap_1.6.4-1_x86_64.ipk"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/latest" {
+			fmt.Fprintf(w, `{"tag_name":"v1.6.4","assets":[{"name":"%s","size":10,"digest":"sha256:%s","browser_download_url":"http://%s/package"}]}`, name, strings.Repeat("a", 64), r.Host)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	svc.releaseAPIURL = server.URL + "/latest"
+	if _, err := svc.Install(context.Background()); err == nil {
+		t.Fatal("expected download failure")
+	}
+	status := svc.InstallStatus()
+	if status.Updating || status.UpdateError == "" || !strings.Contains(status.InstallLog, "Preparing to install v1.6.4") || !strings.Contains(status.InstallLog, "Downloading "+name) {
+		t.Fatalf("unexpected update status: %+v", status)
+	}
+}
+
 func TestDownloadAppUpdateAssetVerifiesDigest(t *testing.T) {
 	content := []byte("verified update package")
 	digest := sha256.Sum256(content)
