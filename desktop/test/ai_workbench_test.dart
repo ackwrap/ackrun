@@ -3503,6 +3503,8 @@ void main() {
   testWidgets(
     'Backend local_agents_scan and preview populate remote/Linux OpenCode DB sessions',
     (tester) async {
+      final home = Directory.systemTemp.createTempSync('ackwrap_opencode_db_');
+      addTearDown(() => home.deleteSync(recursive: true));
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final previewCalls = <Map<String, dynamic>>[];
       final status = <String, dynamic>{
@@ -3578,7 +3580,12 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: ackwrapTheme(Brightness.dark),
-          home: Scaffold(body: AiWorkbenchPage(call: call)),
+          home: Scaffold(
+            body: AiWorkbenchPage(
+              call: call,
+              clientIntegrator: AiClientIntegrator(homeDirectoryOverride: home),
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
