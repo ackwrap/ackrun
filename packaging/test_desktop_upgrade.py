@@ -20,7 +20,12 @@ sleep() { :; }
 id() { [ "$1" = -nu ] && [ "$2" = 1000 ] && echo testuser; }
 timeout() { record "$@"; [ ! -e launch_failure ]; }
 mock_signal() { record panel "$2"; rm -f tray proc/777/exe; }
-ps() { if [ -f tray ]; then echo "777 ./Applications/Ackwrap.app/Contents/MacOS/Ackwrap"; fi; }
+ps() {
+  if [ -f tray ]; then
+    case "$*" in *uid=*) owner=1000 ;; *) owner=777 ;; esac
+    echo "$owner ./Applications/Ackwrap.app/Contents/MacOS/Ackwrap"
+  fi
+}
 systemctl() {
   case "$1" in
     is-active) [ -e active ] ;;
@@ -124,7 +129,7 @@ class UpgradeTests(unittest.TestCase):
                 item.chmod(0o755)
             if running and not fresh:
                 (root / "active").touch()
-            if not fresh:
+            if not fresh and panel_open:
                 (root / "tray").touch()
             if package != "pkg":
                 for pid in (777, 888):
@@ -161,6 +166,16 @@ class UpgradeTests(unittest.TestCase):
                 self.assertEqual(item.read_text(), "old" if fail or abort or incomplete else "new")
             self.assertEqual((root / "active").exists(), running if fail or abort or incomplete else True)
             self.assertFalse(backup.exists())
+            if package == "pkg":
+                calls = (root / "commands").read_text().splitlines()
+                launches = [call for call in calls if call.startswith("asuser ")]
+                if panel_open and not (fresh or fail or incomplete or abort):
+                    self.assertEqual(launches, [
+                        "asuser 1000 ./usr/bin/sudo -n -H -u #1000 -- ./usr/bin/open ./Applications/Ackwrap.app"
+                    ])
+                    self.assertLess(calls.index("start"), calls.index(launches[0]))
+                else:
+                    self.assertEqual(launches, [])
             if package != "pkg":
                 self.assertTrue((root / "proc/888/exe").exists())
                 calls = (root / "commands").read_text().splitlines()
@@ -185,6 +200,9 @@ class UpgradeTests(unittest.TestCase):
         for package in ("deb", "rpm", "pkg"):
             with self.subTest(package=package):
                 self.check(package, fresh=True)
+
+    def test_closed_macos_panel_stays_closed(self):
+        self.check("pkg", panel_open=False)
 
     def test_upgrade(self):
         for package in ("deb", "rpm", "pkg"):

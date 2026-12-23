@@ -44,6 +44,10 @@ func stopInstalledWindowsPanels() error {
 }
 
 func stopPanelsIn(root string) error {
+	return stopPanelsWithOps(root, defaultWindowsPanelOps)
+}
+
+func stopPanelsWithOps(root string, ops windowsPanelProcessOps) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return err
@@ -54,7 +58,7 @@ func stopPanelsIn(root string) error {
 	err = windows.Process32First(snapshot, &entry)
 	for err == nil {
 		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), panelExecutable) {
-			if err := stopWindowsPanel(root, entry.ProcessID); err != nil {
+			if err := stopWindowsPanelWithOps(root, entry.ProcessID, ops); err != nil {
 				return fmt.Errorf("close desktop panel (PID %d): %w", entry.ProcessID, err)
 			}
 		}
@@ -85,6 +89,7 @@ var quitPanelWindow = windows.NewCallback(func(hwnd windows.HWND, target *uint32
 })
 
 type windowsPanelProcessOps struct {
+	beforeQuit  func(uint32)
 	openProcess func(desiredAccess uint32, inheritHandle bool, pid uint32) (windows.Handle, error)
 	closeHandle func(windows.Handle) error
 	imageName   func(windows.Handle) (string, error)
@@ -109,10 +114,6 @@ var defaultWindowsPanelOps = windowsPanelProcessOps{
 	},
 	waitExit:  windows.WaitForSingleObject,
 	terminate: windows.TerminateProcess,
-}
-
-func stopWindowsPanel(root string, pid uint32) error {
-	return stopWindowsPanelWithOps(root, pid, defaultWindowsPanelOps)
 }
 
 func stopWindowsPanelWithOps(root string, pid uint32, ops windowsPanelProcessOps) error {
@@ -147,6 +148,9 @@ func stopWindowsPanelWithOps(root string, pid uint32, ops windowsPanelProcessOps
 	// An installer in the service session may have no interactive desktop.
 	// A failed window enumeration does not establish whether the verified
 	// panel is still alive. Keep the same wait and pinned-process checks.
+	if ops.beforeQuit != nil {
+		ops.beforeQuit(pid)
+	}
 	quitErr := ops.requestQuit(pid)
 	// The workbench close timer allows 12 seconds. Older panels do not
 	// implement the quit message, and other sessions have separate desktops.

@@ -180,6 +180,7 @@ begin
   DriverSaved := False;
   DriverInstalled := False;
   PanelSaved := False;
+  PanelSessions := '';
   StartedNew := False;
   try
     try
@@ -267,6 +268,11 @@ begin
     Error := GetExceptionMessage;
   end;
   UnlockPanels();
+  if WizardSilent and (PanelSessions <> '') then
+  begin
+    if ServiceCommand('service-reopen-panels ' + PanelSessions) <> '' then
+      Log('Could not reopen the Ackwrap panel. Open it from the Start menu.');
+  end;
   if Error <> '' then
   begin
     Log(Error);

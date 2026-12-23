@@ -15,18 +15,24 @@ linux_panel_users() {
 }
 
 reopen_linux_panels() {
-  [ -n "$1" ] && [ -x "$executable" ] && [ -S /run/ackwrap-panel/management.sock ] || return 0
+  [ -n "$1" ] || return 0
+  [ -x "$executable" ] && [ -S /run/ackwrap-panel/management.sock ] || return 1
+  reopen_failed=0
   running=$(linux_panel_users)
   for uid in $1; do
     case "$uid" in ''|0*|*[!0-9]*) continue ;; esac
     if printf '%s\n' "$running" | grep -Fxq "$uid"; then continue; fi
-    [ -S "/run/user/$uid/bus" ] && [ -f "/run/ackwrap-panel/$uid.json" ] || continue
-    user=$(id -nu "$uid" 2>/dev/null) || continue
+    if ! [ -S "/run/user/$uid/bus" ] || ! [ -f "/run/ackwrap-panel/$uid.json" ]; then
+      reopen_failed=1
+      continue
+    fi
+    user=$(id -nu "$uid" 2>/dev/null) || { reopen_failed=1; continue; }
     # The user manager supplies the graphical session and keeps the panel
     # alive after the installer unit exits. Never start the GUI as root.
     if ! timeout 10s systemd-run --user --machine="$user@.host" --quiet --collect \
         -- "$executable" --managed-service >/dev/null 2>&1; then
-      echo "Could not reopen the Ackwrap panel. Open it from the application menu." >&2
+      reopen_failed=1
     fi
   done
+  return "$reopen_failed"
 }

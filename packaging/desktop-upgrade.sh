@@ -100,7 +100,10 @@ prepare_upgrade() {
   trap 'rm -rf "$backup"' EXIT
   with_package_files save_files
   # Manual upgrades and older updaters leave the relaunch to this package.
-  if [ "$package_format" != pkg ] && [ "${ACKWRAP_UPDATER_REOPENS_PANEL:-}" != 1 ]; then
+  if [ "$package_format" = pkg ]; then
+    ps -ax -o uid=,comm= | awk -v image="$executable" '$1 ~ /^[1-9][0-9]*$/ && $2 == image {print $1}' |
+      sort -u > "$backup/panel-users"
+  elif [ "${ACKWRAP_UPDATER_REOPENS_PANEL:-}" != 1 ]; then
     linux_panel_users > "$backup/panel-users"
   fi
   close_panels
@@ -195,7 +198,8 @@ configure_linux() {
       sleep 1
     done
     if upgrade_pending && [ -s "$backup/panel-users" ]; then
-      reopen_linux_panels "$(cat "$backup/panel-users")"
+      reopen_linux_panels "$(cat "$backup/panel-users")" ||
+        echo "Could not reopen the Ackwrap panel. Open it from the application menu." >&2
     fi
   fi
   finish_configuration

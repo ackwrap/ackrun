@@ -43,6 +43,16 @@ while [ "$attempt" -lt 30 ]; do
     lsof -nP -a -p "$pid" -iTCP:18080 -sTCP:LISTEN >/dev/null 2>&1 &&
     [ "$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' \
       --max-time 2 http://127.0.0.1:18080/api/v1/runtime)" = 401 ]; then
+    # Restore only the users who had the installed GUI open. A GUI failure
+    # must not roll back a working service or grant a new account access.
+    if upgrade_pending && [ -s "$backup/panel-users" ]; then
+      while IFS= read -r owner; do
+        valid_uid "$owner" || continue
+        if ! launchctl asuser "$owner" /usr/bin/sudo -n -H -u "#$owner" -- /usr/bin/open "$panel"; then
+          echo "Could not reopen the Ackwrap panel. Open it from Applications." >&2
+        fi
+      done < "$backup/panel-users"
+    fi
     finish_configuration
     exit 0
   fi

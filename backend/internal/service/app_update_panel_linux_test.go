@@ -25,11 +25,12 @@ install_fixture() {
   rm -f proc/123/exe proc/124/exe
   case "$1" in
     failure) return 3 ;;
+    missing_bus) rm -f run/user/1000/bus ;;
     reopened) ln usr/lib/ackwrap/panel/ackwrap_desktop proc/123/exe ;;
   esac
 }
 `
-	for _, mode := range []string{"success", "failure", "reopened"} {
+	for _, mode := range []string{"success", "failure", "reopened", "missing_bus"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			write := func(name, content string) {
@@ -58,6 +59,10 @@ install_fixture() {
 			cmd.Dir = dir
 			if output, err := cmd.CombinedOutput(); (err != nil) != (mode == "failure") {
 				t.Fatalf("installer: %v %s", err, output)
+			}
+			log, err := os.ReadFile(filepath.Join(dir, "log"))
+			if err != nil || strings.Contains(string(log), "Could not reopen") != (mode == "missing_bus") {
+				t.Fatalf("unexpected relaunch diagnostics: %q, %v", log, err)
 			}
 			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
 			want := ""

@@ -30,7 +30,9 @@ finish() {
   fi
   rm -f "$package" "$lock" "$script"
   if [ "$status" -eq 0 ] && [ -n "$panel_users" ]; then
-    reopen_linux_panels "$panel_users"
+    if ! reopen_linux_panels "$panel_users"; then
+      stamp "Could not reopen the Ackwrap panel. Open it from the application menu."
+    fi
   fi
   if [ "$(uname -s)" = Darwin ]; then
     launchctl remove "com.ackwrap.$(basename "$script" .sh)" || :

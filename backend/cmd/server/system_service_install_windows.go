@@ -14,6 +14,9 @@ import (
 )
 
 func manageSystemService(action string) error {
+	if action == "service-reopen-panels" {
+		return reopenPanels(os.Args[2])
+	}
 	if action == "service-cleanup-panels" {
 		return cleanupInstalledPanels()
 	}

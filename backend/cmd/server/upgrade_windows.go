@@ -39,11 +39,19 @@ func prepareWindowsUpgrade(service *mgr.Service) error {
 			return err
 		}
 	}
-	if err := stopPanelsIn(root); err != nil {
+	ops := defaultWindowsPanelOps
+	sessions := make(panelSessions)
+	if systemInstaller() {
+		ops.beforeQuit = sessions.remember
+	}
+	if err := stopPanelsWithOps(root, ops); err != nil {
 		return fmt.Errorf("close installed panels: %w", err)
 	}
 	// Report this before stopping so Setup can recover from a stop timeout.
 	fmt.Println(state)
+	if len(sessions) > 0 {
+		fmt.Println(sessions.encode())
+	}
 	if service != nil {
 		return stopWindowsService(service)
 	}
