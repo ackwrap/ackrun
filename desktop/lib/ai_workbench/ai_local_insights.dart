@@ -171,11 +171,13 @@ class LocalInsights {
       }
       if (e.partial ||
           e.sharedStore ||
+          !e.hasTitle ||
           e.projectPath.isEmpty ||
           e.title.trim().length < 6 ||
           e.title == e.sessionId ||
           e.turns == 0 ||
-          e.updatedAtMs <= 0) {
+          e.updatedAtMs <= 0 ||
+          e.updatedAtMs > time.millisecondsSinceEpoch) {
         continue;
       }
       final key = group(e);
@@ -222,6 +224,7 @@ class LocalInsights {
             e.toolCalls == 0)
           LocalSignal.empty,
         if (standalone &&
+            e.hasTitle &&
             e.turns > 0 &&
             (newest[group(e)] ?? 0) > e.updatedAtMs)
           LocalSignal.duplicate,

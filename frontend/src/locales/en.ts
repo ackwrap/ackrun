@@ -142,6 +142,9 @@ const english: Record<string, string> = {
   "DNS 设置已保存，重新生成并应用配置后生效":
     "DNS settings saved, regenerated and applied configuration effective",
   "DNS 配置有变化": "DNS configuration changed",
+  "DNS 条目已更改或删除，操作已取消。请重新打开核对。": "The DNS entry changed or was deleted. Reopen it and check the latest settings.",
+  "DNS 设置已在其他页面更改，未保存。请重新加载后核对。": "DNS settings changed elsewhere. Reload and review them before saving.",
+  "DNS 全局设置不完整，已停止保存。": "The DNS settings are incomplete. Saving is disabled.",
   "FakeIP：未命中显式规则的 A/AAAA 查询返回虚拟地址，域名关联更明确；其他查询经过 DNS Final。":
     "FakeIP: The A/AAAaA query for the open default rule returns to the virtual address and the domain name is more clearly associated; other queries are via DNS Financial.",
   "GEO 规则": "GEO Rules",
@@ -259,7 +262,8 @@ const english: Record<string, string> = {
   "SSH 工作台": "SSH Workbench",
   "SSH 工作台连接失败": "SSH Workstation Connection Failed",
   "SSH 终端发生错误": "Error at SSH Terminal",
-  "SSH 连接测试失败：{0}": "Could not close temporary folder:{0}",
+  "SSH 连接测试失败：{0}": "SSH connection test failed: {0}",
+  "地址隐藏设置与主机列表不一致，请重新加载。": "Address visibility changed while loading hosts. Reload to try again.",
   "STUN 配置有变化": "Change in STUN configuration",
   "SagerNet（默认）": "SagerNet (default)",
   "Streamable HTTP 地址": "Streamable HTTP Address",
@@ -807,6 +811,7 @@ const english: Record<string, string> = {
   启动本机组网: "Start local networking",
   启动核心: "Start Core",
   启动组网: "Start networking",
+  "启动已保存的 P2P 网络": "Resume saved P2P network",
   启动组网参数: "Network startup settings",
   提交入网申请: "Submit join request",
   "提交中…": "Submitting…",
@@ -2008,6 +2013,7 @@ const english: Record<string, string> = {
     "Rule sharing codes have been copied and there are {0} custom rules.",
   "规则删除失败: {0}": "Failed to delete the rule: {0}",
   "规则加载失败: {0}": "Failed to load rules: {0}",
+  "规则已更改或删除，操作已取消。请重新打开规则核对。": "The rule changed or was deleted. Reopen it and check the latest settings.",
   规则名称: "Rule name",
   "规则导入失败: {0}": "Rule import failed: {0}",
   "规则导入完成：新增 {0}，更新 {1}":
@@ -2015,6 +2021,7 @@ const english: Record<string, string> = {
   "规则已从草稿中删除，当前核心不受影响":
     "The rules have been deleted from the draft and the core is not affected at present",
   "规则排序失败: {0}": "Failed to reorder rules: {0}",
+  "列表已更改，已取消排序。请核对最新顺序。": "The list changed. Reordering was cancelled. Check the latest order.",
   规则操作: "Rule Operation",
   "规则状态更新失败: {0}": "Rule status update failed: {0}",
   规则管理: "Routing rules",

@@ -20,6 +20,7 @@ class AiLocalSessionEntry {
     required this.client,
     required this.sessionId,
     required this.title,
+    this.hasTitle = true,
     required this.projectName,
     required this.updatedAtMs,
     required this.filePath,
@@ -74,6 +75,7 @@ class AiLocalSessionEntry {
       client: (map['client'] as String? ?? '').trim(),
       sessionId: (map['session_id'] as String? ?? '').trim(),
       title: title.isEmpty ? untitled : title,
+      hasTitle: title.isNotEmpty,
       projectName: (map['project_name'] as String? ?? '').trim(),
       projectPath: (map['project_path'] as String? ?? '').trim(),
       gitBranch: (map['git_branch'] as String? ?? '').trim(),
@@ -88,8 +90,8 @@ class AiLocalSessionEntry {
       costKnown: map['cost_known'] == true,
       turns: _intField(map['turns']),
       toolCalls: _intField(map['tool_calls']),
-      startedAtMs: _intField(map['started_at_ms']),
-      updatedAtMs: _intField(map['updated_at_ms']),
+      startedAtMs: _timestampField(map['started_at_ms']),
+      updatedAtMs: _timestampField(map['updated_at_ms']),
       filePath: (map['file_path'] as String? ?? '').trim(),
       previewMessages: msgs,
       fromBackend: !localReport,
@@ -102,7 +104,7 @@ class AiLocalSessionEntry {
       contextWindow: _intField(map['context_window']),
       lastInput: _intField(map['last_input']),
       peakInput: _intField(map['peak_input']),
-      peakAtMs: _intField(map['peak_at_ms']),
+      peakAtMs: _timestampField(map['peak_at_ms']),
       repeatedTools: _intField(map['repeated_tools']),
       compactions: _intField(map['compactions']),
       recentInputs: [
@@ -130,6 +132,7 @@ class AiLocalSessionEntry {
   final String client;
   final String sessionId;
   final String title;
+  final bool hasTitle;
   final String projectName;
   final int updatedAtMs;
   final String filePath;
@@ -397,10 +400,17 @@ int _intField(Object? v) {
   return 0;
 }
 
+// Invalid millisecond values must not break the entire local report.
+int _timestampField(Object? raw) {
+  if (raw is! num || !raw.isFinite || raw <= 0 || raw > 8640000000000000) {
+    return 0;
+  }
+  return raw.toInt();
+}
+
 int _parseTimestampMs(Object? raw) {
-  if (raw is int) return raw > 1000000000000 ? raw : raw * 1000;
   if (raw is num) {
-    final v = raw.toInt();
+    final v = _timestampField(raw);
     return v > 1000000000000 ? v : v * 1000;
   }
   if (raw is String && raw.trim().isNotEmpty) {
@@ -1050,7 +1060,8 @@ AiLocalSessionEntry? _parseSessionFile({
 
   if (id.isEmpty) return null;
   if (title.isEmpty || title == id) title = first;
-  if (title.isEmpty || title == id) title = untitled;
+  final hasTitle = title.isNotEmpty && title != id;
+  if (!hasTitle) title = untitled;
   if (gitBranch.isEmpty && cwd.isNotEmpty) {
     gitBranch = _readGitBranchForDir(cwd, branchCache);
   }
@@ -1076,6 +1087,7 @@ AiLocalSessionEntry? _parseSessionFile({
     client: client,
     sessionId: id,
     title: title,
+    hasTitle: hasTitle,
     projectName: _baseName(cwd),
     projectPath: cwd,
     gitBranch: gitBranch,
@@ -1191,6 +1203,11 @@ AiLocalUsageSummary summarizeLocalSessions(
   DateTime? now,
 }) {
   final clock = now ?? DateTime.now();
+  final endMs = DateTime(
+    clock.year,
+    clock.month,
+    clock.day + 1,
+  ).millisecondsSinceEpoch;
   final cutoffMs = days <= 0
       ? 0
       : DateTime(
@@ -1233,7 +1250,7 @@ AiLocalUsageSummary summarizeLocalSessions(
           ? session.updatedAtMs
           : 0;
       if (at <= 0) undatedTokens += e.totalTokens;
-      if (cutoffMs > 0 && at < cutoffMs) continue;
+      if (days > 0 && (at < cutoffMs || at >= endMs)) continue;
       if (!counted) sessions++;
       counted = true;
       turns += e.turns;

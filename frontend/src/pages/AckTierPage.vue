@@ -138,6 +138,12 @@ async function startWithSavedSettings() {
   if (pending.value || !canStart.value) return;
   let needsConfiguration = false;
   await runAction("start", async () => {
+    // A saved P2P identity takes precedence over a previous center URL,
+    // matching the desktop Start action.
+    if (status.value?.p2p_saved) {
+      await advancedApi.p2pResume();
+      return advancedApi.getAckTierStatus();
+    }
     const [preferences, trustedNode] = await Promise.all([
       getAckTierPreferences(),
       getAckTierTrustedNodeStatus().catch(() => undefined),
@@ -151,10 +157,6 @@ async function startWithSavedSettings() {
     serverURL.value =
       pairedServer || pendingServer || preferences.server_url.trim();
     if (!serverURL.value) {
-      if (status.value?.p2p_saved) {
-        await advancedApi.p2pResume();
-        return advancedApi.getAckTierStatus();
-      }
       needsConfiguration = true;
       return;
     }
@@ -358,7 +360,11 @@ onUnmounted(() => {
               @click="startWithSavedSettings"
             >
               <template #icon><Play :size="13" aria-hidden="true" /></template>
-              {{ translate("启动组网") }}
+              {{
+                status?.p2p_saved
+                  ? translate("启动已保存的 P2P 网络")
+                  : translate("启动组网")
+              }}
             </Button>
           </div>
         </section>

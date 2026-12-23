@@ -1,10 +1,52 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  dnsDefaults,
+  isDnsSettings,
+  sameDnsSettings,
+  sameDnsRow,
   readDnsObject,
   readMatches,
   writeMatches,
 } from "../src/pages/dns/dnsDraft.ts";
+
+test("DNS list comparisons include hidden fields and Hosts addresses", () => {
+  const row = {
+    id: 1,
+    updated_at: 5,
+    options_json: "{}",
+    conditions_json: "{}",
+    addresses: ["192.0.2.10", "2001:db8::10"],
+  };
+  assert.ok(sameDnsRow(row, structuredClone(row)));
+  assert.equal(sameDnsRow(row, undefined), false);
+  for (const change of [
+    { id: 2 },
+    { options_json: '{"tls":{}}' },
+    { conditions_json: '{"domain":["two.test"]}' },
+    { addresses: ["192.0.2.11"] },
+  ])
+    assert.equal(sameDnsRow(row, { ...row, ...change }), false);
+});
+
+test("a full DNS write requires both cards and all untouched fields", () => {
+  assert.ok(isDnsSettings(dnsDefaults));
+  for (const key of Object.keys(dnsDefaults)) {
+    const next = { ...dnsDefaults };
+    delete next[key];
+    assert.equal(isDnsSettings(next), false);
+    assert.equal(sameDnsSettings(dnsDefaults, next), false);
+  }
+  assert.equal(isDnsSettings({ ...dnsDefaults, enabled: "false" }), false);
+  assert.equal(isDnsSettings(null), false);
+  assert.equal(
+    sameDnsSettings(dnsDefaults, {
+      ...dnsDefaults,
+      fakeip_inet4_range: "198.19.0.0/16",
+    }),
+    false,
+  );
+});
 
 test("DNS server options retain nested settings and reject malformed objects", () => {
   const options = {

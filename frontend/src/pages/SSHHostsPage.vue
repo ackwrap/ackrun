@@ -77,6 +77,7 @@ const hosts = ref<SSHHost[]>([]);
 const credentials = ref<SSHCredential[]>([]);
 const exposures = ref<NodeExposure[]>([]);
 const loading = ref(true);
+const loadError = ref("");
 const saving = ref(false);
 const hideHostAddress = ref(false);
 const privacySaving = ref(false);
@@ -139,6 +140,18 @@ function show(text: string, type: "success" | "error" | "info" = "success") {
   messageType.value = type;
 }
 
+function discardHostPresentation() {
+  hosts.value = [];
+  editingHost.value = null;
+  hostFormOpen.value = false;
+  deletingHost.value = null;
+  sharingHosts.value = [];
+  shareOpen.value = false;
+  hostKeyPrompt.value = null;
+  closeHostKey();
+  closeDetails();
+}
+
 async function load() {
   const generation = ++loadGeneration;
   closeHostKey();
@@ -152,6 +165,18 @@ async function load() {
         sshApi.getPrivacySettings(),
       ]);
     if (generation !== loadGeneration || pageUnmounting) return;
+    if (
+      typeof privacy?.hide_host_address !== "boolean" ||
+      !Array.isArray(hostItems) ||
+      hostItems.some(
+        (host) => (host.host_hidden === true) !== privacy.hide_host_address,
+      )
+    ) {
+      throw new Error(translate("地址隐藏设置与主机列表不一致，请重新加载。"));
+    }
+    if (privacy.hide_host_address !== hideHostAddress.value)
+      discardHostPresentation();
+    loadError.value = "";
     hosts.value = hostItems;
     hideHostAddress.value = privacy.hide_host_address;
     const availableHostIDs = new Set(hostItems.map((host) => host.id));
@@ -161,40 +186,43 @@ async function load() {
     credentials.value = credentialItems;
     exposures.value = exposureItems;
   } catch (error) {
-    if (generation === loadGeneration)
-      show(
-        translate("加载 SSH 主机管理数据失败：{0}", errorMessage(error)),
-        "error",
-      );
+    if (generation !== loadGeneration || pageUnmounting) return;
+    discardHostPresentation();
+    loadError.value = translate(
+      "加载 SSH 主机管理数据失败：{0}",
+      errorMessage(error),
+    );
   } finally {
     if (generation === loadGeneration) loading.value = false;
   }
 }
 
 async function toggleAddressPrivacy() {
-  if (privacySaving.value || loading.value || removingTrust.value) return;
-  closeHostKey();
+  if (
+    privacySaving.value ||
+    loading.value ||
+    loadError.value ||
+    removingTrust.value ||
+    testingID.value ||
+    openingShellID.value ||
+    saving.value
+  )
+    return;
+  discardHostPresentation();
   privacySaving.value = true;
   try {
     const settings = await sshApi.updatePrivacySettings({
       hide_host_address: !hideHostAddress.value,
     });
     hideHostAddress.value = settings.hide_host_address;
-    ++loadGeneration;
-    // Discard old presentation data before fetching the newly masked hosts.
-    hosts.value = [];
-    editingHost.value = null;
-    deletingHost.value = null;
-    sharingHosts.value = [];
-    hostKeyPrompt.value = null;
-    closeDetails();
-    await load();
   } catch (error) {
     show(
       translate("保存 SSH 地址隐藏设置失败：{0}", errorMessage(error)),
       "error",
     );
   } finally {
+    // The write may have reached the service even if its response was lost.
+    if (!pageUnmounting) await load();
     privacySaving.value = false;
   }
 }
@@ -602,7 +630,15 @@ onBeforeUnmount(() => {
         >
           <Button
             class="shrink-0 max-sm:!w-8 max-sm:!px-0"
-            :disabled="loading || privacySaving"
+            :disabled="
+              loading ||
+              !!loadError ||
+              privacySaving ||
+              removingTrust ||
+              !!testingID ||
+              !!openingShellID ||
+              saving
+            "
             :loading="privacySaving"
             :aria-pressed="hideHostAddress"
             :aria-label="
@@ -621,6 +657,7 @@ onBeforeUnmount(() => {
           </Button>
           <Button
             v-if="tab === 'hosts'"
+            :disabled="loading || privacySaving || !!loadError"
             @click="
               sharingHosts = [];
               shareOpen = true;
@@ -639,6 +676,7 @@ onBeforeUnmount(() => {
           <Button
             v-if="tab === 'hosts'"
             variant="primary"
+            :disabled="loading || privacySaving || !!loadError"
             @click="openCreateHost"
           >
             <template #icon><Plus :size="14" /></template
@@ -646,6 +684,7 @@ onBeforeUnmount(() => {
           </Button>
           <Button
             v-else-if="tab === 'credentials'"
+            :disabled="loading || privacySaving || !!loadError"
             variant="primary"
             @click="openCreateCredential()"
           >
@@ -657,11 +696,21 @@ onBeforeUnmount(() => {
     </PageHeader>
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
 
+    <div
+      v-if="loadError && tab !== 'mcp'"
+      role="alert"
+      class="flex flex-wrap items-center gap-2 text-sm text-[var(--color-error)]"
+    >
+      <span class="min-w-0 break-words">{{ loadError }}</span>
+      <Button :loading="loading" @click="load">{{
+        translate("重新加载")
+      }}</Button>
+    </div>
     <SSHHostTable
-      v-if="tab === 'hosts'"
+      v-else-if="tab === 'hosts'"
       v-model:selected-ids="selectedHostIDs"
       :hosts="hosts"
-      :loading="loading"
+      :loading="loading || privacySaving"
       :testing-id="testingID"
       :opening-shell-id="openingShellID"
       :loading-details-id="loadingDetailsID"

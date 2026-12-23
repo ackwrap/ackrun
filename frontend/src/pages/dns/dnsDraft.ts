@@ -1,3 +1,48 @@
+export const dnsDefaults = {
+  enabled: true,
+  final: "dns_proxy",
+  proxy_final: "",
+  strategy: "prefer_ipv4",
+  disable_cache: false,
+  disable_expire: false,
+  independent_cache: false,
+  independent_cache_supported: true,
+  reverse_mapping: false,
+  cache_capacity: 4096,
+  client_subnet: "",
+  fakeip_enabled: false,
+  fakeip_inet4_range: "198.18.0.1/16",
+  fakeip_inet6_range: "fc00::/18",
+};
+
+const globalFields = Object.keys(dnsDefaults) as (keyof typeof dnsDefaults)[];
+
+export function isDnsSettings(value: unknown): value is typeof dnsDefaults {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const data = value as Record<string, unknown>;
+  return (
+    globalFields.every((key) => typeof data[key] === typeof dnsDefaults[key]) &&
+    Number.isSafeInteger(data.cache_capacity)
+  );
+}
+
+export function sameDnsSettings(a: typeof dnsDefaults, b: typeof dnsDefaults) {
+  return globalFields.every((key) => a[key] === b[key]);
+}
+
+// Options and conditions are JSON strings. Hosts contain an address list.
+export function sameDnsRow<T extends { id: number }>(a: T, b?: T) {
+  return (
+    !!b &&
+    Object.keys(a).length === Object.keys(b).length &&
+    (Object.keys(a) as (keyof T)[]).every((key) =>
+      Array.isArray(a[key])
+        ? JSON.stringify(a[key]) === JSON.stringify(b[key])
+        : a[key] === b[key],
+    )
+  );
+}
+
 export const conditions = [
   "domain",
   "domain_suffix",

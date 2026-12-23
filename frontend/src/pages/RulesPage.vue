@@ -21,6 +21,8 @@ import type {
 import GeoDatabaseSection from "./rules/GeoDatabaseSection.vue";
 import RuleListSection from "./rules/RuleListSection.vue";
 import { isFixedRouteRule } from "./rules/useRuleSort";
+import { sameRuleSnapshot } from "./rules/ruleSnapshot";
+import { verifiedReorder } from "@/services/verifiedReorder";
 import RouteRuleFormModal from "./rules/RouteRuleFormModal.vue";
 import NewRuleStrategyModal from "./rules/NewRuleStrategyModal.vue";
 import RouteRuleImportModal from "./rules/RouteRuleImportModal.vue";
@@ -191,6 +193,20 @@ function editRule(r: RouteRule) {
   invert.value = r.invert;
   formOpen.value = true;
 }
+async function requireCurrentRule(expected: RouteRule) {
+  const current = (await api.getRouteRules()) ?? [];
+  if (
+    !sameRuleSnapshot(
+      expected,
+      current.find((r) => r.id === expected.id),
+    )
+  ) {
+    await load();
+    throw new Error(
+      translate("规则已更改或删除，操作已取消。请重新打开规则核对。"),
+    );
+  }
+}
 async function saveRule() {
   if (ruleSaving.value) return;
   if (!name.value.trim()) return show(translate("请填写规则名称"), "error");
@@ -222,8 +238,10 @@ async function saveRule() {
       beginNewRuleStrategy({ ...body, enabled: requestedEnabled });
       return;
     }
-    const saved = editing.value
-      ? await api.updateRouteRule(editing.value.id, body)
+    const existing = editing.value;
+    if (existing) await requireCurrentRule(existing);
+    const saved = existing
+      ? await api.updateRouteRule(existing.id, body)
       : await api.createRouteRule(body);
     show(
       isFinalStrategyRule(editing.value)
@@ -314,6 +332,7 @@ async function saveRuleStrategy(payload: StrategyCollectionRequest) {
   strategySaving.value = true;
   strategyError.value = "";
   try {
+    await requireCurrentRule(strategyRule.value);
     const current = ruleStrategy.value.collection;
     if (current) await api.updateProxyCollection(current.id, payload);
     else
@@ -337,15 +356,10 @@ async function saveRuleStrategy(payload: StrategyCollectionRequest) {
   }
 }
 async function toggleRule(r: RouteRule) {
-  if (
-    r.system_key === "ad_block" ||
-    r.system_key === "global_direct" ||
-    ["fallback", "final"].includes(r.rule_type) ||
-    (r.is_system &&
-      [translate("广告拦截"), translate("全球直连")].includes(r.name))
-  )
-    return;
+  if (isFixedRouteRule(r) || ruleSaving.value || ruleOrderSaving.value) return;
+  ruleSaving.value = true;
   try {
+    await requireCurrentRule(r);
     await api.updateRouteRule(r.id, {
       name: r.name,
       enabled: !r.enabled,
@@ -359,22 +373,28 @@ async function toggleRule(r: RouteRule) {
     await load();
   } catch (e: any) {
     show(translate("规则状态更新失败: {0}", e.message), "error");
+  } finally {
+    ruleSaving.value = false;
   }
 }
 async function removeRule() {
-  if (!pending.value) return;
-  const id = pending.value.id;
+  const target = pending.value;
+  if (!target || ruleSaving.value || ruleOrderSaving.value) return;
   pending.value = null;
+  ruleSaving.value = true;
   try {
-    await api.deleteRouteRule(id);
+    await requireCurrentRule(target);
+    await api.deleteRouteRule(target.id);
     show(translate("规则已删除，将自动应用"));
     await load();
   } catch (e: any) {
     show(translate("规则删除失败: {0}", e.message), "error");
+  } finally {
+    ruleSaving.value = false;
   }
 }
 async function reorderRules(ids: number[]) {
-  if (ruleOrderSaving.value) return;
+  if (ruleOrderSaving.value || ruleSaving.value) return;
   const previous = rules.value;
   const byID = new Map(previous.map((rule) => [rule.id, rule]));
   if (
@@ -391,14 +411,20 @@ async function reorderRules(ids: number[]) {
   rules.value = ids.map((id) => byID.get(id)!);
   ++loadVersion;
   try {
-    await api.reorderRouteRules(ids);
+    rules.value = await verifiedReorder(
+      previous,
+      ids,
+      api.getRouteRules,
+      () => api.reorderRouteRules(ids),
+      sameRuleSnapshot,
+    );
     show(translate("规则顺序已保存"));
   } catch (e: any) {
     rules.value = previous;
     show(translate("规则排序失败: {0}", e.message), "error");
+    void load();
   } finally {
     ruleOrderSaving.value = false;
-    await load();
   }
 }
 async function shareRules() {
@@ -734,6 +760,7 @@ onBeforeUnmount(() => clearInterval(poll));
         :rules="rules"
         :subscriptions="subscriptions"
         :sorting="ruleOrderSaving"
+        :saving="ruleSaving"
         :strategy-loading-id="strategyLoadingId"
         @refresh="load"
         @add-geo="addRule('geosite')"

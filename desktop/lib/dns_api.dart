@@ -111,6 +111,22 @@ class DnsApi {
     _object(await _call(ManagementRoute.getDnsGlobal)),
   );
 
+  // A toggle also writes the hidden options or conditions from the list.
+  Future<void> _requireCurrent(
+    ManagementRoute route,
+    Map<String, Object?> original,
+  ) async {
+    final rows = await _list(route, _dnsSnapshot);
+    final latest = rows
+        .where((row) => row['id'] == original['id'])
+        .singleOrNull;
+    if (latest == null ||
+        latest.length != original.length ||
+        original.entries.any((e) => latest[e.key] != e.value)) {
+      throw DnsException(strings.backendSettingsHaveChangedButNot);
+    }
+  }
+
   Future<void> saveServer({
     DnsServer? existing,
     required String tag,
@@ -174,6 +190,9 @@ class DnsApi {
       'client_subnet': clientSubnet?.trim() ?? existing?._clientSubnet ?? '',
       'options': existing?._options ?? const <String, Object?>{},
     };
+    if (existing != null) {
+      await _requireCurrent(ManagementRoute.getDnsServers, existing._snapshot);
+    }
     final result = await _call(
       existing == null
           ? ManagementRoute.postDnsServers
@@ -192,6 +211,7 @@ class DnsApi {
     if (!server.isEditable) {
       throw DnsException(strings.thisDnsServerCannotBeDeleted);
     }
+    await _requireCurrent(ManagementRoute.getDnsServers, server._snapshot);
     _requireSuccess(
       await _call(ManagementRoute.deleteDnsServersById, id: server.id),
     );
@@ -210,6 +230,9 @@ class DnsApi {
     }
     if (comment.trim().runes.length > 200) {
       throw DnsException(strings.remarksCannotExceed200Characters);
+    }
+    if (existing != null) {
+      await _requireCurrent(ManagementRoute.getDnsHosts, existing._snapshot);
     }
     DnsHost._fromJson(
       _object(
@@ -230,6 +253,7 @@ class DnsApi {
   }
 
   Future<void> deleteHost(DnsHost host) async {
+    await _requireCurrent(ManagementRoute.getDnsHosts, host._snapshot);
     _requireSuccess(
       await _call(ManagementRoute.deleteDnsHostsById, id: host.id),
     );
@@ -272,6 +296,9 @@ class DnsApi {
     if (clientSubnet != null && dnsClientSubnetError(clientSubnet) != null) {
       throw DnsException(strings.clietSubnetMustBeValidIpv4);
     }
+    if (existing != null) {
+      await _requireCurrent(ManagementRoute.getDnsRules, existing._snapshot);
+    }
     final result = await _call(
       existing == null
           ? ManagementRoute.postDnsRules
@@ -299,6 +326,7 @@ class DnsApi {
     if (rule.editableMatches == null) {
       throw DnsException(strings.thisDnsRuleCannotBeDeleted);
     }
+    await _requireCurrent(ManagementRoute.getDnsRules, rule._snapshot);
     _requireSuccess(
       await _call(ManagementRoute.deleteDnsRulesById, id: rule.id),
     );
@@ -315,6 +343,7 @@ class DnsApi {
         server.tag != rule.server) {
       throw DnsException(strings.thisDnsRuleStateCannotBe);
     }
+    await _requireCurrent(ManagementRoute.getDnsRules, rule._snapshot);
     _requireSuccess(
       await _call(
         ManagementRoute.putDnsRulesById,
@@ -353,7 +382,12 @@ class DnsApi {
     if (clientSubnet != null && dnsClientSubnetError(clientSubnet) != null) {
       throw DnsException(strings.clietSubnetMustBeValidIpv4);
     }
-    // The endpoint replaces the setting set, not just the edited fields.
+    // Both cards replace the entire document, including the other card's
+    // fields and the FakeIP ranges that the desktop form doesn't edit.
+    final latest = await getGlobal();
+    if (current._values.entries.any((e) => latest._values[e.key] != e.value)) {
+      throw DnsException(strings.backendSettingsHaveChangedButNot);
+    }
     final body = Map<String, Object?>.of(current._values)
       ..remove('independent_cache_supported')
       ..addAll({
@@ -426,9 +460,16 @@ Set<String> dnsFakeIpTags(Iterable<DnsServer> servers) => {
     if (server.isFakeIp) server.tag,
 };
 
+// All fields except the Hosts address list are scalar on the wire.
+Map<String, Object?> _dnsSnapshot(Map<String, Object?> data) => {
+  ...data,
+  if (data.containsKey('addresses')) 'addresses': jsonEncode(data['addresses']),
+};
+
 class DnsServer {
   DnsServer._fromJson(Map<String, Object?> data)
-    : id = _id(data),
+    : _snapshot = _dnsSnapshot(data),
+      id = _id(data),
       tag = _field<String>(data, 'tag'),
       type = _field<String>(data, 'server_type'),
       enabled = _field<bool>(data, 'enabled'),
@@ -440,6 +481,7 @@ class DnsServer {
       _clientSubnet = _field<String>(data, 'client_subnet'),
       _options = _decodeObject(data['options_json'], allowEmpty: true);
 
+  final Map<String, Object?> _snapshot;
   final int id;
   final String tag, type, detour, addressResolver;
   final bool enabled;
@@ -476,8 +518,11 @@ class DnsServer {
 }
 
 class DnsHost {
+  final Map<String, Object?> _snapshot;
+
   DnsHost._fromJson(Map<String, Object?> data)
-    : id = _id(data),
+    : _snapshot = _dnsSnapshot(data),
+      id = _id(data),
       domain = _field<String>(data, 'domain'),
       enabled = _field<bool>(data, 'enabled'),
       comment = _field<String>(data, 'comment'),
@@ -497,8 +542,11 @@ class DnsHost {
 }
 
 class DnsRule {
+  final Map<String, Object?> _snapshot;
+
   DnsRule._fromJson(Map<String, Object?> data)
-    : id = _id(data),
+    : _snapshot = _dnsSnapshot(data),
+      id = _id(data),
       priority = _field<int>(data, 'priority'),
       enabled = _field<bool>(data, 'enabled'),
       _ruleType = _field<String>(data, 'rule_type'),
