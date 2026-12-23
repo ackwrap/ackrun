@@ -522,6 +522,51 @@ void main() {
     },
   );
 
+  test('one live socket follows the active log source', () async {
+    final peer = Completer<WebSocket>();
+    final base = await _serve((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.listen((_) {});
+      peer.complete(socket);
+    });
+    final api = _api(base, token: _token);
+    LogSource? source;
+    final events = StreamIterator(api.events(logSource: () => source));
+    addTearDown(events.cancel);
+    final first = events.moveNext();
+    final socket = await peer.future;
+    addTearDown(socket.close);
+    void sendLogs() {
+      for (final type in ['core.log', 'tool.log']) {
+        socket.add(jsonEncode({
+          'type': type,
+          'data': {
+            'id': 1,
+            'time': _time,
+            'level': 'info',
+            'line': 'core',
+            'message': 'access_token=$_token',
+          },
+        }));
+      }
+      socket.add(jsonEncode({'type': 'runtime.status', 'data': _runtime}));
+    }
+
+    sendLogs();
+    expect(await first, isTrue);
+    expect(events.current.type, 'runtime.status');
+    for (final active in [LogSource.app, LogSource.core]) {
+      source = active;
+      sendLogs();
+      expect(await events.moveNext(), isTrue);
+      expect(events.current.log?.message,
+          active == LogSource.app ? 'access_token=[REDACTED]' : 'core');
+      expect(await events.moveNext(), isTrue);
+      expect(events.current.type, 'runtime.status');
+    }
+    await events.cancel();
+  });
+
   test(
     'streams status and sanitized logs; cancellation allows a fresh socket',
     () async {

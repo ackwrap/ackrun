@@ -113,6 +113,21 @@ class _SshMonitorMetricsState extends State<_SshMonitorMetrics> {
   @override
   void initState() {
     super.initState();
+    _bindVisibility();
+  }
+
+  @override
+  void didUpdateWidget(_SshMonitorMetrics oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.windowVisible == widget.windowVisible) return;
+    oldWidget.windowVisible?.removeListener(_windowVisibilityChanged);
+    _lifecycle?.dispose();
+    _lifecycle = null;
+    _hide();
+    _bindVisibility();
+  }
+
+  void _bindVisibility() {
     if (widget.windowVisible case final visibility?) {
       _visible = visibility.value;
       visibility.addListener(_windowVisibilityChanged);

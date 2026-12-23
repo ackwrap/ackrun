@@ -223,7 +223,9 @@ abstract interface class DesktopApi {
   Future<Map<String, int>> testGroupDelay(String group, {int timeoutMs = 6000});
   Future<List<LogEntry>> getLogs(LogSource source, {int limit = 200});
   Future<void> clearLogs(LogSource source);
-  Stream<RealtimeEvent> events();
+  /// Omit [logSource] for both logs. A callback returning null skips log
+  /// payloads while continuing to receive state changes on the same socket.
+  Stream<RealtimeEvent> events({LogSource? Function()? logSource});
   void close();
 }
 
@@ -718,11 +720,12 @@ class AckwrapApi
   ]);
 
   @override
-  Stream<RealtimeEvent> events() => _webSocketStream(
-    ['realtime', 'ws'],
-    _parseEvent,
-    pingInterval: const Duration(seconds: 20),
-  );
+  Stream<RealtimeEvent> events({LogSource? Function()? logSource}) =>
+      _webSocketStream(
+        ['realtime', 'ws'],
+        (data) => _parseEvent(data, logSource),
+        pingInterval: const Duration(seconds: 20),
+      );
 
   @override
   // The embedded Clash read handler discards incoming frames, including Ping.
@@ -1626,9 +1629,11 @@ class AckwrapApi
     return bytes.takeBytes();
   }
 
+  static final _jsonDecoder = utf8.decoder.fuse(json.decoder);
+
   static Object? _decodeJson(Uint8List bytes) {
     try {
-      return jsonDecode(utf8.decode(bytes));
+      return _jsonDecoder.convert(bytes);
     } on FormatException {
       throw _invalidResponse;
     }
@@ -1933,7 +1938,7 @@ class AckwrapApi
     throw _invalidResponse;
   }
 
-  RealtimeEvent? _parseEvent(Object? data) {
+  RealtimeEvent? _parseEvent(Object? data, LogSource? Function()? logSource) {
     if (data case {'type': final String type}) {
       return switch (type) {
         'ai.alert' => switch (data['data']) {
@@ -2004,6 +2009,9 @@ class AckwrapApi
           final trace? => RealtimeEvent(type: type, trace: trace),
           _ => null,
         },
+        // The session can switch pages or sources without reopening the socket.
+        'core.log' when logSource != null && logSource() != LogSource.core => null,
+        'tool.log' when logSource != null && logSource() != LogSource.app => null,
         'core.log' || 'tool.log' => RealtimeEvent(
           type: type,
           log: _parseLog(

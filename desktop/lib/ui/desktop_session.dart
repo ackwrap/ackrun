@@ -282,7 +282,7 @@ class DesktopSession extends ChangeNotifier {
   bool get canClearLogs =>
       isOnline &&
       page == DesktopPage.logs &&
-      logs.isNotEmpty &&
+      _connection!.logs.entries.isNotEmpty &&
       pendingAction == null;
   String? get pendingAction => _connection?.write?.label;
   CoreAction? get pendingCoreAction => switch (_connection?.write) {
@@ -364,17 +364,24 @@ class DesktopSession extends ChangeNotifier {
     final connection = _connection;
     if (connection != null) {
       if (!visible) {
+        connection.logUpdate?.cancel();
+        connection.logUpdate = null;
         connection.usagePoll?.cancel();
         connection.pending.remove(_Read.usage);
         connection.eventReads.remove(_Read.usage);
         connection.pending.remove(_Read.activity);
         connection.eventReads.remove(_Read.activity);
-      } else if (_overviewVisible && dashboardApi != null) {
-        _request(connection, [
-          _Read.usage,
-          if (runtime?.isRunning == true && pendingAction == null)
-            _Read.activity,
-        ]);
+      } else {
+        final reads = [
+          ...connection.deferredReads,
+          if (_overviewVisible && dashboardApi != null) ...[
+            _Read.usage,
+            if (runtime?.isRunning == true && pendingAction == null)
+              _Read.activity,
+          ],
+        ];
+        connection.deferredReads.clear();
+        if (reads.isNotEmpty) _request(connection, reads);
       }
     }
     notifyListeners();
@@ -409,6 +416,7 @@ class DesktopSession extends ChangeNotifier {
         _Read.usage,
         _Read.activity,
       ];
+      connection.deferredReads.clear();
       connection.pending.removeAll(pageReads);
       connection.eventReads.removeAll(pageReads);
       if (!_showsGroups) {
@@ -488,6 +496,7 @@ class DesktopSession extends ChangeNotifier {
     _groupWorkbenches--;
     final connection = _connection;
     if (!_showsGroups && connection != null) {
+      connection.deferredReads.remove(_Read.groups);
       connection.pending.remove(_Read.groups);
       connection.eventReads.remove(_Read.groups);
       connection.groups = null;
@@ -889,6 +898,13 @@ class DesktopSession extends ChangeNotifier {
             .firstOrNull;
         if (read == null) break;
         connection.pending.remove(read);
+        // Keep runtime, tray actions and explicit write readbacks live. Only
+        // coalesce page snapshots until the window can display them again.
+        if (!windowVisible &&
+            (read == _Read.groups || read == _Read.logs || read == _Read.modes)) {
+          connection.deferredReads.add(read);
+          continue;
+        }
         switch (read) {
           case _Read.runtime:
             await _readRuntime(connection);
@@ -1275,7 +1291,10 @@ class DesktopSession extends ChangeNotifier {
     // also allows bounded polling if a peer opens a silent socket.
     connection.eventWatchdog = Timer(_fallbackInterval, disconnected);
     try {
-      final subscription = connection.api.events().listen(
+      final events = connection.api.events(
+        logSource: () => page == DesktopPage.logs ? logSource : null,
+      );
+      final subscription = events.listen(
         (event) {
           if (currentAttempt()) _onEvent(connection, event);
         },
@@ -1356,6 +1375,7 @@ class DesktopSession extends ChangeNotifier {
           final log = event.log!;
           connection.logs.add(log);
           connection.duringHistory?.add(log);
+          if (!windowVisible) return;
           connection.logUpdate ??= Timer(_logDebounce, () {
             connection.logUpdate = null;
             if (_current(connection)) notifyListeners();
@@ -1527,13 +1547,15 @@ class _ClearLogsWrite implements _Write {
 }
 
 class _LogBuffer {
-  final _entries = SplayTreeMap<int, LogEntry>();
+  final _entries = SplayTreeMap<int, LogEntry>((a, b) => b.compareTo(a));
 
   Iterable<LogEntry> get entries => _entries.values;
+  List<LogEntry>? _snapshot;
   List<LogEntry> get latestFirst =>
-      _entries.values.toList(growable: false).reversed.toList(growable: false);
+      _snapshot ??= List.unmodifiable(_entries.values);
 
   void add(LogEntry entry) {
+    _snapshot = null;
     // Bound text as well as entry count so a few very large diagnostics do
     // not make the log view expensive to render or keep in memory.
     final message = _clip(entry.message, 8192);
@@ -1552,7 +1574,7 @@ class _LogBuffer {
             tag: tag,
           );
     if (_entries.length > DesktopSession.logLimit) {
-      _entries.remove(_entries.firstKey());
+      _entries.remove(_entries.lastKey());
     }
   }
 
@@ -1577,6 +1599,7 @@ class _Connection {
   };
   final pending = <_Read>{};
   final eventReads = <_Read>{};
+  final deferredReads = <_Read>{};
   ConnectionStatus status = ConnectionStatus.checking;
   String Function()? error;
   RuntimeInfo? runtime;

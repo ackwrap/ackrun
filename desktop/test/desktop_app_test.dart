@@ -3051,6 +3051,70 @@ void main() {
     },
   );
 
+  testWidgets('hidden logs retain bounded entries without waking the panel', (
+    tester,
+  ) async {
+    final api = _FakeApi();
+    final session = DesktopSession((_, _) => api)
+      ..connectInitial('127.0.0.1:8080', null)
+      ..goTo(DesktopPage.logs);
+    addTearDown(session.dispose);
+    await tester.pump();
+    api.emit(RealtimeEvent(type: 'core.log', log: _log(1, 'first')));
+    await tester.pump();
+    session.setWindowVisible(false);
+    var updates = 0;
+    session.addListener(() => updates++);
+    for (var id = 2; id <= 1001; id++) {
+      api.emit(RealtimeEvent(type: 'core.log', log: _log(id, 'entry')));
+    }
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(updates, 0);
+    session.setWindowVisible(true);
+    expect(updates, 1);
+    final logs = session.logs;
+    expect(logs, hasLength(DesktopSession.logLimit));
+    expect(logs.first.id, 1001);
+    expect(session.logs, same(logs));
+    api.emit(RealtimeEvent(type: 'core.log', log: _log(1002, 'restored')));
+    await tester.pump();
+    expect(session.logs.first.id, 1002);
+    expect(logs.first.id, 1001);
+  });
+
+  testWidgets('hidden fallback coalesces snapshots and forgets old pages', (
+    tester,
+  ) async {
+    final api = _FakeApi()..runtime = _runtime('running');
+    final session = DesktopSession((_, _) => api)
+      ..connectInitial('127.0.0.1:8080', null)
+      ..goTo(DesktopPage.groups);
+    addTearDown(session.dispose);
+    await tester.pump();
+    expect(api.groupReads, 1);
+    session.setWindowVisible(false);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 10));
+    }
+    expect(api.runtimeReads, greaterThan(1));
+    expect(api.groupReads, 1);
+    session.setWindowVisible(true);
+    await tester.pump();
+    expect(api.groupReads, 2);
+    session.setWindowVisible(false);
+    await tester.pump(const Duration(seconds: 10));
+    session.goTo(DesktopPage.logs);
+    session.showLogs(LogSource.app);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 10));
+    expect(api.logReads, isEmpty);
+    session.setWindowVisible(true);
+    await tester.pump();
+    expect(api.logReads, [LogSource.app]);
+    expect(api.groupReads, 2);
+  });
+
   testWidgets('history and live buffers retain only the latest 200 entries', (
     tester,
   ) async {
@@ -3337,7 +3401,7 @@ class _FakeApi implements DesktopApi {
   }
 
   @override
-  Stream<RealtimeEvent> events() {
+  Stream<RealtimeEvent> events({LogSource? Function()? logSource}) {
     final controller = StreamController<RealtimeEvent>();
     _streams.add(controller);
     return controller.stream;
