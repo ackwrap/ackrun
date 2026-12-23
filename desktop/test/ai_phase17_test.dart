@@ -92,6 +92,10 @@ void main() {
         },
       }),
       jsonEncode({
+        'type': 'session_meta',
+        'payload': {'id': 'copied-parent', 'cwd': '/workspace/parent'},
+      }),
+      jsonEncode({
         'type': 'response_item',
         'payload': {
           'role': 'user',
@@ -128,10 +132,37 @@ void main() {
         'text': 'Optimize Flutter workbench layout',
       }),
     );
+    File('${agyFile.parent.path}${sep}transcript_full.jsonl').writeAsStringSync([
+      jsonEncode({
+        'type': 'USER_INPUT',
+        'source': 'USER_EXPLICIT',
+        'step_index': 0,
+        'content': '<USER_REQUEST>Check logs</USER_REQUEST><EXTRA>hidden</EXTRA>',
+      }),
+      for (final count in [10, 12])
+        jsonEncode({
+          'type': 'PLANNER_RESPONSE',
+          'source': 'MODEL',
+          'step_index': 1,
+          'input_tokens': count,
+          'cache_read_tokens': 20,
+          'output_tokens': 4,
+          'model': 'test-model',
+          'tool_calls': [{'name': 'read'}],
+          'content': 'Done',
+        }),
+    ].join('\n'));
 
     final all = scanLocalNativeSessions(homeDirectoryOverride: home);
     expect(all.length, 3);
     expect(all.map((e) => e.client).toSet(), {'codex', 'claude-code', 'agy'});
+    final agy = all.firstWhere((e) => e.client == 'agy');
+    expect(agy.title, 'Check logs');
+    expect(agy.model, 'test-model');
+    expect(agy.totalTokens, 36);
+    expect(agy.toolCalls, 1);
+    expect(agy.turns, 1);
+    expect(agy.previewMessages.last.text, 'Done');
 
     final sigv4 = scanLocalNativeSessions(
       homeDirectoryOverride: home,

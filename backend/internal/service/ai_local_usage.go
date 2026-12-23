@@ -12,10 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/store"
+	"github.com/klauspost/compress/zstd"
 )
 
 // WriteLocalAgentReport is a local, one-shot desktop command. No HTTP server,
@@ -72,12 +74,30 @@ func WriteLocalAgentReport(w io.Writer, preview io.Reader, cachedOnly bool) erro
 // individual record (e.g. an inline image) is skipped, not a reason to stop
 // accounting the remaining requests.
 func walkAgentLines(path string, visit func(map[string]any)) (valid, partial bool) {
+	return walkAgentPrefix(path, 0, visit)
+}
+
+func walkAgentPrefix(path string, size int64, visit func(map[string]any)) (valid, partial bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return false, true
 	}
 	defer f.Close()
-	r := bufio.NewReaderSize(f, 64<<10)
+	var input io.Reader = f
+	if size > 0 {
+		// A live rollout may grow while other sessions are being indexed.
+		// Keep this read at the recorded boundary and refresh it next time.
+		input = io.LimitReader(input, size)
+	}
+	if strings.EqualFold(filepath.Ext(path), ".zst") {
+		decoder, err := zstd.NewReader(input, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(64<<20))
+		if err != nil {
+			return false, true
+		}
+		defer decoder.Close()
+		input = decoder
+	}
+	r := bufio.NewReaderSize(input, 64<<10)
 	var line []byte
 	for {
 		part, err := r.ReadSlice('\n')
@@ -210,7 +230,8 @@ func (t *localUsageTracker) recordPriced(at int64, name string, u localTokenCoun
 
 func localCodexCount(u map[string]any) localTokenCount {
 	return localTokenCount{input: anyInt64(u["input_tokens"]), output: anyInt64(u["output_tokens"]),
-		cached: anyInt64(u["cached_input_tokens"]), reasoning: anyInt64(u["reasoning_output_tokens"])}
+		cached: anyInt64(u["cached_input_tokens"]), written: anyInt64(u["cache_write_input_tokens"]),
+		reasoning: anyInt64(u["reasoning_output_tokens"])}
 }
 
 // Adapted from yetone/magpie 33780df, internal/sessions/codex_usage.go
@@ -239,18 +260,21 @@ func (t *localUsageTracker) codex(at int64, name string, info map[string]any) {
 			old = localTokenCount{}
 		}
 		u = localTokenCount{input: v.input - old.input, output: v.output - old.output,
-			cached: max(0, v.cached-old.cached), reasoning: max(0, v.reasoning-old.reasoning)}
+			cached: max(0, v.cached-old.cached), written: max(0, v.written-old.written),
+			reasoning: max(0, v.reasoning-old.reasoning)}
 		t.prev = v
 	} else if hasLast {
 		t.prev.input += u.input
 		t.prev.output += u.output
 		t.prev.cached += u.cached
+		t.prev.written += u.written
 		t.prev.reasoning += u.reasoning
 	}
 	// A cumulative baseline alone is not an observation of context occupancy.
 	prompt := anyInt64(last["input_tokens"])
 	u.cached = min(u.input, u.cached)
-	u.input -= u.cached
+	u.written = min(u.input-u.cached, u.written)
+	u.input -= u.cached + u.written
 	t.record(at, name, u, prompt)
 }
 

@@ -127,9 +127,9 @@ class AiLocalSessionEntry {
               'project_name': map['project_name'],
               'project_path': map['project_path'],
               'git_branch': map['git_branch'],
-              // OpenCode can retain totals with no surviving message. An
-              // unattributed remainder does not belong to the current model.
-              if (map['client'] != 'opencode') 'model': map['model'],
+              // OpenCode remainders and agy checkpoints can lack a model.
+              if (map['client'] != 'opencode' && map['client'] != 'agy')
+                'model': map['model'],
               ...Map<String, dynamic>.from(point),
               'updated_at_ms': point['at_ms'],
               'usage': null,
@@ -603,9 +603,8 @@ class _ClaudeMessageUsage {
   String model = '';
 }
 
-/// Scans standard local CLI session folders (Codex, Claude Code, OpenCode,
-/// Gemini CLI) in read-only bounded mode. Never invoked unless the user opts
-/// in.
+/// Bounded fallback for plain-text logs. The installed reader handles
+/// compressed rollouts and SQLite. Only invoked when the user opts in.
 List<AiLocalSessionEntry> scanLocalNativeSessions({
   Directory? homeDirectoryOverride,
   String query = '',
@@ -678,9 +677,11 @@ List<AiLocalSessionEntry> scanLocalNativeSessions({
     try {
       for (final sub in agyBrainDir.listSync(followLinks: false)) {
         if (sub is! Directory) continue;
-        final transcript = File(
-          '${sub.path}$sep.system_generated${sep}logs${sep}transcript.jsonl',
-        );
+        final logs = '${sub.path}$sep.system_generated${sep}logs$sep';
+        final full = File('${logs}transcript_full.jsonl');
+        final transcript = full.existsSync() && full.lengthSync() > 0
+            ? full
+            : File('${logs}transcript.jsonl');
         if (transcript.existsSync()) {
           final stat = transcript.statSync();
           if (stat.size > 0) {
@@ -791,43 +792,65 @@ AiLocalSessionEntry? _parseSessionFile({
     if (brainIdx >= 0 && brainIdx + 1 < segs.length) {
       id = segs[brainIdx + 1];
     }
-    final raw = _readBoundedHead(file, maxBytes: 512 << 10);
+    final raw = _readBoundedHead(file, maxBytes: 2 << 20);
     if (raw.isEmpty) return null;
+    final steps = <int, Map>{};
     for (final line in const LineSplitter().convert(raw)) {
       if (line.trim().isEmpty) continue;
       try {
         final row = jsonDecode(line);
         if (row is! Map) continue;
-        final ts = _parseTimestampMs(row['timestamp']);
-        if (ts > 0) {
-          if (started == 0 || ts < started) started = ts;
-          if (ts > updated) updated = ts;
+        final index = row['step_index'];
+        steps[index is int ? index : -steps.length - 1] = row;
+      } on FormatException {
+        continue;
+      }
+    }
+    for (final row in steps.values) {
+      final ts = _parseTimestampMs(row['created_at'] ?? row['timestamp']);
+      if (ts > 0) {
+        if (started == 0 || ts < started) started = ts;
+        if (ts > updated) updated = ts;
+      }
+      if (cwd.isEmpty && row['cwd'] is String) cwd = row['cwd'] as String;
+      final role = switch ((row['type'], row['source'])) {
+        ('USER_INPUT', 'USER_EXPLICIT') => 'user',
+        ('PLANNER_RESPONSE', 'MODEL') => 'assistant',
+        ('CHECKPOINT', 'SYSTEM') => 'checkpoint',
+        (null, _) => row['role'],
+        _ => null,
+      };
+      var txt = _extractText(row['text'] ?? row['content']);
+      if (role == 'user') {
+        turns++;
+        if (txt.contains('<USER_REQUEST>')) {
+          txt = txt.split('<USER_REQUEST>')[1].split('</USER_REQUEST>').first;
         }
-        if (cwd.isEmpty && row['cwd'] is String) cwd = row['cwd'] as String;
-        final role = (row['role'] ?? '').toString();
-        final txt = _extractText(row['text'] ?? row['content']);
-        if (role == 'user') {
-          final short = _cleanSnippet(txt);
-          if (short.isNotEmpty) {
-            turns++;
-            if (first.isEmpty) first = short;
-            _appendPreview(
-              preview,
-              'user',
-              _cleanSnippet(txt, maxChars: previewMaxChars),
-              maxCount: maxPreviewMessages,
-            );
-          }
-        } else if (role == 'assistant' || role == 'model') {
+        final short = _cleanSnippet(txt);
+        if (short.isNotEmpty) {
+          if (first.isEmpty) first = short;
           _appendPreview(
             preview,
-            'assistant',
+            'user',
             _cleanSnippet(txt, maxChars: previewMaxChars),
             maxCount: maxPreviewMessages,
           );
         }
-      } on FormatException {
-        continue;
+      } else if (role == 'assistant' ||
+          role == 'model' ||
+          role == 'checkpoint') {
+        recordModel(row['model']);
+        tokens.input += _intField(row['input_tokens']);
+        tokens.cacheRead += _intField(row['cache_read_tokens']);
+        tokens.output += _intField(row['output_tokens']);
+        if (role == 'checkpoint') continue;
+        if (row['tool_calls'] case final List tools) toolCalls += tools.length;
+        _appendPreview(
+          preview,
+          'assistant',
+          _cleanSnippet(txt, maxChars: previewMaxChars),
+          maxCount: maxPreviewMessages,
+        );
       }
     }
   } else if (client == 'gemini-cli') {
@@ -893,14 +916,17 @@ AiLocalSessionEntry? _parseSessionFile({
     }
   } else {
     final codexClient = client == 'codex';
+    var hasSessionId = false;
     var codexHasTotalUsage = false;
     var codexLastTotalIn = 0;
     var codexLastTotalOut = 0;
     var codexLastTotalCache = 0;
+    var codexLastTotalWrite = 0;
     var codexLastTotalReasoning = 0;
     var codexDeltaIn = 0;
     var codexDeltaOut = 0;
     var codexDeltaCache = 0;
+    var codexDeltaWrite = 0;
     var codexDeltaReasoning = 0;
     final claudeByMsgId = <String, _ClaudeMessageUsage>{};
     var claudeAnonymousIdx = 0;
@@ -917,10 +943,13 @@ AiLocalSessionEntry? _parseSessionFile({
             if (ts > updated) updated = ts;
           }
           final payload = row['payload'];
-          if (row['type'] == 'session_meta' && payload is Map) {
+          if (row['type'] == 'session_meta' &&
+              payload is Map &&
+              !hasSessionId) {
             if (payload['id'] is String &&
                 (payload['id'] as String).isNotEmpty) {
               id = payload['id'] as String;
+              hasSessionId = true;
             }
             if (payload['cwd'] is String) cwd = payload['cwd'] as String;
             if (payload['git'] case {'branch': final String b}
@@ -958,8 +987,10 @@ AiLocalSessionEntry? _parseSessionFile({
                   codexHasTotalUsage = true;
                   final rawIn = _intField(u['input_tokens']);
                   final cached = _intField(u['cached_input_tokens']);
-                  codexLastTotalIn = rawIn >= cached ? rawIn - cached : rawIn;
+                  final written = _intField(u['cache_write_input_tokens']);
+                  codexLastTotalIn = _intField(rawIn - cached - written);
                   codexLastTotalCache = cached;
+                  codexLastTotalWrite = written;
                   codexLastTotalOut = _intField(u['output_tokens']);
                   codexLastTotalReasoning = _intField(
                     u['reasoning_output_tokens'],
@@ -967,8 +998,10 @@ AiLocalSessionEntry? _parseSessionFile({
                 } else if (info['last_token_usage'] case final Map u) {
                   final rawIn = _intField(u['input_tokens']);
                   final cached = _intField(u['cached_input_tokens']);
-                  codexDeltaIn += rawIn >= cached ? rawIn - cached : rawIn;
+                  final written = _intField(u['cache_write_input_tokens']);
+                  codexDeltaIn += _intField(rawIn - cached - written);
                   codexDeltaCache += cached;
+                  codexDeltaWrite += written;
                   codexDeltaOut += _intField(u['output_tokens']);
                   codexDeltaReasoning += _intField(
                     u['reasoning_output_tokens'],
@@ -1107,11 +1140,13 @@ AiLocalSessionEntry? _parseSessionFile({
         tokens.input = codexLastTotalIn;
         tokens.output = codexLastTotalOut;
         tokens.cacheRead = codexLastTotalCache;
+        tokens.cacheWrite = codexLastTotalWrite;
         tokens.reasoning = codexLastTotalReasoning;
       } else {
         tokens.input = codexDeltaIn;
         tokens.output = codexDeltaOut;
         tokens.cacheRead = codexDeltaCache;
+        tokens.cacheWrite = codexDeltaWrite;
         tokens.reasoning = codexDeltaReasoning;
       }
     } else {
@@ -1327,7 +1362,8 @@ AiLocalUsageSummary summarizeLocalSessions(
     for (final e in session.usage.isEmpty ? [session] : session.usage) {
       // Cross-day store totals are useful for lifetime views but carry no
       // trustworthy daily timestamp. Do not charge them to the last day.
-      final at = session.usage.isNotEmpty &&
+      final at =
+          session.usage.isNotEmpty &&
               (e.updatedAtMs > 0 || session.client == 'opencode')
           ? e.updatedAtMs
           : singleDay

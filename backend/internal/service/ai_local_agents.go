@@ -3,7 +3,6 @@
 package service
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -26,7 +25,6 @@ import (
 const (
 	maxLocalAgentSessions = 200
 	maxLocalPreviewCount  = 18
-	maxLocalHeadTailRead  = 256 << 10
 	maxLocalSnippetRunes  = 180
 	maxLocalPreviewRunes  = 360
 )
@@ -266,6 +264,13 @@ func loadLocalAgentPreviewFromHomes(ctx context.Context, homes []string, session
 		return loadOpenCodeSQLitePreview(ctx, cleanPath, sessionID, maxLocalPreviewCount), true
 	case strings.EqualFold(base, "conversation_summaries.db"):
 		return loadAntigravityPreview(ctx, filepath.Dir(cleanPath), sessionID, maxLocalPreviewCount), true
+	case strings.HasSuffix(strings.ToLower(base), ".jsonl.zst"):
+		for _, home := range homes {
+			if isPathWithinRoots(cleanPath, []string{filepath.Join(home, ".codex", "sessions")}) {
+				return loadCodexJSONLPreview(cleanPath, maxLocalPreviewCount), true
+			}
+		}
+		return nil, false
 	case strings.HasSuffix(strings.ToLower(cleanPath), ".jsonl"):
 		if strings.Contains(filepath.ToSlash(cleanPath), "/.codex/") {
 			return loadCodexJSONLPreview(cleanPath, maxLocalPreviewCount), true
@@ -659,16 +664,23 @@ func scanAntigravitySQLite(ctx context.Context, agyRoot string, branchCache map[
 		return nil
 	}
 
+	childTitle := "''"
+	var parents bool
+	if db.QueryRowContext(qCtx, `SELECT count(*)=2 FROM pragma_table_info('conversation_summaries')
+		WHERE name IN ('parent_conversation_id','agent_name')`).Scan(&parents) == nil && parents {
+		childTitle = `COALESCE((SELECT p.title || ' · ' || c.agent_name FROM conversation_summaries p
+			WHERE p.conversation_id=c.parent_conversation_id AND p.title<>'' AND c.agent_name<>''),'')`
+	}
 	rows, err := db.QueryContext(qCtx, `
 		SELECT
 			conversation_id,
 			COALESCE(title, ''),
 			COALESCE(preview, ''),
-			COALESCE(step_count, 0),
+			`+childTitle+`,
 			COALESCE(CAST(last_modified_time AS TEXT), ''),
 			COALESCE(workspace_uris, ''),
 			COALESCE(project_id, '')
-		FROM conversation_summaries
+		FROM conversation_summaries c
 		ORDER BY last_modified_time DESC
 		LIMIT ?
 	`, limit)
@@ -679,11 +691,8 @@ func scanAntigravitySQLite(ctx context.Context, agyRoot string, branchCache map[
 
 	var out []model.AILocalAgentSession
 	for rows.Next() {
-		var (
-			id, title, preview, modTimeRaw, workspaceURIs, projectID string
-			steps                                                    int
-		)
-		if err := rows.Scan(&id, &title, &preview, &steps, &modTimeRaw, &workspaceURIs, &projectID); err != nil {
+		var id, title, preview, child, modTimeRaw, workspaceURIs, projectID string
+		if err := rows.Scan(&id, &title, &preview, &child, &modTimeRaw, &workspaceURIs, &projectID); err != nil {
 			continue
 		}
 		id = strings.TrimSpace(id)
@@ -704,10 +713,10 @@ func scanAntigravitySQLite(ctx context.Context, agyRoot string, branchCache map[
 			cleanTitle = cleanLocalSnippet(preview, 100)
 		}
 		if cleanTitle == "" {
-			cleanTitle = id
+			cleanTitle = cleanLocalSnippet(child, 100)
 		}
 		updatedMs := parseFlexibleTimeMs(modTimeRaw)
-		if updatedMs == 0 {
+		if updatedMs <= 0 {
 			updatedMs = info.ModTime().UnixMilli()
 		}
 		var previewMsgs []model.AILocalAgentMessage
@@ -721,50 +730,141 @@ func scanAntigravitySQLite(ctx context.Context, agyRoot string, branchCache map[
 			ProjectName:     projectName,
 			ProjectPath:     projectPath,
 			GitBranch:       readGitBranchReadOnly(projectPath, branchCache),
-			Turns:           max(0, steps),
-			StartedAtMs:     updatedMs,
 			UpdatedAtMs:     updatedMs,
 			FilePath:        dbPath,
 			PreviewMessages: previewMsgs,
 		})
 	}
+	// step_count includes internal actions. Only explicit transcript prompts
+	// represent user turns. Finish the SQLite read before walking the logs.
+	for i := range out {
+		if ctx.Err() != nil {
+			break
+		}
+		readAntigravityTranscript(agyRoot, &out[i], 0)
+	}
 	return out
 }
 
-func loadAntigravityPreview(ctx context.Context, agyRoot, sessionID string, maxCount int) []model.AILocalAgentMessage {
-	// First check brain/<id>/.system_generated/logs/transcript.jsonl if present.
-	if !strings.ContainsAny(sessionID, `/\`) && sessionID != "." && sessionID != ".." {
-		transcript := filepath.Join(agyRoot, "brain", sessionID, ".system_generated", "logs", "transcript.jsonl")
-		if raw := readBoundedFile(transcript, maxLocalHeadTailRead, false); raw != "" {
-			var msgs []model.AILocalAgentMessage
-			scanner := bufio.NewScanner(strings.NewReader(raw))
-			scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
-			for scanner.Scan() {
-				var row map[string]any
-				if json.Unmarshal(scanner.Bytes(), &row) != nil {
-					continue
+// Adapted from yetone/magpie internal/sessions/agy.go (MIT, see
+// ../ai/gateway/AI-Gateway-LICENSE.txt). A rewritten step replaces the earlier
+// counters. Keep only bounded display text, never thinking or tool arguments.
+func readAntigravityTranscript(root string, s *model.AILocalAgentSession, preview int) {
+	if !filepath.IsLocal(s.SessionID) || strings.ContainsAny(s.SessionID, `/\`) || s.SessionID == "." {
+		return
+	}
+	dir := filepath.Join(root, "brain", s.SessionID, ".system_generated", "logs")
+	type step struct {
+		at                     int64
+		role, name, text       string
+		tokens                 localTokenCount
+		tools                  int
+		cacheKnown, checkpoint bool
+	}
+	var steps []step
+	for _, file := range []string{"transcript_full.jsonl", "transcript.jsonl"} {
+		path := filepath.Join(dir, file)
+		if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+			continue
+		}
+		byIndex := map[int64]int{}
+		_, partial := walkAgentLines(path, func(row map[string]any) {
+			kind, _ := row["type"].(string)
+			source, _ := row["source"].(string)
+			v := step{at: parseAnyTimestampMs(row["created_at"])}
+			switch {
+			case kind == "USER_INPUT" && source == "USER_EXPLICIT":
+				v.role = "user"
+			case kind == "PLANNER_RESPONSE" && source == "MODEL":
+				v.role = "assistant"
+			case kind == "CHECKPOINT" && source == "SYSTEM":
+				v.checkpoint = true
+			case kind == "":
+				v.role, _ = row["role"].(string)
+				if v.role == "model" {
+					v.role = "assistant"
 				}
-				role, _ := row["role"].(string)
-				if role != "user" && role != "assistant" && role != "model" {
-					continue
+				if v.role != "user" && v.role != "assistant" {
+					return
 				}
-				if role == "model" {
-					role = "assistant"
-				}
-				txt := extractAnyText(row["text"])
+				v.at = parseAnyTimestampMs(row["timestamp"])
+			default:
+				return
+			}
+			if v.role == "assistant" || v.checkpoint {
+				v.name, _ = row["model"].(string)
+				v.tokens = localTokenCount{input: anyInt64(row["input_tokens"]),
+					output: anyInt64(row["output_tokens"]), cached: anyInt64(row["cache_read_tokens"])}
+				v.cacheKnown = row["cache_read_tokens"] != nil
+				tools, _ := row["tool_calls"].([]any)
+				v.tools = len(tools)
+			}
+			if !v.checkpoint && (preview > 0 || (v.role == "user" && s.Title == "")) {
+				txt := extractAnyText(row["content"])
 				if txt == "" {
-					txt = extractAnyText(row["content"])
+					txt = extractAnyText(row["text"])
 				}
-				if snippet := cleanLocalSnippet(txt, maxLocalPreviewRunes); snippet != "" {
-					msgs = appendPreviewMsg(msgs, role, snippet, maxCount)
+				if v.role == "user" {
+					if _, rest, ok := strings.Cut(txt, "<USER_REQUEST>"); ok {
+						txt, _, _ = strings.Cut(rest, "</USER_REQUEST>")
+					}
 				}
+				v.text = cleanLocalSnippet(txt, maxLocalPreviewRunes)
 			}
-			if len(msgs) > 0 {
-				return msgs
+			if idx, ok := row["step_index"].(float64); ok {
+				if pos, seen := byIndex[int64(idx)]; seen {
+					steps[pos] = v
+					return
+				}
+				byIndex[int64(idx)] = len(steps)
 			}
+			steps = append(steps, v)
+		})
+		s.Partial = partial
+		if len(steps) > 0 {
+			break
 		}
 	}
+	var usage localUsageTracker
+	models := map[string]bool{}
+	for _, v := range steps {
+		if v.at > 0 && (s.StartedAtMs == 0 || v.at < s.StartedAtMs) {
+			s.StartedAtMs = v.at
+		}
+		s.UpdatedAtMs = max(s.UpdatedAtMs, v.at)
+		if preview > 0 && v.text != "" {
+			s.PreviewMessages = appendPreviewMsg(s.PreviewMessages, v.role, v.text, preview)
+		}
+		if v.role == "user" {
+			if s.Title == "" {
+				s.Title = cleanLocalSnippet(v.text, 100)
+			}
+			usage.user(v.at, "")
+			continue
+		}
+		if v.name != "" {
+			s.Model = v.name
+			models[v.name] = true
+		}
+		usage.cacheReported = usage.cacheReported || v.cacheKnown
+		usage.record(v.at, v.name, v.tokens, v.tokens.input+v.tokens.cached)
+		if v.tools > 0 {
+			usage.slice(v.at, v.name).Tools += v.tools
+		}
+		if v.checkpoint {
+			usage.compact()
+		}
+	}
+	s.Models = sortedKeys(models)
+	usage.apply(s)
+}
 
+func loadAntigravityPreview(ctx context.Context, agyRoot, sessionID string, maxCount int) []model.AILocalAgentMessage {
+	s := model.AILocalAgentSession{SessionID: sessionID}
+	readAntigravityTranscript(agyRoot, &s, maxCount)
+	if len(s.PreviewMessages) > 0 {
+		return s.PreviewMessages
+	}
 	dbPath := filepath.Join(agyRoot, "conversation_summaries.db")
 	db, err := store.OpenReadOnlySQLite(dbPath)
 	if err != nil {
@@ -798,23 +898,40 @@ func readCodexTitles(codexDir string) map[string]string {
 
 func scanCodexJSONL(ctx context.Context, codexDir string, branchCache map[string]string, limit int, cache *localFileCache) []model.AILocalAgentSession {
 	sessionsDir := filepath.Join(codexDir, "sessions")
-	files := collectRecentFiles(sessionsDir, ".jsonl", limit)
+	files := collectRecentFiles(sessionsDir, limit, ".jsonl", ".jsonl.zst")
 	if len(files) == 0 {
 		return nil
 	}
 	titles := readCodexTitles(codexDir)
+	threads := store.LocalCodexThreads(ctx, codexDir)
 	var out []model.AILocalAgentSession
 	for _, f := range files {
 		if ctx.Err() != nil {
 			break
+		}
+		if cache != nil {
+			// Refresh older cache entries that used a copied parent's ID.
+			if old, ok := cache.byPath[f.path]; ok {
+				if id := codexRolloutID(f.path); localAgentUUIDRe.MatchString(id) && id != old.SessionID {
+					delete(cache.byPath, f.path)
+				}
+			}
 		}
 		item, ok := cache.read(f, func() (model.AILocalAgentSession, bool) {
 			return parseCodexFile(f.path, f.modMs, f.size, titles, branchCache, 6, maxLocalSnippetRunes)
 		})
 		if ok {
 			// Codex renames live in session_index.jsonl, outside the recorded file.
-			if t := titles[strings.ToLower(item.SessionID)]; t != "" {
+			key := strings.ToLower(item.SessionID)
+			thread := threads[key]
+			if t := titles[key]; t != "" {
 				item.Title = t
+			} else if t := cleanLocalSnippet(thread.Title, 100); t != "" {
+				item.Title = t
+			}
+			if item.Model == "" && thread.Model != "" {
+				item.Model = thread.Model
+				item.Models = []string{thread.Model}
 			}
 			out = append(out, item)
 		}
@@ -834,16 +951,28 @@ func loadCodexJSONLPreview(filePath string, maxCount int) []model.AILocalAgentMe
 	return item.PreviewMessages
 }
 
-func parseCodexFile(filePath string, modMs, size int64, titles map[string]string, branchCache map[string]string, maxPreview, maxChars int) (model.AILocalAgentSession, bool) {
-	id := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
+func codexRolloutID(filePath string) string {
+	id := filepath.Base(filePath)
+	if strings.EqualFold(filepath.Ext(id), ".zst") {
+		id = strings.TrimSuffix(id, filepath.Ext(id))
+	}
+	id = strings.TrimSuffix(id, filepath.Ext(id))
 	if len(id) >= 36 && localAgentUUIDRe.MatchString(id) {
 		id = id[len(id)-36:]
 	}
+	return id
+}
+
+func parseCodexFile(filePath string, modMs, size int64, titles map[string]string, branchCache map[string]string, maxPreview, maxChars int) (model.AILocalAgentSession, bool) {
+	id := codexRolloutID(filePath)
 	var (
 		cwd, branch, title, first, lastModel string
+		recordModel                          string
 		startedMs                            int64
 		updatedMs                            int64
 		usage                                localUsageTracker
+		records                              localUsageTracker
+		responses                            = map[string]bool{}
 		fallbackTurn                         int64
 		eventTurns                           int
 		models                               = map[string]bool{}
@@ -851,7 +980,7 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 	)
 
 	metadataOnly, hasID := true, false
-	valid, partial := walkAgentLines(filePath, func(row map[string]any) {
+	valid, partial := walkAgentPrefix(filePath, size, func(row map[string]any) {
 		ts := parseAnyTimestampMs(row["timestamp"])
 		if ts > 0 {
 			if startedMs == 0 || ts < startedMs {
@@ -868,7 +997,9 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 		}
 		switch rType {
 		case "session_meta":
-			if payload != nil {
+			// Forks can contain another session_meta from the copied history.
+			// The first header owns the file, project and session identity.
+			if payload != nil && !hasID {
 				if v, _ := payload["id"].(string); v != "" {
 					hasID = true
 					id = v
@@ -906,6 +1037,28 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 					models[lastModel] = true
 				}
 			}
+		case "token_usage_record":
+			// Newer Codex builds emit both this record and a token_count for
+			// the same reply. Use records only if the rollout has no counts.
+			if usage.prev != (localTokenCount{}) {
+				break
+			}
+			response, _ := payload["response_id"].(string)
+			thread, _ := payload["thread_id"].(string)
+			if (thread != "" && thread != id) || (response != "" && responses[response]) {
+				break
+			}
+			responses[response] = true
+			name, _ := payload["model"].(string)
+			if name == "" {
+				name = lastModel
+			} else {
+				recordModel = name
+			}
+			records.codex(ts, name, map[string]any{
+				"total_token_usage": payload["thread_token_usage"],
+				"last_token_usage":  payload["usage"],
+			})
 		case "event_msg":
 			if payload == nil {
 				return
@@ -980,6 +1133,23 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 	if eventTurns == 0 && first != "" {
 		usage.user(fallbackTurn, lastModel)
 	}
+	if usage.prev == (localTokenCount{}) && records.prev != (localTokenCount{}) {
+		if recordModel != "" {
+			lastModel = recordModel
+		}
+		for _, row := range usage.days {
+			target := records.slice(row.AtMs, row.Model)
+			target.Turns += row.Turns
+			target.Tools += row.Tools
+		}
+		for _, row := range records.days {
+			if row.Model != "" && row.Calls > 0 {
+				models[row.Model] = true
+			}
+		}
+		records.compactions, records.repeated, records.window = usage.compactions, usage.repeated, usage.window
+		usage = records
+	}
 	// A copied log can be much newer than its last recorded interaction.
 	if updatedMs == 0 {
 		updatedMs = modMs
@@ -1011,7 +1181,7 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 // --- Claude Code (~/.claude/projects/**/*.jsonl) ---
 
 func scanClaudeJSONL(ctx context.Context, projectsDir string, branchCache map[string]string, limit int, cache *localFileCache) []model.AILocalAgentSession {
-	files := collectRecentFiles(projectsDir, ".jsonl", limit)
+	files := collectRecentFiles(projectsDir, limit, ".jsonl")
 	if len(files) == 0 {
 		return nil
 	}
@@ -1218,7 +1388,7 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 // --- Gemini CLI (~/.gemini/tmp/*/chats/session-*.json) ---
 
 func scanGeminiCLIJSON(ctx context.Context, tmpDir string, branchCache map[string]string, limit int, cache *localFileCache) []model.AILocalAgentSession {
-	files := collectRecentFiles(tmpDir, ".json", limit)
+	files := collectRecentFiles(tmpDir, limit, ".json")
 	var out []model.AILocalAgentSession
 	for _, f := range files {
 		if ctx.Err() != nil {
@@ -1357,7 +1527,7 @@ type recentFile struct {
 	size  int64
 }
 
-func collectRecentFiles(root, ext string, limit int) []recentFile {
+func collectRecentFiles(root string, limit int, extensions ...string) []recentFile {
 	info, err := os.Stat(root)
 	if err != nil || !info.IsDir() {
 		return nil
@@ -1373,7 +1543,8 @@ func collectRecentFiles(root, ext string, limit int) []recentFile {
 			}
 			return nil
 		}
-		if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ext) {
+		name := strings.ToLower(d.Name())
+		if d.IsDir() || !slices.ContainsFunc(extensions, func(ext string) bool { return strings.HasSuffix(name, ext) }) {
 			return nil
 		}
 		fi, err := d.Info()

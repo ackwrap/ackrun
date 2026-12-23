@@ -9,10 +9,58 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
 )
+
+type LocalCodexThread struct {
+	Title string
+	Model string
+}
+
+// The state database supplies names for desktop threads absent from the CLI's
+// session_index.jsonl. Only a rollout on disk can create a workbench row.
+func LocalCodexThreads(ctx context.Context, dir string) map[string]LocalCodexThread {
+	path := filepath.Join(dir, "state_5.sqlite")
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	db, err := OpenReadOnlySQLite(path)
+	if err != nil {
+		return nil
+	}
+	defer db.Close()
+	var hasName, hasAgent bool
+	if err := db.QueryRowContext(ctx, `SELECT
+		EXISTS(SELECT 1 FROM pragma_table_info('threads') WHERE name='name'),
+		EXISTS(SELECT 1 FROM pragma_table_info('threads') WHERE name='agent_nickname')`).Scan(&hasName, &hasAgent); err != nil {
+		return nil
+	}
+	title := "NULLIF(trim(title),'')"
+	if hasName {
+		title = "NULLIF(trim(name),'')," + title
+	}
+	if hasAgent {
+		title += ",agent_nickname"
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id, COALESCE(`+title+`,''), COALESCE(model,'')
+		FROM threads WHERE archived=0`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	threads := map[string]LocalCodexThread{}
+	for rows.Next() {
+		var id string
+		var thread LocalCodexThread
+		if rows.Scan(&id, &thread.Title, &thread.Model) == nil {
+			threads[strings.ToLower(id)] = thread
+		}
+	}
+	return threads
+}
 
 // OpenCodeUsageQuery reads only accounting fields from OpenCode 2.6. Older
 // snapshots without message timestamps still have usable session totals.
