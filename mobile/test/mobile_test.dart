@@ -498,7 +498,7 @@ class _Api extends Fake
       (route, {body}) => workspaceRequest(route.method, route.bind(const {}));
 
   @override
-  Stream<RealtimeEvent> events() {
+  Stream<RealtimeEvent> events({LogSource? Function()? logSource}) {
     final controller = StreamController<RealtimeEvent>();
     _eventStreams.add(controller);
     return controller.stream;
