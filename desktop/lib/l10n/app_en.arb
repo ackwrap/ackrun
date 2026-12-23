@@ -4731,7 +4731,7 @@
   "ackTierTrustedPairSubmit": "Pair & connect",
   "ackTierTrustedPairCode": "32-character pairing code",
   "ackTierTrustedPairCodeHint": "Enter the 32-character one-time pairing code from the center",
-  "ackTierTrustedPairInvalidCode": "Enter a 32-character center pairing code without spaces.",
+  "ackTierTrustedPairInvalidCode": "Enter 32 characters without spaces.",
   "ackTierTrustedPairedBadge": "Paired trusted center",
   "ackTierTrustedUnpairedBadge": "Unpaired",
   "ackTierTrustedPairedSuccess": "Paired as a trusted center signing node.",

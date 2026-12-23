@@ -3140,7 +3140,7 @@
   "ackTierTrustedPairSubmit": "配对并连接",
   "ackTierTrustedPairCode": "32 位配对码",
   "ackTierTrustedPairCodeHint": "请输入控制中心生成的 32 位一次性配对码",
-  "ackTierTrustedPairInvalidCode": "请输入无空格的 32 位控制中心配对码。",
+  "ackTierTrustedPairInvalidCode": "请输入 32 位配对码，不含空格。",
   "ackTierTrustedPairedBadge": "已配对可信中心",
   "ackTierTrustedUnpairedBadge": "未配对",
   "ackTierTrustedPairedSuccess": "已成功配对可信中心签名节点。",

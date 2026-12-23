@@ -45,7 +45,38 @@ class AckTierPage extends StatelessWidget {
   final int refreshRevision;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _MeshTheme.apply(
+    context,
+    tier.CockpitCardSurface(
+      builder: AckwrapTokens.of(context).glass ? _meshGlassCard : null,
+      child: ScaffoldMessenger(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: _AckTierLocalWorkbench(
+            key: ObjectKey(api),
+            api: api,
+            files: files,
+            visible: visible,
+            refreshRevision: refreshRevision,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+// Captured routes otherwise keep the ThemeData from the moment they opened.
+// Rebuild the mesh palette from the host above each popup, including nested ones.
+class _MeshTheme extends InheritedTheme {
+  const _MeshTheme({required super.child});
+
+  @override
+  Widget wrap(BuildContext context, Widget child) => apply(context, child);
+
+  @override
+  bool updateShouldNotify(_MeshTheme oldWidget) => false;
+
+  static Widget apply(BuildContext context, Widget child) {
     final tokens = AckwrapTokens.of(context);
     final baseTheme = tier.ackTierTheme(
       Theme.of(context).brightness,
@@ -68,21 +99,7 @@ class AckTierPage extends StatelessWidget {
     )..[AckwrapTokens] = tokens;
     return Theme(
       data: baseTheme.copyWith(textTheme: text, extensions: extensions.values),
-      child: tier.CockpitCardSurface(
-        builder: tokens.glass ? _meshGlassCard : null,
-        child: ScaffoldMessenger(
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            body: _AckTierLocalWorkbench(
-              key: ObjectKey(api),
-              api: api,
-              files: files,
-              visible: visible,
-              refreshRevision: refreshRevision,
-            ),
-          ),
-        ),
-      ),
+      child: _MeshTheme(child: child),
     );
   }
 }

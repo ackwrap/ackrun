@@ -635,6 +635,9 @@ class _AckTierTrustedPairDialog extends StatefulWidget {
 class _AckTierTrustedPairDialogState extends State<_AckTierTrustedPairDialog> {
   late final _url = TextEditingController(text: widget.initialUrl);
   final _code = TextEditingController();
+  final _urlField = GlobalKey();
+  final _codeField = GlobalKey();
+  GlobalKey? _invalidField;
 
   @override
   void dispose() {
@@ -643,9 +646,12 @@ class _AckTierTrustedPairDialogState extends State<_AckTierTrustedPairDialog> {
     super.dispose();
   }
 
-  Future<String> _submit() async {
-    final rawUrl = _url.text.trim().replaceAll(RegExp(r'/+$'), '');
-    final parsed = Uri.tryParse(rawUrl);
+  String get _serverUrl => _url.text.trim().replaceAll(RegExp(r'/+$'), '');
+
+  bool _validate() {
+    final parsed = Uri.tryParse(_serverUrl);
+    final code = _code.text.trim();
+    GlobalKey? invalid;
     if (parsed == null ||
         !const {'http', 'https'}.contains(parsed.scheme) ||
         parsed.host.isEmpty ||
@@ -653,39 +659,87 @@ class _AckTierTrustedPairDialogState extends State<_AckTierTrustedPairDialog> {
         parsed.path.isNotEmpty ||
         parsed.hasQuery ||
         parsed.hasFragment) {
-      throw ApiException(strings.ackTierInvalidUrl);
+      invalid = _urlField;
+    } else if (code.length != 32 || RegExp(r'\s').hasMatch(code)) {
+      invalid = _codeField;
     }
-    final code = _code.text.trim();
-    if (code.length != 32 || RegExp(r'\s').hasMatch(code)) {
-      throw ApiException(strings.ackTierTrustedPairInvalidCode);
-    }
-    await widget.api.pairTrustedNode(serverUrl: rawUrl, code: code);
-    return rawUrl;
+    setState(() => _invalidField = invalid);
+    if (invalid == null) return true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _invalidField != invalid) return;
+      final anchor = invalid?.currentContext;
+      if (anchor != null) {
+        // Keep the first field at the top or the last error above the footer.
+        unawaited(
+          Scrollable.ensureVisible(
+            anchor,
+            alignment: invalid == _codeField ? 1 : 0,
+          ),
+        );
+      }
+    });
+    return false;
   }
+
+  Future<String> _submit() async {
+    final serverUrl = _serverUrl;
+    await widget.api.pairTrustedNode(
+      serverUrl: serverUrl,
+      code: _code.text.trim(),
+    );
+    return serverUrl;
+  }
+
+  Widget _field(GlobalKey key, String error, Widget input) => Column(
+    key: key,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 6,
+    children: [
+      input,
+      if (_invalidField == key)
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            error,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<String>(
     title: strings.ackTierTrustedPair,
     label: strings.ackTierTrustedPairSubmit,
     active: widget.active,
+    validate: _validate,
     submit: _submit,
     content: (saving) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        advancedTextField(
-          strings.ackTierServerUrl,
-          _url,
-          key: const ValueKey('acktier-trusted-pair-url'),
-          enabled: !saving,
-          hint: 'https://mesh.example.com',
+        _field(
+          _urlField,
+          strings.ackTierInvalidUrl,
+          advancedTextField(
+            strings.ackTierServerUrl,
+            _url,
+            key: const ValueKey('acktier-trusted-pair-url'),
+            enabled: !saving,
+            hint: 'https://mesh.example.com',
+          ),
         ),
-        advancedTextField(
-          strings.ackTierTrustedPairCode,
-          _code,
-          key: const ValueKey('acktier-trusted-pair-code'),
-          enabled: !saving,
-          hint: strings.ackTierTrustedPairCodeHint,
+        _field(
+          _codeField,
+          strings.ackTierTrustedPairInvalidCode,
+          advancedTextField(
+            strings.ackTierTrustedPairCode,
+            _code,
+            key: const ValueKey('acktier-trusted-pair-code'),
+            enabled: !saving,
+            hint: strings.ackTierTrustedPairCodeHint,
+          ),
         ),
       ],
     ),
