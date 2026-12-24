@@ -86,7 +86,10 @@ extension _AiClientProjects on _AiWorkbenchPageState {
           ? null
           : await widget.clientPlatform.wslIntegrator(destination.substring(4));
       final integrator = selected ?? _nativeIntegrator;
-      final statuses = await integrator.inspectAll(gatewayPort: _runningPort);
+      final (statuses, grok) = await integrator.inspectWorkbench(
+        gatewayPort: _runningPort,
+        native: selected == null,
+      );
       if (!mounted) return;
       final checks = {
         for (final s in statuses)
@@ -96,6 +99,7 @@ extension _AiClientProjects on _AiWorkbenchPageState {
         _cliRevision++;
         _wslIntegrator = selected;
         _environment = destination;
+        _grok = grok;
         _resourceScope = '';
         _resourceNotice = null;
         _projectNotice = null;

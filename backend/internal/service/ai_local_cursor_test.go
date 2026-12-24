@@ -18,6 +18,59 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
+func TestDesktopGrokIndexAndPreview(t *testing.T) {
+	home := localAgentTestHome(t)
+	t.Setenv("GROK_HOME", filepath.Join(home, "grok-home"))
+	paths := desktopPaths(home)
+	dir := filepath.Join(paths.grok, "%2Fproject", "fork")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const summary = `{"info":{"id":"fork","cwd":"/project"},"parent_session_id":"original","created_at":"2026-01-01T00:00:00.800Z","current_model_id":"grok-4.7","generated_title":"Initial"}`
+	write("summary.json", summary)
+	write("updates.jsonl", `{"timestamp":1767225599,"params":{"update":{"sessionUpdate":"turn_completed","usage":{"inputTokens":99999}}}}
+{"timestamp":1767225600,"params":{"update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hello "}}}}
+{"timestamp":1767225600,"params":{"update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"world"}}}}
+{"timestamp":1767225601,"params":{"update":{"sessionUpdate":"tool_call"}}}
+{"timestamp":1767225601,"params":{"update":{"sessionUpdate":"tool_call_update"}}}
+{"timestamp":1767225602,"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}}}
+{"timestamp":1767225602,"params":{"update":{"sessionUpdate":"usage_update","used":8200,"size":10000}}}
+{"timestamp":1767225603000,"params":{"update":{"sessionUpdate":"turn_completed","usage":{"inputTokens":123456,"modelUsage":{"grok-4.7":{"inputTokens":50000,"cachedReadTokens":40000,"cacheCreationTokens":100,"outputTokens":10},"mini":{"inputTokens":200}}}}}}
+{"timestamp":1767225604,"params":{"update":{"sessionUpdate":"turn_completed","usage":{"inputTokens":200,"outputTokens":40}}}}
+{"timestamp":1767230000,"params":{"update":{"sessionUpdate":"hook_execution"}}}`)
+	cache := &localFileCache{desktop: paths, modified: map[string]int64{}}
+	ctx := context.Background()
+	items := scanIndexedAgents(ctx, []string{home}, 100, cache)
+	if len(items) != 1 {
+		t.Fatalf("expected one session, got %d", len(items))
+	}
+	s := items[0]
+	if s.Title != "Initial" || s.ProjectName != "project" || s.Client != "grok" || s.Turns != 1 ||
+		s.ToolCalls != 1 || s.InputTokens != 10300 || s.OutputTokens != 50 || s.CacheReadTokens != 40000 ||
+		s.CacheWriteTokens != 100 || s.LastInput != 8200 || s.Window != 10000 || s.PeakInput != 8200 ||
+		len(s.Models) != 2 || s.UpdatedAtMs != 1767225604000 || len(s.PreviewMessages) > 0 || s.Partial {
+		t.Fatalf("unexpected indexed totals %+v", s)
+	}
+	cache.byPath = map[string]model.AILocalAgentSession{s.FilePath: s}
+	write("summary.json", strings.Replace(summary, "Initial", "Changed", 1))
+	if next := scanGrok(ctx, cache); len(next) != 1 || next[0].Title != "Changed" {
+		t.Fatal("summary-only change not indexed")
+	}
+	msgs, ok := paths.preview(ctx, home, "fork", s.FilePath)
+	if !ok || len(msgs) != 2 || msgs[0].Text != "hello world" || msgs[1].Text != "done" {
+		t.Fatalf("unexpected transcript %+v", msgs)
+	}
+	if _, ok := paths.preview(ctx, home, "another", s.FilePath); ok {
+		t.Fatal("wrong session opened")
+	}
+}
+
 func TestLocalAgentDesktopSources(t *testing.T) {
 	home := localAgentTestHome(t)
 	t.Setenv("CURSOR_DATA_DIR", filepath.Join(home, "data"))

@@ -1,7 +1,17 @@
 part of 'ai_workbench_test.dart';
 
 class PanelFixture extends AiClientIntegrator {
-  const PanelFixture({this.installed});
+  const PanelFixture({this.installed, this.grok = false});
+  final bool grok;
+
+  @override
+  Future<(List<AiClientStatus>, GrokDefaults?)> inspectWorkbench({
+    int? gatewayPort,
+    required bool native,
+  }) async => (
+    await inspectAll(gatewayPort: gatewayPort),
+    native && grok ? (model: 'grok-4.7', effort: 'high') : null,
+  );
   final Set<AiCliClient>? installed;
 
   @override
@@ -135,6 +145,7 @@ void _panelControlsTests() {
               call: call,
               clientIntegrator: const PanelFixture(
                 installed: {AiCliClient.antigravity},
+                grok: true,
               ),
             ),
           ),
@@ -155,11 +166,15 @@ void _panelControlsTests() {
           c == AiCliClient.antigravity ? findsOneWidget : findsNothing,
         );
       }
+      expect(find.text('Grok Build'), findsOneWidget);
+      expect(find.text(strings.aiGrokLocal), findsOneWidget);
       expect(probes, [
         {'id': 'valid', 'sync_models': true},
       ]);
       await tap(keyed('tab-clients'));
       expect(keyed('cli-switch-agy'), findsOneWidget);
+      expect(find.text('Grok Build'), findsOneWidget);
+      expect(keyed('cli-switch-grok'), findsNothing);
       expect(keyed('cli-switch-codex'), findsNothing);
       await tap(keyed('tab-providers'));
       expect(find.text('detected-model'), findsOneWidget);
@@ -205,7 +220,7 @@ void _panelControlsTests() {
     }
   });
 
-  for (final width in [380.0, 920.0, 1700.0]) {
+  for (final width in [380.0, 920.0, 1700.0, 1920.0, 2560.0]) {
     testWidgets('Workbench controls align and keep committed values at $width', (
       tester,
     ) async {
@@ -218,6 +233,11 @@ void _panelControlsTests() {
         MaterialApp(
           theme: ackwrapTheme(
             width == 920 ? Brightness.light : Brightness.dark,
+            density: switch (width) {
+              1920 => AckwrapDensity.standard,
+              2560 => AckwrapDensity.comfortable,
+              _ => AckwrapDensity.compact,
+            },
           ),
           home: Scaffold(
             body: AiWorkbenchPage(
@@ -280,13 +300,20 @@ void _panelControlsTests() {
       for (final slot in ['opus', 'sonnet', 'haiku']) {
         final slotBox = button(keyed('cli-claude-slot-$slot'));
         expect(slotBox.height, claudeModel.height);
-        if (width > 1200) sameLine(claudeModel, slotBox);
+        if (width == 1700 || width == 2560) sameLine(claudeModel, slotBox);
       }
       for (final action in ['config', 'guide', 'folder']) {
         final codex = button(keyed('cli-$action-codex'));
         final claude = button(keyed('cli-$action-claude'));
         expect(codex.height, modelBox.height);
-        if (width > 1200) expect(claude.left, closeTo(codex.left, .1));
+        if (width == 1700) expect(claude.left, closeTo(codex.left, .1));
+        if (width >= 1920) {
+          expect(claudeModel.left, greaterThan(modelBox.right));
+          expect(
+            claude.left - claudeModel.left,
+            closeTo(codex.left - modelBox.left, .1),
+          );
+        }
       }
       await tap('cli-effort-codex');
       await tester.tap(find.text(strings.aiCliEffortHigh).last);

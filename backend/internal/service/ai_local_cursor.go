@@ -14,7 +14,7 @@ import (
 
 // Resolve desktop-only sources in the existing per-user index process, never
 // against the account running the network service.
-type desktopAgentPaths struct{ claude, projects, chats, ide string }
+type desktopAgentPaths struct{ claude, projects, chats, ide, grok string }
 
 func desktopPaths(home string) desktopAgentPaths {
 	dir := func(key, fallback string) string {
@@ -29,6 +29,7 @@ func desktopPaths(home string) desktopAgentPaths {
 		config = filepath.Join(xdg, "cursor")
 	}
 	p := desktopAgentPaths{
+		grok:     filepath.Join(dir("GROK_HOME", filepath.Join(home, ".grok")), "sessions"),
 		claude:   filepath.Join(dir("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")), "projects"),
 		projects: filepath.Join(dir("CURSOR_DATA_DIR", cursor), "projects"),
 		chats:    filepath.Join(dir("CURSOR_CONFIG_DIR", config), "chats"),
@@ -69,6 +70,14 @@ func (p desktopAgentPaths) preview(ctx context.Context, home, id, path string) (
 		return nil, false
 	}
 	switch {
+	case filepath.Base(path) == "updates.jsonl" && isPathWithinRoots(path, []string{p.grok}):
+		if parts := desktopFile(p.grok, path); len(parts) == 3 {
+			summary, _ := grokSummary(p.grok, path)
+			s, ok := grokTranscript(path, summary, maxLocalPreviewCount)
+			if ok && s.SessionID == id {
+				return s.PreviewMessages, true
+			}
+		}
 	case path == p.ide && len(desktopFile(filepath.Dir(path), path)) == 1:
 		items := cursorIDE(ctx, path, id)
 		if len(items) == 1 {

@@ -405,7 +405,9 @@ class _ActivityPanelState extends State<_ActivityPanel> {
                           _FlowRow(compact: compact, showAction: canQuickRule),
                           const Divider(height: 1),
                           ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 196),
+                            constraints: BoxConstraints(
+                              maxHeight: _listHeight(context, 196),
+                            ),
                             child: ListView.separated(
                               primary: false,
                               shrinkWrap: true,
@@ -1246,7 +1248,9 @@ class _PolicyPanelState extends State<_PolicyPanel> {
                           : strings.noProxyGroupCurrentlyConfigured,
                     )
                   : ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 230),
+                      constraints: BoxConstraints(
+                        maxHeight: _listHeight(context, 230),
+                      ),
                       child: ListView.separated(
                         primary: false,
                         shrinkWrap: true,

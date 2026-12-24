@@ -20,6 +20,7 @@ class WorkspaceRuntimeBar extends StatefulWidget {
     required this.session,
     required this.title,
     required this.changeTheme,
+    this.horizontalInset,
     required this.appearance,
     this.openNavigation,
     this.goBack,
@@ -30,6 +31,7 @@ class WorkspaceRuntimeBar extends StatefulWidget {
   final DesktopSession session;
   final String title;
   final AckwrapAppearance appearance;
+  final double? horizontalInset;
   final ValueChanged<AckwrapAppearance> changeTheme;
   final VoidCallback? openNavigation;
   final VoidCallback? goBack;
@@ -146,11 +148,13 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: t.glass
-              ? (wide ? 16 : 8)
-              : wide
-              ? 22
-              : (vpn != null && width < 640 ? 10 : 20),
+          horizontal:
+              widget.horizontalInset ??
+              (t.glass
+                  ? (wide ? 16 : 8)
+                  : wide
+                  ? 22
+                  : (vpn != null && width < 640 ? 10 : 20)),
           vertical: wide ? 0 : (vpn != null ? 4 : 6),
         ),
         child: LayoutBuilder(

@@ -5,12 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ackwrap_api.dart';
+import 'desktop_preferences.dart';
 import 'l10n/desktop_language.dart';
 import 'l10n/desktop_ui_labels.dart';
 import 'managed_service_connection.dart';
 import 'ssh_hosts_api.dart';
 import 'ssh_sessions_api.dart';
 import 'ui/ssh_session_view.dart';
+import 'ui/desktop_viewport.dart';
 import 'ui/window_title_bar.dart';
 
 Future<void> openSshWorkbenchWindow(
@@ -40,13 +42,16 @@ Future<void> openSshWorkbenchWindow(
 });
 
 class SshWorkbenchWindow extends StatefulWidget {
-  const SshWorkbenchWindow({super.key});
+  const SshWorkbenchWindow({super.key, this.display});
+
+  final DesktopDisplayPreference? display;
 
   @override
   State<SshWorkbenchWindow> createState() => _SshWorkbenchWindowState();
 }
 
 class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
+  late final _display = widget.display ?? DesktopDisplayPreference(null);
   final _session = GlobalKey<SshSessionViewState>();
   final _visible = ValueNotifier(true);
   late final SshHostsApi _hosts;
@@ -193,13 +198,20 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
       theme: ackwrapTheme(
         _dark ? Brightness.dark : Brightness.light,
         glass: _glass,
+        density: _display.density,
       ),
-      builder: (context, child) => AckwrapToastHost(
-        labelForKind: desktopToastLabel,
-        child: _customCaption
-            ? DesktopFramedContent(title: title, child: child!)
-            : child!,
-      ),
+      builder: (context, child) {
+        final view = DesktopViewport(
+          display: _display,
+          child: AckwrapToastHost(
+            labelForKind: desktopToastLabel,
+            child: child!,
+          ),
+        );
+        return _customCaption
+            ? DesktopFramedContent(title: title, child: view)
+            : view;
+      },
       home: Scaffold(
         backgroundColor:
             _customCaption && _glass && !MediaQuery.highContrastOf(context)

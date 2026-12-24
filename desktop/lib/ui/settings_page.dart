@@ -12,6 +12,8 @@ import 'package:flutter/services.dart';
 
 import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
 import '../desktop_settings_api.dart';
+import '../desktop_preferences.dart';
+import 'desktop_viewport.dart';
 import '../l10n/desktop_language.dart';
 import '../library_label.dart';
 import '../mcp_client_installer.dart';
@@ -237,6 +239,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 _DesktopLanguageSetting(preference: languagePreference),
                 SizedBox(height: mobile ? 10 : 16),
               ],
+              if (_category == SettingsCategory.general && !mobile)
+                if (DesktopViewport.maybeOf(context) case final display?) ...[
+                  _DesktopDisplaySetting(display),
+                  const SizedBox(height: 16),
+                ],
               if (_category == SettingsCategory.general &&
                   widget.onSimplifiedMotionChanged != null) ...[
                 _DesktopMotionSetting(

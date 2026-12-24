@@ -364,7 +364,7 @@ ThemeData ackwrapTheme(
       constraints: BoxConstraints(minHeight: t.fieldHeight),
       contentPadding: EdgeInsets.symmetric(
         horizontal: 10,
-        vertical: t.mobile ? 6 : 8,
+        vertical: t.mobile ? 6 : 8 + t.extraVerticalPadding,
       ),
       prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 20),
       suffixIconConstraints: const BoxConstraints(minWidth: 28, minHeight: 20),

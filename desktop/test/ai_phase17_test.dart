@@ -7,6 +7,51 @@ import 'package:ackwrap_desktop/ai_workbench/ai_model_metadata.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Grok Build joins chunks and excludes copied fork history', () {
+    final home = Directory.systemTemp.createTempSync('grok_index_');
+    addTearDown(() => home.deleteSync(recursive: true));
+    final file = File('${home.path}/.grok/sessions/%2Fdemo/fork/updates.jsonl');
+    file.parent.createSync(recursive: true);
+    File('${file.parent.path}/summary.json').writeAsStringSync(jsonEncode({
+      'info': {'id': 'fork', 'cwd': '/demo'},
+      'parent_session_id': 'original',
+      'created_at': '2026-01-01T00:00:00.500Z',
+      'current_model_id': 'grok',
+    }));
+    String event(int time, String kind, Map fields) => jsonEncode({
+      'timestamp': time,
+      'params': {'update': {'sessionUpdate': kind, ...fields}},
+    });
+    file.writeAsStringSync([
+      event(1767225599, 'turn_completed', {'usage': {'inputTokens': 99000}}),
+      for (final part in ['整理', '测试记录'])
+        event(1767225600, 'user_message_chunk', {'content': {'type': 'text', 'text': part}}),
+      event(1767225601, 'agent_message_chunk', {'content': {'type': 'text', 'text': '完成'}}),
+      event(1767225601, 'usage_update', {'size': 10000, 'used': 8260}),
+      event(1767225602, 'turn_completed', {'usage': {
+        'inputTokens': 50000,
+        'modelUsage': {
+          'grok': {'inputTokens': 20000, 'cachedReadTokens': 4000, 'cacheCreationTokens': 1000},
+          'mini': {'outputTokens': 500},
+        },
+      }}),
+    ].join('\n'));
+    final s = scanLocalNativeSessions(homeDirectoryOverride: home, query: 'Grok Build').single;
+    expect(s.title, '整理测试记录');
+    expect(s.turns, 1);
+    expect(s.inputTokens, 15000);
+    expect(s.totalTokens, 20500);
+    expect(s.contextPercent, 83);
+    final summary = summarizeLocalSessions([s], days: 0);
+    expect(summary.turns, 1);
+    expect(summary.activeProjects, 1);
+    expect(s.priced({
+      'grok': (input: 2, output: null, read: 1, write: 3),
+      'mini': (input: null, output: 4, read: null, write: null),
+    }).estimatedCostUsd, closeTo(.039, .00001));
+    expect(loadLocalSessionPreview(s).map((m) => m.text), ['整理测试记录', '完成']);
+  });
+
   test('Claude fallback keeps lifetime usage but clears compacted context', () {
     final home = Directory.systemTemp.createTempSync('claude_boundary_');
     addTearDown(() => home.deleteSync(recursive: true));

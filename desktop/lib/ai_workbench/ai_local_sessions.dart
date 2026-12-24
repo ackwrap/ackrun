@@ -668,6 +668,15 @@ List<AiLocalSessionEntry> scanLocalNativeSessions({
 
   final claude = source('CLAUDE_CONFIG_DIR', '.claude');
   final cursor = source('CURSOR_DATA_DIR', '.cursor');
+  final grok = Directory('${source("GROK_HOME", ".grok")}${sep}sessions');
+  add(
+    grok,
+    'grok',
+    'updates.jsonl',
+    predicate: (f) =>
+        _baseName(f.path) == 'updates.jsonl' &&
+        f.parent.parent.parent.path == grok.path,
+  );
   add(Directory('$claude${sep}projects'), 'claude-code', '.jsonl');
   add(
     Directory('$cursor${sep}projects'),
@@ -812,6 +821,8 @@ AiLocalSessionEntry? _parseSessionFile({
   final models = <String>{};
   var lastModel = '';
   final tokens = _TokenAccumulator();
+  final usage = <AiLocalSessionEntry>[];
+  var reportedCache = false;
   var turns = 0;
   var toolCalls = 0;
   final preview = <AiLocalSessionMessage>[];
@@ -842,7 +853,173 @@ AiLocalSessionEntry? _parseSessionFile({
     models.add(m);
   }
 
-  if (client == 'agy') {
+  if (client == 'grok') {
+    // Bounded fallback for unpackaged builds. Same layout as the desktop
+    // index reader. Adapted from yetone/magpie 2fbf85d, internal/sessions/grok.go
+    // (MIT, © 2026 yetone, backend/internal/ai/gateway/AI-Gateway-LICENSE.txt).
+    Map object(Object? v) => v is Map ? v : const {};
+    String string(Object? v) => v is String ? v : '';
+    final sidecar = File('${file.parent.path}/summary.json');
+    Map summary = const {};
+    if (FileSystemEntity.typeSync(sidecar.path, followLinks: false) ==
+        FileSystemEntityType.file) {
+      try {
+        summary = object(
+          jsonDecode(_readBoundedHead(sidecar, maxBytes: 1 << 20)),
+        );
+      } on FormatException {
+        // A title may still be in progress.
+      }
+    }
+    final info = object(summary['info']);
+    id = string(info['id']);
+    if (id.isEmpty) id = _baseName(file.parent.path);
+    cwd = string(info['cwd']);
+    if (cwd.isEmpty) {
+      try {
+        cwd = Uri.decodeComponent(_baseName(file.parent.parent.path));
+      } on ArgumentError {
+        cwd = '';
+      } on FormatException {
+        cwd = '';
+      }
+    }
+    recordModel(summary['current_model_id']);
+    title = _cleanSnippet(summary['generated_title']);
+    if (title.isEmpty) title = _cleanSnippet(summary['session_summary']);
+    started = _parseTimestampMs(summary['created_at']);
+    final since = string(summary['parent_session_id']).isEmpty
+        ? 0
+        : started ~/ 1000 * 1000;
+    updated = 0;
+    void point(
+      int time,
+      String name, {
+      int input = 0,
+      int output = 0,
+      int read = 0,
+      int write = 0,
+      int prompts = 0,
+      int tools = 0,
+    }) {
+      usage.add(
+        AiLocalSessionEntry(
+          client: client,
+          sessionId: id,
+          title: '',
+          filePath: file.path,
+          projectName: _baseName(cwd),
+          projectPath: cwd,
+          updatedAtMs: time,
+          model: name,
+          inputTokens: input,
+          outputTokens: output,
+          cacheReadTokens: read,
+          cacheWriteTokens: write,
+          turns: prompts,
+          toolCalls: tools,
+        ),
+      );
+    }
+
+    var role = '';
+    var promptAt = 0;
+    final chunk = StringBuffer();
+    void flush() {
+      final text = _cleanSnippet(chunk.toString(), maxChars: previewMaxChars);
+      if (role == 'user' && text.isNotEmpty) {
+        turns++;
+        point(promptAt, lastModel, prompts: 1);
+        if (first.isEmpty) first = _cleanSnippet(text);
+      }
+      _appendPreview(preview, role, text, maxCount: maxPreviewMessages);
+      role = '';
+      chunk.clear();
+    }
+
+    final raw = _readBoundedHead(file, maxBytes: 2 << 20);
+    for (final line in const LineSplitter().convert(raw)) {
+      Map row;
+      try {
+        row = object(jsonDecode(line));
+      } on FormatException {
+        continue;
+      }
+      final at = _parseTimestampMs(row['timestamp']);
+      final event = object(object(row['params'])['update']);
+      final kind = event['sessionUpdate'];
+      if (at < since || kind == null || kind == 'hook_execution') continue;
+      if (at > updated) updated = at;
+      if (at > 0 && (started == 0 || at < started)) started = at;
+      final meta = object(event['_meta']);
+      final next = switch (kind) {
+        'user_message_chunk' when meta['hostTurn'] != true => 'user',
+        'agent_message_chunk' => 'assistant',
+        _ => '',
+      };
+      if (role.isNotEmpty && next != role) flush();
+      if (next.isNotEmpty) {
+        if (next == 'user') {
+          recordModel(meta['modelId']);
+          promptAt = at;
+        }
+        final content = object(event['content']);
+        if (content['type'] == 'text' && chunk.length < previewMaxChars) {
+          role = next;
+          chunk.write(string(content['text']));
+        }
+      } else if (kind == 'tool_call') {
+        toolCalls++;
+        point(at, lastModel, tools: 1);
+      } else if (kind == 'usage_update' &&
+          _intField(event['size']) > 0 &&
+          event['used'] is num) {
+        final size = _intField(event['size']);
+        final used = _intField(event['used']);
+        if (size != window || used == 0) recent.clear();
+        window = size;
+        sample(used);
+      } else if (kind == 'turn_completed' && event['usage'] is Map) {
+        final total = object(event['usage']);
+        final byModel = object(total['modelUsage']);
+        final rows = byModel.isEmpty
+            ? {lastModel.isEmpty ? 'grok' : lastModel: total}
+            : byModel;
+        for (final entry in rows.entries) {
+          final model = string(entry.key);
+          if (rows.length == 1) lastModel = model;
+          models.add(model);
+          final count = object(entry.value);
+          final read = _intField(count['cachedReadTokens']);
+          final write = _intField(count['cacheCreationTokens']);
+          final input = _intField(
+            _intField(count['inputTokens']) - read - write,
+          );
+          final output = _intField(count['outputTokens']);
+          reportedCache |=
+              count.containsKey('cachedReadTokens') ||
+              count.containsKey('cacheCreationTokens');
+          tokens.input += input;
+          tokens.output += output;
+          tokens.cacheRead += read;
+          tokens.cacheWrite += write;
+          point(
+            at,
+            model,
+            input: input,
+            output: output,
+            read: read,
+            write: write,
+          );
+        }
+      }
+    }
+    flush();
+    if (turns == 0 && toolCalls == 0 && usage.isEmpty && preview.isEmpty) {
+      return null;
+    }
+    if (updated == 0) updated = fileTimeMs;
+  } else if (client == 'agy') {
     // brain/<conversation-id>/.system_generated/logs/transcript.jsonl
     final segs = file.path.replaceAll('\\', '/').split('/');
     final brainIdx = segs.lastIndexOf('brain');
@@ -1315,7 +1492,8 @@ AiLocalSessionEntry? _parseSessionFile({
   if (gitBranch.isEmpty && cwd.isNotEmpty) {
     gitBranch = _readGitBranchForDir(cwd, branchCache);
   }
-  if (!tokens.hasKnownCost &&
+  if (usage.isEmpty &&
+      !tokens.hasKnownCost &&
       lastModel.isNotEmpty &&
       (tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite) >
           0) {
@@ -1363,6 +1541,8 @@ AiLocalSessionEntry? _parseSessionFile({
     turns: turns,
     toolCalls: toolCalls,
     previewMessages: preview,
+    cacheReported: reportedCache,
+    usage: usage,
   );
 }
 
@@ -1395,7 +1575,8 @@ List<AiLocalSessionEntry> filterLocalSessions(
             e.sessionId.toLowerCase().contains(q) ||
             e.client.toLowerCase().contains(q) ||
             e.client.replaceAll('-', ' ').toLowerCase().contains(q) ||
-            (e.client == 'cursor' && 'cursor cli'.contains(q)),
+            (e.client == 'cursor' && 'cursor cli'.contains(q)) ||
+            (e.client == 'grok' && 'grok build'.contains(q)),
       )
       .toList();
 }

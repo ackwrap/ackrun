@@ -9,6 +9,7 @@ String _sessionClientLabel(String id) => switch (id) {
   'claude-desktop' => 'Claude Desktop',
   'cursor' => 'Cursor CLI',
   'cursor-ide' => 'Cursor',
+  'grok' => 'Grok Build',
   'copilot' => 'GitHub Copilot CLI',
   'gemini-cli' => 'Gemini CLI',
   'opencode' => 'OpenCode',
@@ -1183,130 +1184,154 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
             if (visible.isEmpty)
               Text(strings.aiLocalSessionsEmpty)
             else
-              for (final item in shown)
-                InkWell(
-                  key: ValueKey('ai-local-session-${item.sessionId}'),
-                  borderRadius: BorderRadius.circular(t.radiusSmall),
-                  onTap: widget.onRefresh == null
-                      ? null
-                      : () => widget.onPreview(item),
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: t.line),
+              AdvancedToolGrid(
+                spacing: 10,
+                children: [
+                  for (final item in shown)
+                    InkWell(
+                      key: ValueKey('ai-local-session-${item.sessionId}'),
                       borderRadius: BorderRadius.circular(t.radiusSmall),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: 6,
-                            children: [
-                              Text(
-                                item.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
-                              Wrap(
+                      onTap: widget.onRefresh == null
+                          ? null
+                          : () => widget.onPreview(item),
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: t.line),
+                          borderRadius: BorderRadius.circular(t.radiusSmall),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 spacing: 6,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  _tag(
-                                    context,
-                                    _sessionClientLabel(item.client),
-                                  ),
-                                  if (item.projectName.isNotEmpty)
-                                    _tag(context, item.projectName),
-                                  if (item.gitBranch.isNotEmpty)
-                                    _tag(context, item.gitBranch, active: true),
-                                  if (item.partial)
-                                    _tag(context, strings.aiLocalPartial),
-                                  if (item.sharedStore)
-                                    _tag(context, strings.aiLocalShared)
-                                  else if (item.fileBytes > 0)
-                                    _tag(context, localSize(item.fileBytes)),
-                                  if (item.contextPercent != null)
-                                    _tag(
-                                      context,
-                                      '${strings.aiLocalContext} ${item.contextPercent}%',
-                                    ),
-                                  if (widget.insights.findings[item.identity]
-                                      case final finding?)
-                                    if (finding.view != LocalView.all)
-                                      _tag(
-                                        context,
-                                        finding.view == LocalView.attention
-                                            ? _signalName(finding.signals.first)
-                                            : _localViewName(finding.view),
-                                        active: true,
-                                      ),
-                                  if (item.model.isNotEmpty)
-                                    _tag(context, item.model),
                                   Text(
-                                    item.totalTokens > 0
-                                        ? '${_count(item.totalTokens)} Token'
-                                        : strings.aiUsageMissing,
+                                    item.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context)
                                         .textTheme
-                                        .bodySmall,
+                                        .titleSmall,
                                   ),
-                                  if (item.costKnown)
-                                    Text(
-                                      _cost(item.estimatedCostUsd),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      _tag(
+                                        context,
+                                        _sessionClientLabel(item.client),
+                                      ),
+                                      if (item.projectName.isNotEmpty)
+                                        _tag(context, item.projectName),
+                                      if (item.gitBranch.isNotEmpty)
+                                        _tag(
+                                          context,
+                                          item.gitBranch,
+                                          active: true,
+                                        ),
+                                      if (item.partial)
+                                        _tag(context, strings.aiLocalPartial),
+                                      if (item.sharedStore)
+                                        _tag(context, strings.aiLocalShared)
+                                      else if (item.fileBytes > 0)
+                                        _tag(
+                                          context,
+                                          localSize(item.fileBytes),
+                                        ),
+                                      if (item.contextPercent != null)
+                                        _tag(
+                                          context,
+                                          '${strings.aiLocalContext} ${item.contextPercent}%',
+                                        ),
+                                      if (widget.insights.findings[item
+                                              .identity]
+                                          case final finding?)
+                                        if (finding.view != LocalView.all)
+                                          _tag(
+                                            context,
+                                            finding.view == LocalView.attention
+                                                ? _signalName(
+                                                    finding.signals.first,
+                                                  )
+                                                : _localViewName(finding.view),
+                                            active: true,
                                           ),
-                                    ),
-                                  if (item.turns > 0)
-                                    Text(
-                                      strings.aiLocalSessionTurns(item.turns),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    ),
-                                  Text(
-                                    MaterialLocalizations.of(context)
-                                        .formatShortDate(
+                                      if (item.model.isNotEmpty)
+                                        _tag(context, item.model),
+                                      Text(
+                                        item.totalTokens > 0
+                                            ? '${_count(item.totalTokens)} Token'
+                                            : strings.aiUsageMissing,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                      if (item.costKnown)
+                                        Text(
+                                          _cost(item.estimatedCostUsd),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        ),
+                                      if (item.turns > 0)
+                                        Text(
+                                          strings.aiLocalSessionTurns(
+                                            item.turns,
+                                          ),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall,
+                                        ),
+                                      Text(
+                                        MaterialLocalizations.of(
+                                          context,
+                                        ).formatShortDate(
                                           DateTime.fromMillisecondsSinceEpoch(
                                             item.updatedAtMs,
                                           ),
                                         ),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
-                            ],
-                          ),
+                            ),
+                            IconButton(
+                              key: ValueKey(
+                                'ai-local-session-preview-${item.sessionId}',
+                              ),
+                              tooltip: strings.aiLocalSessionPreview,
+                              icon: const Icon(
+                                Icons.visibility_outlined,
+                                size: 16,
+                              ),
+                              onPressed: () => widget.onPreview(item),
+                            ),
+                            IconButton(
+                              key: ValueKey(
+                                'ai-local-session-copy-${item.sessionId}',
+                              ),
+                              tooltip: strings.aiCopySessionId,
+                              icon: const Icon(Icons.copy_rounded, size: 16),
+                              onPressed: () => widget.onCopyId(item.sessionId),
+                            ),
+                          ],
                         ),
-                        IconButton(
-                          key: ValueKey(
-                            'ai-local-session-preview-${item.sessionId}',
-                          ),
-                          tooltip: strings.aiLocalSessionPreview,
-                          icon: const Icon(Icons.visibility_outlined, size: 16),
-                          onPressed: () => widget.onPreview(item),
-                        ),
-                        IconButton(
-                          key: ValueKey(
-                            'ai-local-session-copy-${item.sessionId}',
-                          ),
-                          tooltip: strings.aiCopySessionId,
-                          icon: const Icon(Icons.copy_rounded, size: 16),
-                          onPressed: () => widget.onCopyId(item.sessionId),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
+                ],
+              ),
             if (visible.length > shown.length)
               Align(
                 alignment: AlignmentDirectional.centerStart,

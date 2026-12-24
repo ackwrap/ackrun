@@ -255,6 +255,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   bool _importingAccounts = false;
   final _modelRefresh = <String, ({String signature, DateTime time})>{};
   List<AiClientStatus> _cliStatuses = const [];
+  GrokDefaults? _grok;
+  bool get _grokInstalled => _grok != null;
   String? _error, _key, _historyError;
   bool _busy = false;
   int _revision = 0;
@@ -1294,7 +1296,30 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         if (localTab) ...[
           if (_localSessionsEnabled || _localError != null) ..._localNotices(),
           if (!_localSessionsEnabled || _localReportReady) ...[
-            if (_tab == _Tab.overview) _overviewLocalAgentsCard(),
+            if (_tab == _Tab.overview)
+              LayoutBuilder(
+                builder: (context, box) {
+                  final summary = _overviewLocalAgentsCard();
+                  if (_cliStatuses.isEmpty && !_grokInstalled) return summary;
+                  final clients = _overviewClientsCard();
+                  if (box.maxWidth <
+                      MediaQuery.textScalerOf(context).scale(1640)) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 13,
+                      children: [summary, clients],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 20,
+                    children: [
+                      Expanded(flex: 11, child: summary),
+                      Expanded(flex: 9, child: clients),
+                    ],
+                  );
+                },
+              ),
             if (_tab == _Tab.sessions) _localSessionsSection(),
             if (_tab == _Tab.monitor) _monitorCard(),
             if (_tab == _Tab.insights) _localInsightsCard(),
@@ -1309,7 +1334,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                 onDrillDown: _openLocalSessionFiltered,
               ),
           ],
-          if (_tab == _Tab.overview && _cliStatuses.isNotEmpty)
+          if (_tab == _Tab.overview &&
+              _localSessionsEnabled &&
+              !_localReportReady &&
+              (_cliStatuses.isNotEmpty || _grokInstalled))
             _overviewClientsCard(),
         ],
         if (_error != null) AckwrapNotice(message: _error!, isError: true),
@@ -1748,7 +1776,9 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                       : '—',
                 ),
               ];
-              final cols = box.maxWidth >= 680 ? 4 : 2;
+              final cols = box.maxWidth >= 1680
+                  ? 8
+                  : (box.maxWidth >= 680 ? 4 : 2);
               final rows = <Widget>[];
               for (var i = 0; i < tiles.length; i += cols) {
                 rows.add(

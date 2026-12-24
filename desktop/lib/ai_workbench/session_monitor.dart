@@ -210,6 +210,14 @@ class SessionMonitor {
     void add(Directory dir) =>
         dirs.add(dir.absolute.uri.normalizePath().toFilePath());
     if (home != null) {
+      final grok = Platform.environment['GROK_HOME'];
+      add(
+        Directory(
+          grok != null && Directory(grok).isAbsolute
+              ? '$grok/sessions'
+              : '${home.path}/.grok/sessions',
+        ),
+      );
       for (final relative in [
         '.codex/sessions',
         '.claude/projects',
@@ -252,6 +260,9 @@ class SessionMonitor {
               (event) {
                 if (generation != _generation) return;
                 if (event.isDirectory ||
+                    event.path.endsWith(
+                      '${Platform.pathSeparator}summary.json',
+                    ) ||
                     RegExp(r'\.(jsonl(\.zst)?|db|vscdb)(-wal)?$')
                         .hasMatch(event.path)) {
                   _dirty = true;

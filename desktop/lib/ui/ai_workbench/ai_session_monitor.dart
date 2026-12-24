@@ -141,10 +141,17 @@ extension _SessionMonitoring on _AiWorkbenchPageState {
             ],
           ),
           if (entries.isEmpty) Text(strings.aiLocalSessionsEmpty),
-          for (final r in entries.take(_monitorLimit)) ...[
-            const Divider(height: 1),
-            _monitorRow(r),
-          ],
+          if (entries.isNotEmpty)
+            AdvancedToolGrid(
+              children: [
+                for (final r in entries.take(_monitorLimit))
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
+                    children: [const Divider(height: 1), _monitorRow(r)],
+                  ),
+              ],
+            ),
           if (entries.length > _monitorLimit)
             Align(
               alignment: Alignment.centerLeft,

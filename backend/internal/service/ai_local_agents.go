@@ -174,11 +174,15 @@ type localFileCache struct {
 }
 
 func (c *localFileCache) read(f recentFile, parse func() (model.AILocalAgentSession, bool)) (model.AILocalAgentSession, bool) {
+	return c.readVersion(f, f.modNS, parse)
+}
+
+func (c *localFileCache) readVersion(f recentFile, version int64, parse func() (model.AILocalAgentSession, bool)) (model.AILocalAgentSession, bool) {
 	if c == nil {
 		return parse()
 	}
 	if old, ok := c.byPath[f.path]; ok && !old.Partial && old.FileBytes == f.size &&
-		c.modified[f.path] == f.modNS && f.modNS != 0 {
+		c.modified[f.path] == version && version != 0 {
 		return old, true
 	}
 	s, ok := parse()
@@ -188,7 +192,7 @@ func (c *localFileCache) read(f recentFile, parse func() (model.AILocalAgentSess
 		if err != nil || info.ModTime().UnixNano() != f.modNS || info.Size() != f.size {
 			s.Partial = true
 		}
-		c.modified[f.path] = f.modNS
+		c.modified[f.path] = version
 	}
 	return s, ok
 }
@@ -246,6 +250,7 @@ func scanIndexedAgents(ctx context.Context, homes []string, maxTotal int, cache 
 	// Cursor's application databases through the service's preview API.
 	if cache != nil {
 		appendUnique(scanCursor(ctx, cache))
+		appendUnique(scanGrok(ctx, cache))
 	}
 
 	sort.Slice(all, func(i, j int) bool {

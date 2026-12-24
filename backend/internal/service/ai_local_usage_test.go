@@ -20,7 +20,7 @@ func localAgentTestHome(t *testing.T) string {
 	for _, key := range []string{"HOME", "USERPROFILE", "XDG_CACHE_HOME", "LocalAppData", "APPDATA"} {
 		t.Setenv(key, home)
 	}
-	for _, key := range []string{"XDG_CONFIG_HOME", "CURSOR_DATA_DIR", "CURSOR_CONFIG_DIR", "CLAUDE_CONFIG_DIR"} {
+	for _, key := range []string{"XDG_CONFIG_HOME", "CURSOR_DATA_DIR", "CURSOR_CONFIG_DIR", "CLAUDE_CONFIG_DIR", "GROK_HOME"} {
 		t.Setenv(key, "")
 	}
 	return home

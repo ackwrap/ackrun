@@ -302,8 +302,16 @@ class _SelectTriggerState<T> extends State<_SelectTrigger<T>> {
                 enabled: enabled,
                 constraints: BoxConstraints(minHeight: t.fieldHeight),
                 contentPadding:
-                    select.contentPadding ??
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    (select.contentPadding ??
+                            const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ))
+                        .add(
+                          EdgeInsets.symmetric(
+                            vertical: t.extraVerticalPadding,
+                          ),
+                        ),
                 border: border,
                 enabledBorder: border,
                 disabledBorder: border,

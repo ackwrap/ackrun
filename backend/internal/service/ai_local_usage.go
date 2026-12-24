@@ -217,6 +217,10 @@ func (t *localUsageTracker) recordPriced(at int64, name string, u localTokenCoun
 		s.Cost += cost
 		s.Priced = true
 	}
+	t.contextSample(at, prompt)
+}
+
+func (t *localUsageTracker) contextSample(at, prompt int64) {
 	t.lastInput = prompt
 	if prompt > t.peakInput {
 		t.peakInput, t.peakAt = prompt, at
