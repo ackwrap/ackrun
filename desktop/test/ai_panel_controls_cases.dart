@@ -87,6 +87,102 @@ Future<Object?> panelCall(
 }
 
 void _panelControlsTests() {
+  testWidgets('Overview refresh rescans clients without a gateway', (
+    tester,
+  ) async {
+    final installed = {AiCliClient.antigravity};
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ackwrapTheme(Brightness.light),
+        home: Scaffold(
+          body: AiWorkbenchPage(
+            call: null,
+            clientIntegrator: PanelFixture(installed: installed),
+            localReport: AiLocalReport(null),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder row(String id) => find.byKey(ValueKey('ai-overview-model-$id'));
+    expect(row('agy'), findsOneWidget);
+    expect(row('codex'), findsNothing);
+    expect(row('opencode'), findsNothing);
+    installed.addAll([AiCliClient.codex, AiCliClient.openCode]);
+    final refresh = find.byKey(const ValueKey('ai-refresh-btn'));
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(row('codex'), findsOneWidget);
+    expect(row('opencode'), findsOneWidget);
+    expect(row('agy'), findsOneWidget);
+    installed.remove(AiCliClient.codex);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(row('codex'), findsNothing);
+    expect(row('opencode'), findsOneWidget);
+  });
+
+  for (final glass in [false, true]) {
+    testWidgets('Workbench folds overflow tabs on one row, glass=$glass', (
+      tester,
+    ) async {
+      final old = desktopLocale;
+      initializeDesktopLanguage([const Locale('zh')]);
+      addTearDown(() => initializeDesktopLanguage([old]));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.binding.setSurfaceSize(const Size(950, 800));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.light, glass: glass),
+          home: const Scaffold(
+            body: AiWorkbenchPage(
+              call: panelCall,
+              clientIntegrator: PanelFixture(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder keyed(String name) => find.byKey(ValueKey('ai-$name'));
+      final summary = keyed('overview-local-agents');
+      expect(
+        find.descendant(of: summary, matching: find.byType(AckwrapGlass)),
+        glass ? findsOneWidget : findsNothing,
+      );
+      final menu = keyed('nav-menu');
+      final refresh = keyed('refresh-btn');
+      final initial = tester.getCenter(refresh);
+      expect(tester.getRect(menu).right, lessThan(tester.getRect(refresh).left));
+      final tabs = find.byWidgetPredicate(
+        (w) => w is AckwrapChoice && w.tab,
+      );
+      final visible = tabs.evaluate().length;
+      expect(visible, inInclusiveRange(2, 11));
+      for (var i = 0; i < visible; i++) {
+        expect(tester.getCenter(tabs.at(i)).dy, closeTo(initial.dy, 1));
+        final label = find.descendant(
+          of: tabs.at(i),
+          matching: find.byType(Text),
+        );
+        expect(tester.getSize(label).height, lessThan(24));
+      }
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      expect(keyed('nav-menu-overview'), findsNothing);
+      expect(find.bySubtype<PopupMenuItem>(), findsNWidgets(12 - visible));
+      await tester.tap(keyed('nav-menu-settings'));
+      await tester.pumpAndSettle();
+      final settings = keyed('tab-settings');
+      expect(tester.widget<AckwrapChoice>(settings).selected, isTrue);
+      expect(tester.getCenter(refresh), initial);
+      await tester.binding.setSurfaceSize(const Size(2200, 800));
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+      expect(tester.widget<AckwrapChoice>(settings).selected, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'Only detected clients are listed and eligible models are synced once',
     (tester) async {
@@ -171,12 +267,12 @@ void _panelControlsTests() {
       expect(probes, [
         {'id': 'valid', 'sync_models': true},
       ]);
-      await tap(keyed('tab-clients'));
+      await _openAiTab(tester, 'clients');
       expect(keyed('cli-switch-agy'), findsOneWidget);
       expect(find.text('Grok Build'), findsOneWidget);
       expect(keyed('cli-switch-grok'), findsNothing);
       expect(keyed('cli-switch-codex'), findsNothing);
-      await tap(keyed('tab-providers'));
+      await _openAiTab(tester, 'providers');
       expect(find.text('detected-model'), findsOneWidget);
       expect(find.text(strings.aiDirectoryExpired), findsOneWidget);
       expect(probes, hasLength(1));
@@ -267,7 +363,7 @@ void _panelControlsTests() {
         }
       }
 
-      await tap('tab-clients');
+      await _openAiTab(tester, 'clients');
       final picker = keyed('cli-quick-model-codex');
       final effort = keyed('cli-effort-codex');
       // The form field can reserve extra space below the painted fill.
@@ -337,7 +433,7 @@ void _panelControlsTests() {
       await tester.tap(find.text(strings.aiCancel).last);
       await tester.pumpAndSettle();
       expect(tester.widget<Switch>(keyed('cli-switch-codex')).value, isFalse);
-      await tap('tab-resources');
+      await _openAiTab(tester, 'resources');
       final scope = keyed('resource-scope-');
       final dropdown = selector(scope);
       final search = paintedField(
@@ -351,7 +447,7 @@ void _panelControlsTests() {
       await tester.tap(find.text('Example · codex').last);
       await tester.pumpAndSettle();
       expect(keyed('resource-scope-p'), findsOneWidget);
-      await tap('tab-settings');
+      await _openAiTab(tester, 'settings');
       double? switchRight;
       for (final name in [
         'alert-budget',

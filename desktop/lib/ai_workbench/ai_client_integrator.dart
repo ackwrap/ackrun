@@ -459,21 +459,34 @@ class AiClientIntegrator {
       if (client == AiCliClient.claudeDesktop) {
         return (installed: true, version: '', path: path);
       }
-      var version = '';
-      try {
-        final result = await Process.run(path, [
-          '--version',
-        ]).timeout(const Duration(seconds: 3));
-        if (result.exitCode == 0) {
-          version = versionLine(result.stdout as String);
+      final version = await _binaryVersion(path);
+      if (windows != null && version.isEmpty && path.endsWith('.cmd')) {
+        // The GUI can find a freshly installed npm shim via the registry
+        // while the shim itself still cannot find node.exe on inherited PATH.
+        final exe = await windows.npmExecutable(client.id, shim: path);
+        if (exe != null) {
+          final nativeVersion = await _binaryVersion(exe);
+          if (nativeVersion.isNotEmpty) {
+            return (installed: true, version: nativeVersion, path: exe);
+          }
         }
-      } on Exception {
-        // The path remains useful even if --version is unsupported.
       }
       return (installed: true, version: version, path: path);
     } on Exception {
       return absent;
     }
+  }
+
+  static Future<String> _binaryVersion(String path) async {
+    try {
+      final result = await Process.run(path, [
+        '--version',
+      ]).timeout(const Duration(seconds: 3));
+      if (result.exitCode == 0) return versionLine(result.stdout as String);
+    } on Exception {
+      // A client without a usable --version command is still installed.
+    }
+    return '';
   }
 
   static Future<String?> _binaryPath(

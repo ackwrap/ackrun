@@ -17,12 +17,13 @@ constexpr UINT kFinishWorkbenchClose = WM_APP + 4;
 constexpr UINT_PTR kWorkbenchCloseTimer = 1;
 constexpr UINT kWorkbenchCloseTimeoutMs = 12000;
 
-// The GUI may predate a package manager's PATH update. Read just Path
-// when the workbench rescans, without mutating the process environment.
-std::string SavedPath(HKEY root, const wchar_t* key) {
+// A running panel can predate a package manager's environment changes.
+// Read the saved values without changing the panel's or the user's PATH.
+std::string SavedPath(HKEY root, const wchar_t* key,
+                      const wchar_t* name = L"Path") {
   std::wstring path(32768, L'\0');
   DWORD size = static_cast<DWORD>(path.size() * sizeof(wchar_t));
-  if (RegGetValueW(root, key, L"Path", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+  if (RegGetValueW(root, key, name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
                    nullptr, path.data(), &size) != ERROR_SUCCESS) {
     return {};
   }
@@ -88,11 +89,19 @@ bool FlutterWindow::OnCreate() {
   window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     const auto& method = call.method_name();
     if (method == "aiClientPath") {
-      const auto machine = SavedPath(
-          HKEY_LOCAL_MACHINE,
-          LR"(SYSTEM\CurrentControlSet\Control\Session Manager\Environment)");
-      const auto user = SavedPath(HKEY_CURRENT_USER, L"Environment");
-      result->Success(flutter::EncodableValue(machine + ";" + user));
+      constexpr auto machine =
+          LR"(SYSTEM\CurrentControlSet\Control\Session Manager\Environment)";
+      auto paths = SavedPath(HKEY_LOCAL_MACHINE, machine) + ";" +
+                   SavedPath(HKEY_CURRENT_USER, L"Environment");
+      auto scoop = SavedPath(HKEY_CURRENT_USER, L"Environment", L"SCOOP");
+      if (scoop.empty()) {
+        scoop = SavedPath(HKEY_LOCAL_MACHINE, machine, L"SCOOP");
+      }
+      if (!scoop.empty() && scoop.find(';') == std::string::npos) {
+        paths += ";" + scoop + R"(\apps\nodejs\current\bin)";
+        paths += ";" + scoop + R"(\apps\nodejs-lts\current\bin)";
+      }
+      result->Success(flutter::EncodableValue(paths));
       return;
     }
     const HWND window = GetHandle();

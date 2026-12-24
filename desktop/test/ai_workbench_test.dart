@@ -62,6 +62,24 @@ Future<({bool installed, String version})> _fixtureInstalled(
   AiCliClient _,
 ) async => (installed: true, version: 'fixture');
 
+Future<void> _openAiTab(WidgetTester tester, String name) async {
+  final tab = find.byKey(ValueKey('ai-tab-$name'));
+  Future<void> tap(Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  if (tab.evaluate().isEmpty) {
+    await tap(find.byKey(const ValueKey('ai-nav-menu')));
+    await tap(find.byKey(ValueKey('ai-nav-menu-$name')));
+  } else {
+    await tap(tab);
+  }
+  expect(tester.widget<AckwrapChoice>(tab).selected, isTrue);
+}
+
 void main() {
   test('local report transfers complete UTF-8 history and rejects malformed data', () async {
     final data = utf8.encode(jsonEncode({
@@ -374,7 +392,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap('ai-tab-clients');
+      await _openAiTab(tester, 'clients');
       expect(platform.listed, 0);
       expect(find.text('/usr/bin/codex'), findsNothing);
       await tap('ai-env-refresh');
@@ -475,7 +493,7 @@ void main() {
       expect(reports.last['dimension'], 'session');
       expect(reports.last['value'], firstKey);
       expect(reports.last['compactions_only'], isTrue);
-      await tap('ai-tab-clients');
+      await _openAiTab(tester, 'clients');
       expect(config.readAsStringSync(), original);
       await tap('ai-project-edit-project');
       await tap('ai-project-reset');
@@ -655,7 +673,7 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        await tap(find.byKey(const ValueKey('ai-tab-providers')));
+        await _openAiTab(tester, 'providers');
         await tap(find.textContaining(strings.aiAccountSelected));
         await tap(find.byKey(const ValueKey('ai-account-toggle-a')));
         expect(enabled, isFalse);
@@ -682,7 +700,7 @@ void main() {
           find.text('${strings.aiAccountSelected} · Spare'),
           findsOneWidget,
         );
-        await tap(find.byKey(const ValueKey('ai-tab-usage')));
+        await _openAiTab(tester, 'usage');
         expect(checks, 0);
         await tap(find.byKey(const ValueKey('ai-quotas-check')));
         expect(checks, 1);
@@ -692,11 +710,11 @@ void main() {
         expect(find.text(strings.aiQuotaExhausted), findsOneWidget);
         expect(find.text(strings.aiResetSoon), findsOneWidget);
         expect(find.text(strings.aiResetPassed), findsOneWidget);
-        await tap(find.byKey(const ValueKey('ai-tab-providers')));
+        await _openAiTab(tester, 'providers');
         await tester.pump(const Duration(minutes: 1));
         expect(find.textContaining(strings.aiResetSoon), findsOneWidget);
         expect(checks, 2);
-        await tap(find.byKey(const ValueKey('ai-tab-usage')));
+        await _openAiTab(tester, 'usage');
         await tap(find.byKey(const ValueKey('ai-quotas-check')));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pumpAndSettle();
@@ -818,7 +836,7 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        await tap(strings.aiProviders);
+        await _openAiTab(tester, 'providers');
         await tap(strings.aiTestProvider);
         expect(find.text(strings.aiDirectoryAuth), findsOneWidget);
         await tap(strings.aiTestProvider);
@@ -967,7 +985,7 @@ void main() {
         }
 
         // Start Anthropic gateway (lands on Clients tab).
-        await tapText(strings.aiProviders);
+        await _openAiTab(tester, 'providers');
         await tapText(strings.aiStart);
         await tapText(strings.aiStart);
 
@@ -1140,8 +1158,7 @@ void main() {
       expect(historyQueries.first?['days'], '90');
 
       // 2. Clients tab shows Gemini protocol tag and invalidates preview on edit
-      await tester.tap(find.byKey(const ValueKey('ai-tab-clients')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'clients');
       expect(find.text(strings.aiGemini), findsOneWidget);
 
       await tester.ensureVisible(
@@ -1178,9 +1195,7 @@ void main() {
       expect(find.textContaining('↻'), findsOneWidget);
 
       // 4. History tab searches by client name
-      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-history')));
-      await tester.tap(find.byKey(const ValueKey('ai-tab-history')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'history');
       await tester.enterText(
         find.byKey(const ValueKey('ai-history-search')),
         'codex',
@@ -1286,8 +1301,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Provider preset auto-fills DeepSeek URL, models and catalog
-      await tester.tap(find.byKey(const ValueKey('ai-tab-providers')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'providers');
       await tester.tap(find.text(strings.aiProviderAdd));
       await tester.pumpAndSettle();
       final address = find.byKey(const ValueKey('ai-url'));
@@ -1449,8 +1463,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Clients tab: set independent binding for Codex & save profile
-      await tester.tap(find.byKey(const ValueKey('ai-tab-clients')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'clients');
       await tester.ensureVisible(
         find.byKey(const ValueKey('ai-cli-bind-codex')),
       );
@@ -1478,9 +1491,7 @@ void main() {
       );
 
       // 2. Gateway settings tab: create named key and display one-time secret
-      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-settings')));
-      await tester.tap(find.byKey(const ValueKey('ai-tab-settings')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'settings');
       await tester.tap(find.byKey(const ValueKey('ai-gateway-key-create')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -1648,8 +1659,7 @@ void main() {
       expect(find.textContaining('DeepSeek / deepseek-chat'), findsOneWidget);
 
       // Routes tab shows topology, cooldown 35s, responding state, decision steps & pause button
-      await tester.tap(find.byKey(const ValueKey('ai-tab-routes')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'routes');
       expect(
         find.byKey(const ValueKey('ai-route-topology-section')),
         findsOneWidget,
@@ -2014,8 +2024,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Add conditional routing rule in Routes tab
-      await tester.tap(find.byKey(const ValueKey('ai-tab-routes')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'routes');
       await tester.ensureVisible(
         find.byKey(const ValueKey('ai-cond-rule-add')),
       );
@@ -2036,9 +2045,7 @@ void main() {
       expect(find.byKey(const ValueKey('ai-cond-rule-cond-1')), findsOneWidget);
 
       // 2. Explicit local preview must not save the configuration.
-      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-settings')));
-      await tester.tap(find.byKey(const ValueKey('ai-tab-settings')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'settings');
       await tester.ensureVisible(
         find.byKey(const ValueKey('ai-privacy-enable')),
       );
@@ -2338,8 +2345,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('ai-tab-routes')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'routes');
 
       // 1. Verify nested topology tree, account name, quota badge, and advanced condition tags.
       expect(find.textContaining('Acct 1'), findsWidgets);
@@ -2593,8 +2599,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Models tab shows api:responses tag and open catalog sync flow.
-      await tester.tap(find.byKey(const ValueKey('ai-tab-models')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'models');
       expect(find.text('api:responses'), findsOneWidget);
 
       // Open model spec editor and verify api_format choice works.
@@ -2634,8 +2639,7 @@ void main() {
       expect((syncedCatalog!.first as Map)['context_window'], 400000);
 
       // 2. Routes tab shows compaction condition badge and simulator is_compact toggle + api_format badge.
-      await tester.tap(find.byKey(const ValueKey('ai-tab-routes')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'routes');
       expect(find.text(strings.aiCondIsCompact), findsOneWidget);
 
       await tester.ensureVisible(
@@ -2656,8 +2660,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 3. Settings tab shows mask_restore mode, restored counter, and restored preview.
-      await tester.tap(find.byKey(const ValueKey('ai-tab-settings')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'settings');
       await tester.ensureVisible(
         find.byKey(const ValueKey('ai-privacy-mode-mask-restore')),
       );
@@ -2834,8 +2837,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Providers tab.
-      await tester.tap(find.byKey(const ValueKey('ai-tab-providers')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'providers');
 
       // 1. Add an AWS SigV4 account on Bedrock provider.
       await tester.ensureVisible(
@@ -3120,8 +3122,7 @@ void main() {
       expect(find.byKey(const ValueKey('ai-overview-quick-switch')), findsOneWidget);
 
       // 2. Privacy card preserves saved mask_restore mode on open and displays unsaved badge when edited.
-      await tester.tap(find.byKey(const ValueKey('ai-tab-settings')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'settings');
       final maskChoice = tester.widget<AckwrapChoice>(
         find.byKey(const ValueKey('ai-privacy-mode-mask-restore')),
       );
@@ -3148,9 +3149,7 @@ void main() {
       expect(find.byKey(const ValueKey('ai-local-session-ux-sess-1')), findsOneWidget);
 
       // 4. Vertex AI preset shows cloud account + URL placeholder guidance.
-      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-providers')));
-      await tester.tap(find.byKey(const ValueKey('ai-tab-providers')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'providers');
       await tester.tap(find.text(strings.aiProviderAdd));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const ValueKey('ai-preset-gcp_vertex')));
@@ -3161,9 +3160,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 5. Claude Code configure dialog exposes Opus/Sonnet/Haiku slots & optional named gateway key field.
-      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-clients')));
-      await tester.tap(find.byKey(const ValueKey('ai-tab-clients')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'clients');
       await tester.ensureVisible(find.byKey(const ValueKey('ai-cli-config-claude')));
       await tester.tap(find.byKey(const ValueKey('ai-cli-config-claude')));
       await tester.pumpAndSettle();
@@ -3175,6 +3172,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // 6. Wide layout keeps refresh button pinned on the top-right row; narrow layout collapses to single row with menu popup.
+      tester.view.physicalSize = const Size(2400, 900);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-overview')));
       await tester.pumpAndSettle();
       final firstTabRect = tester.getRect(find.byKey(const ValueKey('ai-tab-overview')));
@@ -3188,7 +3187,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('ai-nav-menu')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('ai-nav-menu')), findsOneWidget);
-      final narrowTabRect = tester.getRect(find.byKey(const ValueKey('ai-tab-overview')));
+      final narrowTabRect = tester.getRect(find.byKey(const ValueKey('ai-tab-clients')));
       final narrowRefreshRect = tester.getRect(find.byKey(const ValueKey('ai-refresh-btn')));
       expect((narrowRefreshRect.center.dy - narrowTabRect.center.dy).abs(), lessThan(8));
       await tester.tap(find.byKey(const ValueKey('ai-nav-menu')));
@@ -3387,9 +3386,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 4. Providers tab: auto-fetch models in draft provider dialog without manual model typing.
-      await tester.ensureVisible(find.byKey(const ValueKey('ai-tab-providers')));
-      await tester.tap(find.byKey(const ValueKey('ai-tab-providers')));
-      await tester.pumpAndSettle();
+      await _openAiTab(tester, 'providers');
       await tester.tap(find.text(strings.aiProviderAdd));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('ai-provider-advanced-toggle')), findsOneWidget);
@@ -3532,8 +3529,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('ai-tab-models')));
-    await tester.pumpAndSettle();
+    await _openAiTab(tester, 'models');
     await tester.tap(find.byKey(const ValueKey('ai-catalog-sync-btn')));
     await tester.pumpAndSettle();
 

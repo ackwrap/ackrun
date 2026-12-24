@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
@@ -630,7 +631,6 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     _subscribeRealtime();
     widget.tray?.intent.addListener(_trayRequested);
     _refresh();
-    _refreshCliStatuses();
     unawaited(_restoreIndex());
   }
 
@@ -897,7 +897,11 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
     super.dispose();
   }
 
-  void _refresh() => _send(ManagementRoute.getAiStatus);
+  void _refresh() {
+    unawaited(_send(ManagementRoute.getAiStatus));
+    unawaited(_refreshCliStatuses());
+  }
+
   Future<void> _send(
     ManagementRoute route, {
     Object? body,
@@ -1179,11 +1183,86 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       (strings.aiHistory, Icons.receipt_long_outlined),
       (strings.aiGatewaySettings, Icons.settings_outlined),
     ];
-    Widget tabStrip({required bool wrap}) => AckwrapTabStrip(
-      selected: _tab.index,
-      wrap: wrap,
+    final refreshButton = _aiAction(
+      key: const ValueKey('ai-refresh-btn'),
+      variant: AckwrapButtonVariant.ghost,
+      label: strings.aiRefresh,
+      icon: Icons.refresh_rounded,
+      onPressed: _busy || (widget.call == null && _tab != _Tab.overview)
+          ? null
+          : _refresh,
+    );
+    Widget menuButton(Iterable<_Tab> hidden) => PopupMenuButton<_Tab>(
+      key: const ValueKey('ai-nav-menu'),
+      tooltip: strings.more,
+      onSelected: _go,
+      itemBuilder: (context) => [
+        for (final tab in hidden)
+          PopupMenuItem<_Tab>(
+            key: ValueKey('ai-nav-menu-${tab.name}'),
+            value: tab,
+            child: Row(
+              spacing: 10,
+              children: [
+                Icon(items[tab.index].$2, size: 16, color: t.secondary),
+                Expanded(child: Text(items[tab.index].$1)),
+              ],
+            ),
+          ),
+      ],
+      child: SizedBox.square(
+        dimension: t.fieldHeight,
+        child: Icon(Icons.more_horiz_rounded, size: 20, color: t.secondary),
+      ),
+    );
+    final style = ackwrapButtonStyle(
+      context,
+      size: AckwrapButtonSize.table,
+    ).textStyle!.resolve({});
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    );
+    final widths = <_Tab, double>{};
+    for (final tab in _Tab.values) {
+      painter.text = TextSpan(text: items[tab.index].$1, style: style);
+      painter.layout();
+      // AckwrapChoice has 12px padding per side, a 14px icon and a 6px gap.
+      widths[tab] = max(96.0, painter.width.ceilToDouble() + 44);
+    }
+    painter.dispose();
+
+    // Glass shares the widest tab's width across the track. Plain tabs
+    // use their own widths and a gap between neighbours.
+    List<_Tab> visibleTabs(double width) {
+      final all = widths.values;
+      final fullWidth = t.glass
+          ? all.reduce(max) * all.length + 6
+          : all.reduce((a, b) => a + b) + (all.length - 1) * 6;
+      if (fullWidth <= width) return _Tab.values;
+
+      final budget = width - t.fieldHeight - 4;
+      final visible = [_tab];
+      var widest = widths[_tab]!;
+      var used = widest;
+      for (final tab in _Tab.values) {
+        if (tab == _tab) continue;
+        widest = max(widest, widths[tab]!);
+        used = t.glass
+            ? widest * (visible.length + 1) + 6
+            : used + widths[tab]! + 6;
+        if (used > budget) break;
+        visible.add(tab);
+      }
+      return visible..sort((a, b) => a.index.compareTo(b.index));
+    }
+
+    Widget tabStrip(List<_Tab> tabs) => AckwrapTabStrip(
+      selected: tabs.indexOf(_tab),
+      wrap: false,
       children: [
-        for (final tab in _Tab.values)
+        for (final tab in tabs)
           AckwrapChoice(
             key: ValueKey('ai-tab-${tab.name}'),
             label: items[tab.index].$1,
@@ -1195,89 +1274,36 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
           ),
       ],
     );
-    final refreshButton = _aiAction(
-      key: const ValueKey('ai-refresh-btn'),
-      variant: AckwrapButtonVariant.ghost,
-      label: strings.aiRefresh,
-      icon: Icons.refresh_rounded,
-      onPressed: _busy || widget.call == null ? null : _refresh,
-    );
-    final menuButton = PopupMenuButton<_Tab>(
-      key: const ValueKey('ai-nav-menu'),
-      tooltip: strings.more,
-      initialValue: _tab,
-      onSelected: _go,
-      itemBuilder: (context) => [
-        for (final tab in _Tab.values)
-          PopupMenuItem<_Tab>(
-            key: ValueKey('ai-nav-menu-${tab.name}'),
-            value: tab,
-            child: Row(
-              spacing: 10,
-              children: [
-                Icon(
-                  items[tab.index].$2,
-                  size: 16,
-                  color: _tab == tab ? t.accent : t.secondary,
-                ),
-                Expanded(
-                  child: Text(
-                    items[tab.index].$1,
-                    style: _tab == tab
-                        ? TextStyle(
-                            color: t.accent,
-                            fontWeight: FontWeight.w600,
-                          )
-                        : null,
+
+    return Row(
+      spacing: 8,
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final visible = visibleTabs(box.maxWidth);
+              return Row(
+                spacing: 4,
+                children: [
+                  Expanded(
+                    child: FittedBox(
+                      alignment: AlignmentDirectional.centerStart,
+                      fit: BoxFit.scaleDown,
+                      child: tabStrip(visible),
+                    ),
                   ),
-                ),
-                if (_tab == tab)
-                  Icon(Icons.check_rounded, size: 16, color: t.accent),
-              ],
-            ),
-          ),
-      ],
-      child: SizedBox(
-        height: t.fieldHeight,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Icon(
-            Icons.keyboard_arrow_down_rounded,
-            size: 18,
-            color: t.secondary,
+                  if (visible.length < _Tab.values.length)
+                    menuButton(
+                      _Tab.values.where((tab) => !visible.contains(tab)),
+                    ),
+                ],
+              );
+            },
           ),
         ),
-      ),
-    );
-    return LayoutBuilder(
-      builder: (context, box) {
-        final narrow = box.maxWidth < 680;
-        return Row(
-          spacing: 8,
-          crossAxisAlignment: narrow
-              ? CrossAxisAlignment.center
-              : CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: narrow
-                  ? SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: tabStrip(wrap: false),
-                    )
-                  : tabStrip(wrap: true),
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 4,
-              children: [
-                Container(width: 1, height: 18, color: t.line),
-                if (narrow) menuButton,
-                refreshButton,
-              ],
-            ),
-          ],
-        );
-      },
+        Container(width: 1, height: 18, color: t.line),
+        refreshButton,
+      ],
     );
   }
 

@@ -218,7 +218,7 @@ void _localInsightsTests() {
         expect(pref.existsSync(), isTrue);
         expect(pref.readAsStringSync(), isNot(contains('fixture-session')));
         expect(key('ai-local-finding-codex-fixture-session'), findsNothing);
-        await tap(key('ai-tab-sessions'));
+        await _openAiTab(tester, 'sessions');
         expect(key('ai-local-session-fixture-session'), findsNothing);
         await tap(key('ai-local-view-archived'));
         expect(key('ai-local-session-fixture-session'), findsOneWidget);
@@ -329,7 +329,7 @@ void _localInsightsTests() {
       expect(find.text(strings.aiMonitorDiscovery), findsOneWidget);
       await tester.tap(find.byType(TextButton).last);
       await tester.pumpAndSettle();
-      await tap('ai-tab-overview');
+      await _openAiTab(tester, 'overview');
       await tap('ai-overview-insights');
       await tap('ai-local-rules');
       await tap('ai-local-rule-days-60');
@@ -342,7 +342,7 @@ void _localInsightsTests() {
       expect(key('ai-local-mark-archived'), findsOneWidget);
       await tester.tap(find.byType(FilledButton).last);
       await tester.pumpAndSettle();
-      await tap('ai-tab-usage');
+      await _openAiTab(tester, 'usage');
       await tap('ai-local-days-0');
       await tap('ai-local-dim-date');
       expect(
@@ -351,7 +351,7 @@ void _localInsightsTests() {
         ),
         findsOneWidget,
       );
-      await tap('ai-tab-sessions');
+      await _openAiTab(tester, 'sessions');
       final editor = key('ai-local-session-editor');
       expect(
         find.descendant(of: editor, matching: find.text('Cursor')),
