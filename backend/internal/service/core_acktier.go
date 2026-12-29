@@ -9,17 +9,95 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ackwrap/acktier/pkg/trustednode"
 	"github.com/ackwrap/acktier/pkg/types"
 	"github.com/sagernet/sing-box/option"
 
 	"github.com/ackwrap/ackrun/internal/acktier"
+	"github.com/ackwrap/ackrun/internal/logging"
 )
 
 var ErrAckTierShuttingDown = errors.New("Ackwrap is exiting, please restart before starting AckTier")
 var ErrAckTierServerRequired = errors.New("Configure an AckTier control service URL before restarting")
 var ErrInvalidAckTierConfig = errors.New("Invalid AckTier configuration")
+
+var errAckTierExit = errors.New("AckTier is managing the system exit. Release its system exit before starting Ackwrap TUN")
+
+func (svc *SingboxService) checkDeferredExit() error {
+	err := checkAckTierExit()
+	if !errors.Is(err, errAckTierExit) || svc.exitGuard == nil {
+		return err
+	}
+	// The route may have arrived after the guard rules. Reacquire both
+	// locks before finishing a handover interrupted at that point.
+	if err := svc.withNetworkLifecycleLock(func() error {
+		release, err := tryLockEmbeddedCore(svc.paths.EmbeddedCoreLockPath())
+		if err != nil {
+			return err
+		}
+		defer release()
+		return svc.releaseExitGuard()
+	}); err != nil {
+		return err
+	}
+	return errAckTierExit
+}
+
+// Only a daemon start can be deferred. Never hold the lifecycle lock while
+// waiting, and never reuse a launch plan after a stop or a settings change.
+func (svc *SingboxService) waitForAckTierExit(autoStart bool) {
+	if svc.exitRetry != nil || svc.closing.Load() {
+		return
+	}
+	logging.Info("core.auto_start", "AckTier owns the system exit; waiting to start Ackwrap TUN")
+	const interval = 2 * time.Second
+	var timer *time.Timer
+	var warned bool
+	timer = time.AfterFunc(interval, func() {
+		svc.lifecycleMu.Lock()
+		defer svc.lifecycleMu.Unlock()
+		if svc.exitRetry != timer {
+			return
+		}
+		if svc.closing.Load() || svc.IsRunning() {
+			svc.cancelExitRetry()
+			return
+		}
+		if err := svc.checkDeferredExit(); err != nil {
+			failed := !errors.Is(err, errAckTierExit)
+			if failed && !warned {
+				logging.Error("core.auto_start", "Cannot verify system exit handover: %v", err)
+			}
+			warned = failed
+			timer.Reset(interval)
+			return
+		}
+		svc.cancelExitRetry()
+		if svc.store != nil {
+			settings, err := svc.store.GetGeneralSettings()
+			if err != nil {
+				svc.reportEmbeddedFailure(err)
+				return
+			}
+			autoStart = settings.AutoStartCore
+		}
+		logging.Info("core.auto_start", "AckTier released the system exit; rechecking core startup")
+		if err := svc.startIfConfiguredLocked(autoStart); err != nil {
+			logging.Error("core.auto_start", "Deferred core startup failed: %v", err)
+		}
+	})
+	svc.exitRetry = timer
+}
+
+func (svc *SingboxService) cancelExitRetry() {
+	svc.exitGuard = nil
+	if svc.exitRetry != nil {
+		svc.exitRetry.Stop()
+		svc.exitRetry = nil
+	}
+}
 
 func (svc *SingboxService) AckTierStatus() acktier.Status {
 	if svc.ackTier == nil {

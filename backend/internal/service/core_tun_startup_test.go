@@ -102,10 +102,10 @@ func TestTUNStartupEvidence(t *testing.T) {
 }
 
 // Use the actual registry and the initialization stage only. Opening the
-// Windows adapter (StartStateStart) is deliberately outside this fixture.
-func TestWindowsTUNStartupScope(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Windows inbound registration")
+// adapter (StartStateStart) is deliberately outside this fixture.
+func TestDesktopTUNStartupScope(t *testing.T) {
+	if runtime.GOOS != "windows" && (runtime.GOOS != "linux" || platformSupportsDNSMasqTakeover()) {
+		t.Skip("desktop TUN inbound registration")
 	}
 	for _, fail := range []bool{false, true} {
 		instance, err := NewEmbeddedCore().New(t.Context(), []byte(embeddedTUNFixtureConfig), nil)

@@ -61,8 +61,8 @@ func decodeEmbeddedOptions(ctx context.Context, data []byte) (context.Context, o
 	// Use the same registry for decoding types and constructing outbounds.
 	outbounds := embeddedOutboundRegistry{include.OutboundRegistry()}
 	var inbounds adapter.InboundRegistry = include.InboundRegistry()
-	if runtime.GOOS == "windows" {
-		inbounds = windowsTUNRegistry{inbounds}
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" && !platformSupportsDNSMasqTakeover() {
+		inbounds = desktopTUNRegistry{inbounds}
 	}
 	ctx = box.Context(ctx, inbounds, outbounds, include.EndpointRegistry(),
 		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())

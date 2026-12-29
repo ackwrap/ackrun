@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net"
+	"runtime"
 	"strings"
 	"time"
 
@@ -16,11 +17,11 @@ import (
 )
 
 // Box.Start closes its scope on error and discards that Close result. A second
-// Close cannot tell us whether Wintun and the strict-route session were released.
+// Close cannot tell us whether the TUN device and its routes were released.
 // Observe the original TUN cleanup through the inbound registry instead.
-type windowsTUNRegistry struct{ adapter.InboundRegistry }
+type desktopTUNRegistry struct{ adapter.InboundRegistry }
 
-func (r windowsTUNRegistry) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag, kind string, options any) (adapter.Inbound, error) {
+func (r desktopTUNRegistry) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag, kind string, options any) (adapter.Inbound, error) {
 	in, err := r.InboundRegistry.Create(ctx, router, logger, tag, kind, options)
 	if err != nil || kind != C.TypeTun {
 		return in, err
@@ -56,7 +57,7 @@ func (in *observedTUN) Start(stage adapter.StartStage, parent *adapter.Scope) er
 			return err
 		})
 	}
-	if stage == adapter.StartStateInitialize && in.autoRoute && in.network != nil && in.network.AutoDetectInterface() {
+	if runtime.GOOS == "windows" && stage == adapter.StartStateInitialize && in.autoRoute && in.network != nil && in.network.AutoDetectInterface() {
 		// Windows can announce the adapter before publishing its default route.
 		// Let the existing monitor settle before WireGuard and NTP bind. A LAN
 		// with no default route must still be able to start after the grace period.

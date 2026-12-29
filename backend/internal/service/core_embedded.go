@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/logging"
@@ -143,7 +144,10 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	}
 	pending, err := svc.prepareNetworkOwnership(tunState)
 	if err != nil {
-		return nil, errors.Join(err, svc.closeEmbeddedRun(run))
+		if closeErr := svc.closeEmbeddedRun(run); closeErr != nil {
+			return nil, fmt.Errorf("%v: %w", err, closeErr)
+		}
+		return nil, err
 	}
 	if err := verifyPlatformSingboxStopped(); err != nil {
 		if pending {
@@ -179,15 +183,23 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 		return run.instance.Start()
 	}()
 	if startErr != nil {
+		unreachable := errors.Is(startErr, syscall.ENETUNREACH)
 		startErr = fmt.Errorf("Embedded core startup failed: %s", embeddedStartupErrorMessage(embeddedDiagnostic(startErr.Error(), run.logValues)))
 		closeErr := svc.closeEmbeddedRun(run)
 		if tunState.Enabled && svc.mobileVPN == nil {
 			observer, ok := run.instance.(interface{ startupTUNReleased() bool })
-			allowCheck := closeErr == nil && !pending && ok
-			if allowCheck && observer.startupTUNReleased() {
+			released := closeErr == nil && ok && observer.startupTUNReleased()
+			if released && pending {
+				// The adapter disappearing alone doesn't account for Linux
+				// routing rules. Verify the saved baseline under both locks.
+				result, err := cleanupPlatformSingboxState(svc.routeTableStatePath())
+				closeErr = errors.Join(closeErr, err)
+				released = err == nil && result.Cleaned && !result.ProcessRunning
+			}
+			if released {
 				logging.Info("core.start", "Verified TUN release after failed startup, allowing recovery")
 			} else {
-				run.checkTUNRelease = allowCheck
+				run.checkTUNRelease = closeErr == nil && !pending && ok
 				closeErr = errors.Join(closeErr, errors.New("Could not verify that embedded TUN was cleaned up after the startup failure. Exit Ackwrap and check the network"))
 			}
 		}
@@ -198,6 +210,11 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 		} else {
 			svc.embeddedRun = nil
 			svc.retryStartup = true
+			// AckTier can install its fail-closed rule between the route
+			// snapshot and the kernel's nexthop validation.
+			if pending && unreachable && errors.Is(checkAckTierExit(), errAckTierExit) {
+				return nil, errors.Join(errAckTierExit, startErr)
+			}
 		}
 		return nil, errors.Join(startErr, closeErr)
 	}
