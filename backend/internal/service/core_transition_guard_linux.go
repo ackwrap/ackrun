@@ -203,21 +203,36 @@ func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...strin
 
 func transitionGuardRules(replace bool, excluded []string, fakeIPs ...string) string {
 	var rules strings.Builder
-	var bypass strings.Builder
+	var ingressBypass, bypass strings.Builder
 	for _, name := range excluded {
 		// Match the same ingress interfaces as TUN exclude_interface. Only
 		// replies may use the reverse exemption; unrelated egress stays guarded.
+		fmt.Fprintf(&ingressBypass, "\t\tiifname %q return\n", name)
 		fmt.Fprintf(&bypass, "\t\tiifname %q accept\n\t\toifname %q ct direction reply accept\n", name, name)
 	}
 	if replace {
 		fmt.Fprintf(&rules, "delete table inet %s\n", transitionGuardTable)
 	}
+	// Hold new remote TCP connections before auto_redirect can send their SYN
+	// to a closing listener. Retransmits can use the new listener once ready.
+	// Leave router management, local destinations and excluded ingress alone.
+	local4, local6 := deviceLocalNFTMatch("ip", fakeIPs...), deviceLocalNFTMatch("ip6", fakeIPs...)
 	// No established-flow exemption in forward: cached DNS, existing TCP and
 	// UDP sessions must not fall back to direct WAN access. The output mark is
 	// assigned to sing-box sockets by auto_redirect and Ackwrap's controlled
 	// download/DNS sockets, allowing startup without unlocking unrelated output.
 	fmt.Fprintf(&rules, `table inet %s {
 	comment "%s"
+	chain ingress {
+		type filter hook prerouting priority -199; policy accept;
+		meta l4proto != tcp return
+		tcp flags & (syn | ack) != syn return
+		%s
+		fib daddr type local return
+		%s return
+		%s return
+		drop
+	}
 	chain forward {
 		type filter hook forward priority -1; policy drop;
 		%s
@@ -242,11 +257,11 @@ func transitionGuardRules(replace bool, excluded []string, fakeIPs ...string) st
 		%s accept
 	}
 }
-`, transitionGuardTable, transitionGuardOwner, bypass.String(),
-		deviceLocalNFTMatch("ip", fakeIPs...), deviceLocalNFTMatch("ip6", fakeIPs...), defaultAutoRedirectMark,
+`, transitionGuardTable, transitionGuardOwner, ingressBypass.String(), local4, local6,
+		bypass.String(), local4, local6, defaultAutoRedirectMark,
 		acktier.InterfaceName, types.OverlayIPv4Prefix, types.OverlayIPv4Prefix,
 		acktier.InterfaceName, types.OverlayIPv6Prefix, types.OverlayIPv6Prefix,
-		deviceLocalNFTMatch("ip", fakeIPs...), deviceLocalNFTMatch("ip6", fakeIPs...))
+		local4, local6)
 	return rules.String()
 }
 

@@ -45,9 +45,6 @@ func readExitRules() (ipRuleSnapshot, ipRuleSnapshot, error) {
 }
 
 func checkAckTierExit() error {
-	if platformSupportsDNSMasqTakeover() {
-		return nil
-	}
 	v4, v6, err := readExitRules()
 	if err != nil {
 		return err
@@ -102,9 +99,6 @@ func (svc *SingboxService) releaseExitGuard() error {
 // Subscribe before the first read so an installation in that gap isn't lost.
 // Only the same auto-started instance may yield, never a manual replacement.
 func (svc *SingboxService) watchAckTierExit(autoStart bool) {
-	if platformSupportsDNSMasqTakeover() {
-		return
-	}
 	run := svc.embeddedRun
 	socket, err := nl.Subscribe(unix.NETLINK_ROUTE, unix.RTNLGRP_IPV4_RULE, unix.RTNLGRP_IPV6_RULE, unix.RTNLGRP_IPV4_ROUTE)
 	if err != nil {

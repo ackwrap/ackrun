@@ -181,6 +181,19 @@ func TestAckTierExitStartup(t *testing.T) {
 	if ackTierExitReady() {
 		t.Fatal("kill switch alone should not stop a working proxy")
 	}
+	before, err := net.InterfaceByName("tun0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Restart(); !errors.Is(err, errAckTierExit) {
+		t.Fatalf("restart should reject the competing exit before stopping TUN: %v", err)
+	}
+	if after, err := net.InterfaceByName("tun0"); err != nil || after.Index != before.Index || !svc.IsRunning() {
+		t.Fatal("rejected restart disrupted the active TUN")
+	}
+	if exec.Command("nft", "list", "table", "inet", transitionGuardTable).Run() == nil {
+		t.Fatal("rejected restart armed the transition guard")
+	}
 	ip("route add default dev acktier0 table 52390 proto 186")
 	if !ackTierExitReady() {
 		t.Fatal("AckTier exit not recognized")

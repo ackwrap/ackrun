@@ -264,7 +264,7 @@ func snapshotPlatformPriorityOneTables(tunState activeTUNState) (platformNetwork
 	if err != nil {
 		return platformNetworkBaseline{}, err
 	}
-	if !platformSupportsDNSMasqTakeover() && (ipv4Rules.ackTierExit() || ipv6Rules.ackTierExit()) {
+	if ipv4Rules.ackTierExit() || ipv6Rules.ackTierExit() {
 		return platformNetworkBaseline{}, errAckTierExit
 	}
 	if tunState.ExpectedIPv4 {
