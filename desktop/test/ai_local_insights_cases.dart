@@ -149,6 +149,100 @@ void _localInsightsTests() {
   );
 
   for (final width in [390.0, 1280.0]) {
+    testWidgets('Only supported sessions offer native compaction at $width', (
+      tester,
+    ) async {
+      final home = Directory.systemTemp.createTempSync('ack-compact-ui-');
+      addTearDown(() => home.deleteSync(recursive: true));
+      tester.view.physicalSize = Size(width, 920);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const codex = '11111111-1111-4111-8111-111111111111';
+      const claude = '22222222-2222-4222-8222-222222222222';
+      const agy = '33333333-3333-4333-8333-333333333333';
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final reader = _FixtureLocalReport()
+        ..savedAt = now
+        ..cached = AiLocalReport.parse(
+          [
+            for (final (client, id) in [
+              ('codex', codex),
+              ('opencode', 'ses_active'),
+              ('claude-code', claude),
+              ('agy', agy),
+              ('cursor', '44444444-4444-4444-8444-444444444444'),
+              ('grok', '55555555-5555-4555-8555-555555555555'),
+              ('codex', 'invalid'),
+              ('opencode', 'ses_partial'),
+              ('opencode', 'ses_metadata'),
+            ])
+              {
+                'client': client,
+                'session_id': id,
+                'title': 'Fixture $client',
+                'updated_at_ms': now,
+                'context_window': 100000,
+                'last_input': client == 'opencode' ? 1000 : 89000,
+                'partial': id == 'ses_partial',
+                'metadata_only': id == 'ses_metadata',
+              },
+          ],
+          'Untitled',
+          local: true,
+        );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AiWorkbenchPage(
+              call: null,
+              localReport: reader,
+              clientIntegrator: AiClientIntegrator(homeDirectoryOverride: home),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      void checkActions() {
+        expect(find.text(strings.aiMonitorCompact), findsNWidgets(4));
+        expect(find.text(strings.aiMonitorUseClient), findsNothing);
+        expect(find.text(strings.aiLocalCompress), findsNothing);
+        for (final id in [codex, 'ses_active', claude, agy]) {
+          final button = find.byKey(ValueKey('ai-compact-$id'));
+          expect(
+            tester.widget<AckwrapActionButton>(button).onPressed,
+            isNotNull,
+          );
+        }
+      }
+
+      await _openAiTab(tester, 'sessions');
+      checkActions();
+      final button = find.byKey(const ValueKey('ai-compact-$codex'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ai-local-session-preview-dialog')),
+        findsNothing,
+      );
+      final unavailable = find.text(strings.aiMonitorCodexUnavailable);
+      for (var i = 0; i < 50 && unavailable.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(unavailable, findsOneWidget);
+      await _openAiTab(tester, 'monitor');
+      checkActions();
+      expect(unavailable, findsOneWidget);
+      expect(reader.scans, 0);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets(
       'Installed local report retries and archives only after preview at $width',
       (tester) async {

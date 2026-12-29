@@ -496,6 +496,7 @@ extension _ConversationReports on _AiWorkbenchPageState {
     onRefresh: _localBusy ? null : _refreshLocalSessions,
     onCopyId: (id) => _copy(id, strings.aiSessionIdCopied),
     onPreview: _showLocalSessionPreview,
+    compactionControls: (item) => _compactionControls(_monitor.read(item)),
   );
 
   void _sessionPage({int step = 0, String? client, String? project}) {
@@ -1025,6 +1026,7 @@ class _AiLocalSessionsCard extends StatefulWidget {
     required this.onRefresh,
     required this.onCopyId,
     required this.onPreview,
+    required this.compactionControls,
   });
 
   final bool enabled;
@@ -1037,6 +1039,7 @@ class _AiLocalSessionsCard extends StatefulWidget {
   final VoidCallback? onRefresh;
   final ValueChanged<String> onCopyId;
   final ValueChanged<AiLocalSessionEntry> onPreview;
+  final List<Widget> Function(AiLocalSessionEntry) compactionControls;
 
   @override
   State<_AiLocalSessionsCard> createState() => _AiLocalSessionsCardState();
@@ -1069,6 +1072,28 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
   void dispose() {
     _query.dispose();
     super.dispose();
+  }
+
+  List<Widget> _sessionIndicators(AiLocalSessionEntry item) {
+    final finding = widget.insights.findings[item.identity];
+    final signal = finding?.view == LocalView.attention
+        ? finding!.signals.first
+        : null;
+    return [
+      if (item.contextPercent != null)
+        _tag(
+          context,
+          '${strings.aiLocalContext} ${item.contextPercent}%',
+          active: signal == LocalSignal.context,
+        ),
+      if (signal != null && signal != LocalSignal.context)
+        _tag(context, _signalName(signal), active: true)
+      else if (finding != null &&
+          finding.view != LocalView.all &&
+          finding.view != LocalView.attention)
+        _tag(context, _localViewName(finding.view), active: true),
+      ...widget.compactionControls(item),
+    ];
   }
 
   @override
@@ -1243,24 +1268,7 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
                                           context,
                                           localSize(item.fileBytes),
                                         ),
-                                      if (item.contextPercent != null)
-                                        _tag(
-                                          context,
-                                          '${strings.aiLocalContext} ${item.contextPercent}%',
-                                        ),
-                                      if (widget.insights.findings[item
-                                              .identity]
-                                          case final finding?)
-                                        if (finding.view != LocalView.all)
-                                          _tag(
-                                            context,
-                                            finding.view == LocalView.attention
-                                                ? _signalName(
-                                                    finding.signals.first,
-                                                  )
-                                                : _localViewName(finding.view),
-                                            active: true,
-                                          ),
+                                      ..._sessionIndicators(item),
                                       if (item.model.isNotEmpty)
                                         _tag(context, item.model),
                                       Text(

@@ -135,6 +135,7 @@ void main() {
     expect(client.calls, 0);
     final current = sample(now + 2, 97);
     update(current);
+    expect(monitor.supportsCompaction(current), isTrue);
     await monitor.compact(current);
     expect(client.calls, 1);
     expect(alerts, 1);
@@ -144,6 +145,7 @@ void main() {
     final attempt = monitor.attempts[current.identity]!;
     expect(attempt.state, CompactState.pending);
     update(sample(now + 3, 98));
+    expect(monitor.supportsCompaction(current), isFalse);
     expect(alerts, 1);
     expect(attempt.state, CompactState.pending);
     update(sample(now + 4, 0, compactions: 1));
@@ -154,8 +156,32 @@ void main() {
     expect(attempt.after, 10);
     expect(client.calls, 1);
     monitor.reset();
+    expect(monitor.supportsCompaction(current), isFalse);
     await monitor.compact(current);
     expect(client.calls, 1);
+  });
+
+  test('Manual compaction skips archived and snoozed sessions', () async {
+    final monitor = SessionMonitor(
+      changed: () {},
+      refresh: () => false,
+      alert: (_) {},
+    );
+    addTearDown(monitor.reset);
+    final client = _TestClient();
+    final item = entry(_session);
+    for (final view in [LocalView.archived, LocalView.snoozed]) {
+      final prefs = const LocalPreferences().mark(item, view, clock);
+      monitor.update(
+        insights: LocalInsights.analyze([item], prefs, now: clock),
+        options: prefs.monitor,
+        client: client,
+        fresh: false,
+      );
+      expect(monitor.supportsCompaction(item), isFalse);
+      await monitor.compact(item);
+    }
+    expect(client.calls, 0);
   });
 
   test('Busy automation waits for idle and stops when disabled', () async {

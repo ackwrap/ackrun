@@ -381,6 +381,19 @@ class SessionMonitor {
     if (probes > 0) changed();
   }
 
+  // Usage drill-downs can still hold a snapshot from before a refresh.
+  bool supportsCompaction(AiLocalSessionEntry e) {
+    final f = _items[e.identity];
+    return f != null &&
+        visible(f) &&
+        !f.item.partial &&
+        !f.item.metadataOnly &&
+        f.item.filePath == e.filePath &&
+        f.item.updatedAtMs == e.updatedAtMs &&
+        f.item.compactions == e.compactions &&
+        NativeCompaction.supports(e);
+  }
+
   Future<void> compact(
     AiLocalSessionEntry e, {
     bool automatic = false,
@@ -389,23 +402,13 @@ class SessionMonitor {
     final key = e.identity;
     final client = _client;
     final generation = _generation;
-    bool current() {
-      final f = _items[key];
-      return generation == _generation &&
-          f != null &&
-          visible(f) &&
-          !f.item.partial &&
-          f.item.filePath == e.filePath &&
-          f.item.updatedAtMs == e.updatedAtMs &&
-          f.item.compactions == e.compactions;
-    }
+    bool current() => generation == _generation && supportsCompaction(e);
 
     final last = attempts[key];
     if (client == null ||
         (automatic &&
             (!_options.enabled || !_options.autoClients.contains(e.client))) ||
         !current() ||
-        !NativeCompaction.supports(e) ||
         (retry ? last?.state != CompactState.waiting : last?.working == true) ||
         !_active.add(key)) {
       return;

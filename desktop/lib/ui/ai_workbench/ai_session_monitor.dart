@@ -170,8 +170,6 @@ extension _SessionMonitoring on _AiWorkbenchPageState {
     final e = r.item;
     final t = AckwrapTokens.of(context);
     final options = _localPrefs.monitor;
-    final attempt = _monitor.attempts[e.identity];
-    final supported = NativeCompaction.supports(e);
     final pct = r.percent;
     final evidence = [
       if (e.partial) strings.aiLocalPartial,
@@ -239,11 +237,6 @@ extension _SessionMonitoring on _AiWorkbenchPageState {
             borderRadius: BorderRadius.circular(3),
           ),
         Text(evidence.join(' · ')),
-        if (attempt != null)
-          Text(
-            _attemptText(attempt),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
         Wrap(
           spacing: 8,
           runSpacing: 6,
@@ -254,33 +247,37 @@ extension _SessionMonitoring on _AiWorkbenchPageState {
               icon: Icons.visibility_outlined,
               onPressed: _localBusy ? null : () => _showLocalSessionPreview(e),
             ),
-            if (!supported)
-              Text(strings.aiMonitorUseClient)
-            else if (!r.awaitingSample && (r.used > 0 || e.compactions == 0))
-              _aiAction(
-                key: ValueKey('ai-compact-${e.sessionId}'),
-                label: strings.aiMonitorCompact,
-                icon: Icons.compress_rounded,
-                onPressed:
-                    _localBusy ||
-                        !_localPrefsReady ||
-                        attempt?.working == true ||
-                        (attempt?.state == CompactState.completed &&
-                            e.updatedAtMs <= attempt!.before.item.updatedAtMs)
-                    ? null
-                    : () => _monitor.compact(e),
-              ),
-            if (pct != null &&
-                pct >= _localPrefs.policy.contextPercent &&
-                !e.partial)
-              Text(
-                strings.aiLocalCompress,
-                style: TextStyle(color: t.buttonPrimary),
-              ),
+            ..._compactionControls(r),
           ],
         ),
       ],
     );
+  }
+
+  List<Widget> _compactionControls(ContextReading r) {
+    final e = r.item;
+    if (!_monitor.supportsCompaction(e)) return const [];
+    final attempt = _monitor.attempts[e.identity];
+    final disabled =
+        _localBusy ||
+        !_localPrefsReady ||
+        attempt?.working == true ||
+        (attempt?.state == CompactState.completed &&
+            e.updatedAtMs <= attempt!.before.item.updatedAtMs);
+    return [
+      if (!r.awaitingSample && (r.used > 0 || e.compactions == 0))
+        _aiAction(
+          key: ValueKey('ai-compact-${e.sessionId}'),
+          label: strings.aiMonitorCompact,
+          icon: Icons.compress_rounded,
+          onPressed: disabled ? null : () => _monitor.compact(e),
+        ),
+      if (attempt != null)
+        Text(
+          _attemptText(attempt),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+    ];
   }
 
   String _attemptText(CompactAttempt a) {
