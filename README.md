@@ -28,6 +28,7 @@
   <a href="#live-preview">Live preview</a> &middot;
   <a href="#install">Install</a> &middot;
   <a href="#features">Features</a> &middot;
+  <a href="#desktop-ai-workbench">AI Workbench</a> &middot;
   <a href="#how-it-works">How it works</a> &middot;
   <a href="./usage/UsageGuide.md">User Guide</a> &middot;
   <a href="#documentation">Documentation</a> &middot;
@@ -56,6 +57,9 @@ Ackwrap turns remote subscriptions and local imports into a validated sing-box r
     <td width="33%" valign="top"><strong>🌐 Routing and DNS</strong><br><sub>Geo assets, rule subscriptions, policy groups, FakeIP, TUN, and leak protection.</sub></td>
     <td width="33%" valign="top"><strong>🖥️ Four platforms</strong><br><sub>OpenWrt, Windows, Linux, and macOS with native packaging and service integration.</sub></td>
     <td width="33%" valign="top"><strong>🧠 Embedded core</strong><br><sub>Pinned upstream sing-box with an ordered Ackwrap patch stack and VLESS encryption support.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="3"><strong>🤖 <a href="#desktop-ai-workbench">Desktop AI Workbench</a> · Beta</strong><br><sub>Trace token usage from a Git branch to individual sessions and spot conversations nearing their context limits. No AI gateway required.</sub></td>
   </tr>
 </table>
 
@@ -116,7 +120,27 @@ OpenWrt packages are published on [GitHub Releases](https://github.com/ackwrap/a
 | **Operations** | Core lifecycle control, WebSocket events, logs, connections, traffic, diagnostics, and update checks. |
 | **Remote access** | Built-in application MCP and SSH MCP endpoints with dedicated tokens, disabled by default. |
 | **Mesh networking** | Optional AckTier node, enrollment, ACL policy review, and signed publication. |
+| **[AI Workbench](#desktop-ai-workbench)** | Desktop only. Analyze local agent usage, monitor and compact context, organize sessions, and manage clients, models, and the optional local AI gateway. |
 | **Embedded runtime** | [Pinned upstream sing-box and Ackwrap patches](core/README.md), including Ackwrap-specific VLESS encryption support. |
+
+## Desktop AI Workbench
+
+On Windows, Linux, or macOS, select **AI Tools** in the sidebar to open the workbench, then choose **Overview → Scan local agents**. You can explore the current user's sessions and usage without setting up a provider, entering an API key, or starting the AI gateway.
+
+Ackwrap reads local records from **Codex, Claude Code, OpenCode, Cursor, Antigravity CLI, Gemini CLI, and Grok Build**. Available usage and context metrics depend on what each client records.
+
+| What do you want to know? | Where to look |
+|---|---|
+| Which project used the most tokens? | In **Usage**, choose a date range and group by agent, project, Git branch, model, or date. Select a row to see the sessions behind it. Cost estimates cover only models with known prices. |
+| Which sessions are approaching their context limits? | In **Session monitor**, check context usage, remaining capacity, and growth per turn. Enable alerts when records change and set your own thresholds. |
+| Which sessions need attention? | Open **Recommendations** to review large inputs, repeated tool calls, idle sessions, and large files. Snoozing or archiving a session preserves the original conversation and usage history. |
+| How do I find a previous task? | In **Sessions**, search by title, project, branch, or model, preview the conversation, and locate its source file. |
+
+**Native context compaction** runs in the original client. Ackwrap looks for local Codex and OpenCode services automatically. For supported sessions, you can request compaction manually or enable automatic compaction when an idle session reaches your threshold. Claude Code and Antigravity CLI support manual compaction. Compaction may consume model quota and replace part of the context with a summary.
+
+**Client and model management** lets you check which models installed clients use, launch terminals in project directories, and assign MCP servers and skills by project. Import supported local accounts, fetch provider model lists, sync reference prices, or discover models served locally by Ollama and LM Studio. Enable the optional local AI gateway for model routing, failover, and budget alerts.
+
+> Local scans read records without modifying them or uploading conversations. The installed app caches titles, paths, models, and usage locally so you can reopen the workbench without rescanning. Titles may come from the first prompt. Turning off the index clears the cache and leaves the original records intact.
 
 ## Install
 
