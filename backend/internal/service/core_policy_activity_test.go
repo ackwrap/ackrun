@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -94,6 +95,47 @@ func TestLivePolicyBackgroundProbes(t *testing.T) {
 	})
 	if old.Load() != 1 || candidate.Load() != 0 {
 		t.Fatal("retired or rejected probe ran")
+	}
+}
+
+func TestLivePolicyLocalRuleSetWatcher(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "local.json")
+	write := func(domain string) {
+		t.Helper()
+		data := fmt.Appendf(nil, `{"version":3,"rules":[{"domain":[%q]}]}`, domain)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config := func(tag string) []byte {
+		return fmt.Appendf(nil, `{"log":{"disabled":true},"outbounds":[{"type":"direct","tag":"exit"}],
+			"route":{"final":"exit","rules":[{"rule_set":%q,"action":"reject"}],
+			"rule_set":[{"tag":%q,"type":"local","format":"source","path":%q}]}}`, tag, tag, path)
+	}
+	write("initial.invalid")
+	svc := startRuleTestCore(t, string(config("old")), false)
+	core := svc.embeddedRun.instance.(*embeddedLibraryInstance)
+	old, ok := core.Router().RuleSet("old")
+	if !ok {
+		t.Fatal("missing initial local rule set")
+	}
+	write("previous.invalid")
+	waitRuleSetMatch(t, old, "previous.invalid")
+
+	// Keep the old data plane alive while only the current policy watches the file.
+	_, release, _ := core.PinProbeOutbounds()
+	defer release()
+	if err := core.replacePolicy(config("current"), func() error { return nil }, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	current, ok := core.Router().RuleSet("current")
+	if !ok {
+		t.Fatal("missing current local rule set")
+	}
+	write("current.invalid")
+	waitRuleSetMatch(t, current, "current.invalid")
+	if !old.Match(&adapter.InboundContext{Domain: "previous.invalid"}) || old.Match(&adapter.InboundContext{Domain: "current.invalid"}) {
+		t.Fatal("retired policy did not retain its last local rules")
 	}
 }
 

@@ -52,12 +52,7 @@ func openMobileTUN(fd int, options *tun.Options) (tun.Tun, mobilePacketPipe, err
 		_ = unix.SetsockoptInt(sockFD, unix.SOL_SOCKET, unix.SO_SNDBUF, mobileMuxSocketBufferBytes)
 	}
 	options.Name = name
-	options.FileDescriptor = singFD
 	options.GSO = false
 	options.EXP_ExternalConfiguration = true
-	device, err := tun.New(*options)
-	if err != nil {
-		return nil, nil, errors.Join(err, unix.Close(muxFD), unix.Close(singFD))
-	}
-	return device, &osFilePacketPipe{file: os.NewFile(uintptr(muxFD), name+"-mux")}, nil
+	return newPacketFlowTUN(singFD, options), &osFilePacketPipe{file: os.NewFile(uintptr(muxFD), name+"-mux")}, nil
 }

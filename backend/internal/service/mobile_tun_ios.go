@@ -10,19 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Packet Tunnel exposes packets through NEPacketTunnelFlow. The Swift host
-// supplies the other end of a datagram socket with a Darwin AF header.
-type packetFlowTUN struct {
-	*os.File
-	name string
-}
-
-func (device *packetFlowTUN) Name() (string, error) { return device.name, nil }
-func (*packetFlowTUN) Start() error                 { return nil }
-func (*packetFlowTUN) UpdateRouteOptions(tun.Options) error {
-	return errors.ErrUnsupported
-}
-
+// The Swift host supplies the other end of a datagram socket with a Darwin AF header.
 type darwinAFPacketPipe struct {
 	file                  *os.File
 	readMu, writeMu       sync.Mutex
@@ -135,7 +123,7 @@ func openMobileTUN(fd int, options *tun.Options) (tun.Tun, mobilePacketPipe, err
 		}
 	}
 	options.Name = iface.Name
-	return &packetFlowTUN{File: os.NewFile(uintptr(singFD), iface.Name), name: iface.Name},
+	return newPacketFlowTUN(singFD, options),
 		&darwinAFPacketPipe{file: os.NewFile(uintptr(muxFD), iface.Name+"-mux")},
 		nil
 }

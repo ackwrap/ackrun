@@ -696,10 +696,10 @@ index ae6fd91..08ccc6a 100644
  		hook.Emit(struct{}{})
 diff --git a/live_policy.go b/live_policy.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..36dd955d6801eee51c366516645bf141f7babcf1
+index 0000000000000000000000000000000000000000..44b5c64ffc5978b6a34ec453ae37aa393ba11ecf
 --- /dev/null
 +++ b/live_policy.go
-@@ -0,0 +1,761 @@
+@@ -0,0 +1,756 @@
 +package box
 +
 +import (
@@ -1217,11 +1217,6 @@ index 0000000000000000000000000000000000000000..36dd955d6801eee51c366516645bf141
 +	defer release()
 +	return v.dns.LookupReverseMapping(ip)
 +}
-+func (d *liveDNS) LookupECHPublicName(name string) string {
-+	v, release := d.host.pin(nil)
-+	defer release()
-+	return v.dns.LookupECHPublicName(name)
-+}
 +
 +// Existing endpoints own their OS resources for the lifetime of the Box.
 +type liveEndpoints struct{ adapter.EndpointManager }
@@ -1462,7 +1457,7 @@ index 0000000000000000000000000000000000000000..36dd955d6801eee51c366516645bf141
 +	}
 +}
 diff --git a/protocol/group/urltest.go b/protocol/group/urltest.go
-index f4063a0..47ff67c 100644
+index ecd6477..4627144 100644
 --- a/protocol/group/urltest.go
 +++ b/protocol/group/urltest.go
 @@ -96,5 +96,5 @@ func (s *URLTest) Start(stage adapter.StartStage, scope *adapter.Scope) error {
@@ -1516,7 +1511,7 @@ index f4063a0..47ff67c 100644
 +		activity:                     service.PtrFromContext[adapter.PolicyActivity](ctx),
  		ctx:                          ctx,
  		outbound:                     outboundManager,
-@@ -402,11 +410,20 @@ func (g *URLTestGroup) URLTest(ctx context.Context) (map[string]uint16, error) {
+@@ -402,16 +410,25 @@ func (g *URLTestGroup) URLTest(ctx context.Context) (map[string]uint16, error) {
  
  func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint16, error) {
 +	ctx, finish, ok := g.activity.Begin(ctx)
@@ -1531,22 +1526,31 @@ index f4063a0..47ff67c 100644
 -	result := urlTestOutbounds(ctx, g.outbound, g.history, g.logger, g.outbounds, g.link, g.interval, force)
 -	g.performUpdateCheck()
 -	g.history.NotifyUpdated()
+-	g.access.Lock()
+-	if g.ticker != nil && !g.pause.IsPaused() {
+-		g.ticker.Reset(g.interval)
 +	result := urlTestOutbounds(ctx, g.outbound, g.history, g.logger, g.outbounds, g.link, g.interval, force, g.activity)
 +	if !g.activity.Commit(func() {
 +		g.performUpdateCheck()
 +		g.history.NotifyUpdated()
++		g.access.Lock()
++		if g.ticker != nil && !g.pause.IsPaused() {
++			g.ticker.Reset(g.interval)
++		}
++		g.access.Unlock()
 +	}) {
 +		return nil, context.Canceled
-+	}
+ 	}
+-	g.access.Unlock()
  	return result, nil
  }
-@@ -418,4 +435,5 @@ type urlTestResult struct {
+@@ -423,4 +440,5 @@ type urlTestResult struct {
  
  type urlTestBatch struct {
 +	activity *adapter.PolicyActivity
  	ctx      context.Context
  	outbound adapter.OutboundManager
-@@ -432,12 +450,13 @@ type urlTestBatch struct {
+@@ -437,12 +455,13 @@ type urlTestBatch struct {
  
  func URLTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManager, history *urltest.HistoryStorage, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, force bool) map[string]uint16 {
 -	result := urlTestOutbounds(ctx, outboundManager, history, logger, outbounds, link, interval, force)
@@ -1562,7 +1566,7 @@ index f4063a0..47ff67c 100644
 +		activity: activity,
  		ctx:      ctx,
  		outbound: outboundManager,
-@@ -451,5 +470,7 @@ func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManag
+@@ -456,5 +475,7 @@ func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManag
  	testBatch.test(outbounds, link, interval, force)
  	b.Wait()
 -	history.UpdateURLTestHistory(testBatch.stored, testBatch.deleted)
@@ -1571,7 +1575,7 @@ index f4063a0..47ff67c 100644
 +	}
  	for _, outboundGroup := range testBatch.groups {
  		groupHistory := history.LoadURLTestHistory(RealTag(outboundGroup, N.NetworkTCP))
-@@ -495,6 +516,12 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
+@@ -500,6 +521,12 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
  				defer cancel()
  				testChan := make(chan urlTestResult, 1)
 +				// The outer timeout may return before the transport finishes dialing.
@@ -1905,21 +1909,28 @@ index ca5ccc6..7f66c11 100644
  }
  
 diff --git a/route/rule/rule_set_updater.go b/route/rule/rule_set_updater.go
-index 66148c6..f548470 100644
+index 26c87fb..605ca9e 100644
 --- a/route/rule/rule_set_updater.go
 +++ b/route/rule/rule_set_updater.go
-@@ -7,4 +7,5 @@ import (
- 
- 	"github.com/sagernet/sing-box/adapter"
+@@ -13,4 +13,5 @@ import (
+ 	E "github.com/sagernet/sing/common/exceptions"
+ 	"github.com/sagernet/sing/common/logger"
 +	"github.com/sagernet/sing/service"
  )
  
-@@ -35,5 +36,15 @@ func NewRuleSetUpdater(ctx context.Context, ruleSets []adapter.RuleSet) *RuleSet
+@@ -53,11 +54,22 @@ func NewRuleSetUpdater(ctx context.Context, logger logger.Logger, ruleSets []ada
  
  func (u *RuleSetUpdater) Start() {
--	go u.loopUpdate()
+-	u.startWatcher()
+-	if len(u.ruleSets) > 0 {
+-		go u.loopUpdate()
+-	}
 +	activity := service.PtrFromContext[adapter.PolicyActivity](u.ctx)
 +	activity.OnActivate(func() {
++		u.startWatcher(activity)
++		if len(u.ruleSets) == 0 {
++			return
++		}
 +		ctx, finish, ok := activity.Begin(u.ctx)
 +		if !ok {
 +			return
@@ -1928,24 +1939,41 @@ index 66148c6..f548470 100644
 +			defer finish()
 +			u.loopUpdate(ctx)
 +		}()
-+	}, u.cancel)
++	}, func() { _ = u.Close() })
  }
  
-@@ -43,5 +54,5 @@ func (u *RuleSetUpdater) Close() error {
+-func (u *RuleSetUpdater) startWatcher() {
++func (u *RuleSetUpdater) startWatcher(activity *adapter.PolicyActivity) {
+ 	watchedRuleSets := make(map[string][]*LocalRuleSet)
+ 	for _, ruleSet := range u.localRuleSets {
+@@ -73,7 +85,9 @@ func (u *RuleSetUpdater) startWatcher() {
+ 		Path: slices.Collect(maps.Keys(watchedRuleSets)),
+ 		Callback: func(path string) {
+-			for _, ruleSet := range watchedRuleSets[path] {
+-				ruleSet.updateOnce()
+-			}
++			activity.Commit(func() {
++				for _, ruleSet := range watchedRuleSets[path] {
++					ruleSet.updateOnce()
++				}
++			})
+ 		},
+ 		Logger: u.logger,
+@@ -96,5 +110,5 @@ func (u *RuleSetUpdater) Close() error {
  }
  
 -func (u *RuleSetUpdater) loopUpdate() {
 +func (u *RuleSetUpdater) loopUpdate(ctx context.Context) {
  	nextUpdates := make([]time.Time, len(u.ruleSets))
  	for i, ruleSet := range u.ruleSets {
-@@ -52,5 +63,5 @@ func (u *RuleSetUpdater) loopUpdate() {
+@@ -105,5 +119,5 @@ func (u *RuleSetUpdater) loopUpdate() {
  	for {
  		select {
 -		case <-u.ctx.Done():
 +		case <-ctx.Done():
  			return
  		case <-timer.C:
-@@ -62,5 +73,8 @@ func (u *RuleSetUpdater) loopUpdate() {
+@@ -115,5 +129,8 @@ func (u *RuleSetUpdater) loopUpdate() {
  				continue
  			}
 -			ruleSet.updateOnce()

@@ -71,7 +71,7 @@ index 2cf0a714ba8f0ff32ec44ff975267ec5ac8bb00e..65bbd203c4d96209001a58ea7c278700
  			}
  			if err = sendSnapshot(); err != nil {
 diff --git a/experimental/clashapi/server.go b/experimental/clashapi/server.go
-index a8c99af36e4d3dcafe2e8c5fcf37d37e38ac8fa9..51061beb74f463562cae8c04259b33cab5cd353e 100644
+index 49afaf9efdcb7be09414e5a7900bb3b3f9e8fde6..96fa19b32d8c30a392d9eee36296e050e4f212fd 100644
 --- a/experimental/clashapi/server.go
 +++ b/experimental/clashapi/server.go
 @@ -4,6 +4,7 @@ import (
@@ -81,15 +81,15 @@ index a8c99af36e4d3dcafe2e8c5fcf37d37e38ac8fa9..51061beb74f463562cae8c04259b33ca
 +	"io"
  	"net"
  	"net/http"
- 	"os"
-@@ -141,9 +142,32 @@ func NewServer(ctx context.Context, logFactory log.ObservableFactory, options op
+ 	"net/url"
+@@ -142,9 +143,32 @@ func NewServer(ctx context.Context, logFactory log.ObservableFactory, options op
  			r.Handle("/ui/*", http.StripPrefix("/ui/", http.FileServer(Dir(s.externalUI))))
  		})
  	}
 +	// Expose only read routes to the embedding process. It authenticates
 +	// its own callers; the external listener keeps its existing middleware.
 +	reads := chi.NewRouter()
-+	reads.Use(cors.Handler)
++	reads.Use(cors.Handler, webSocketOrigin)
 +	reads.Get("/proxies", getProxies(s))
 +	reads.Get("/connections", getConnections(ctx, trafficManager))
 +	reads.Get("/traffic", traffic(ctx, trafficManager))
@@ -115,7 +115,7 @@ index a8c99af36e4d3dcafe2e8c5fcf37d37e38ac8fa9..51061beb74f463562cae8c04259b33ca
  func (s *Server) Name() string {
  	return "clash server"
  }
-@@ -233,16 +257,42 @@ type Traffic struct {
+@@ -249,16 +273,42 @@ type Traffic struct {
  	Down int64 `json:"down"`
  }
  
@@ -160,7 +160,7 @@ index a8c99af36e4d3dcafe2e8c5fcf37d37e38ac8fa9..51061beb74f463562cae8c04259b33ca
  		}
  
  		if conn == nil {
-@@ -258,6 +308,10 @@ func traffic(ctx context.Context, trafficManager *trafficcontrol.Manager) func(w
+@@ -274,6 +324,10 @@ func traffic(ctx context.Context, trafficManager *trafficcontrol.Manager) func(w
  			select {
  			case <-ctx.Done():
  				return

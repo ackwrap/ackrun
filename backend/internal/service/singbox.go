@@ -1106,6 +1106,7 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 			AutoRedirectFallbackRuleIndex json.RawMessage            `json:"auto_redirect_iproute2_fallback_rule_index"`
 			AutoRedirectInputMark         json.RawMessage            `json:"auto_redirect_input_mark"`
 			AutoRedirectOutputMark        json.RawMessage            `json:"auto_redirect_output_mark"`
+			AutoRedirectResetMark         json.RawMessage            `json:"auto_redirect_reset_mark"`
 		} `json:"inbounds"`
 		Route struct {
 			Rules []map[string]json.RawMessage `json:"rules"`
@@ -1160,6 +1161,7 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 				{name: "auto_redirect_iproute2_fallback_rule_index", raw: inbound.AutoRedirectFallbackRuleIndex, want: defaultFallbackRuleIndex},
 				{name: "auto_redirect_input_mark", raw: inbound.AutoRedirectInputMark, want: defaultAutoRedirectInputMark},
 				{name: "auto_redirect_output_mark", raw: inbound.AutoRedirectOutputMark, want: defaultAutoRedirectMark},
+				{name: "auto_redirect_reset_mark", raw: inbound.AutoRedirectResetMark, want: defaultAutoRedirectResetMark},
 			}
 			for _, field := range identityFields {
 				value, present, parseErr := parseOptionalTUNUint(field.raw)

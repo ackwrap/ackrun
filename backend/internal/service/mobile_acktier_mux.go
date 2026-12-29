@@ -35,6 +35,23 @@ type mobilePacketTunnelHost interface {
 	OpenPacketPipe(fd int) (mobilePacketPipe, error)
 }
 
+// The VPN host owns the real TUN. The core exchanges IP packets with the
+// mux over a datagram socket, which cannot handle TUN device ioctls.
+type packetFlowTUN struct {
+	*os.File
+	mtu uint32
+}
+
+func newPacketFlowTUN(fd int, options *tun.Options) *packetFlowTUN {
+	return &packetFlowTUN{File: os.NewFile(uintptr(fd), options.Name), mtu: options.MTU}
+}
+
+func (device *packetFlowTUN) Name() (string, error) { return device.File.Name(), nil }
+func (*packetFlowTUN) Start() error                 { return nil }
+func (*packetFlowTUN) UpdateRouteOptions(tun.Options) error {
+	return errors.ErrUnsupported
+}
+
 type osFilePacketPipe struct {
 	file *os.File
 }
