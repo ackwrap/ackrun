@@ -74,4 +74,6 @@ func (*AIGateway) PreviewLocalAgentSession(context.Context, string, string) (map
 	return nil, "AI_UNAVAILABLE"
 }
 
-func WriteLocalAgentReport(io.Writer, io.Reader) error { return errors.New("local agents unavailable") }
+func WriteLocalAgentReport(io.Writer, io.Reader, bool) error {
+	return errors.New("local agents unavailable")
+}

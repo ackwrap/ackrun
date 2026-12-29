@@ -36,6 +36,7 @@ import 'ui/ssh_hosts_page.dart';
 import 'ui/ssh_session_view.dart';
 import 'ui/window_title_bar.dart';
 import 'ui/workspace_page_insets.dart';
+import 'ui/desktop_viewport.dart';
 import 'ui/workspace_runtime_bar.dart';
 import 'ssh_workbench_window.dart';
 
@@ -59,6 +60,7 @@ class AckwrapDesktopApp extends StatefulWidget {
     this.languagePreference,
     this.motionPreference,
     this.themePreference,
+    this.displayPreference,
   });
 
   final String initialEndpoint;
@@ -74,6 +76,7 @@ class AckwrapDesktopApp extends StatefulWidget {
   final DesktopLanguagePreference? languagePreference;
   final DesktopMotionPreference? motionPreference;
   final DesktopThemePreference? themePreference;
+  final DesktopDisplayPreference? displayPreference;
 
   @override
   State<AckwrapDesktopApp> createState() => _AckwrapDesktopAppState();
@@ -84,7 +87,13 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
   late final DesktopSession _session;
   AiTrayController? _aiTray;
   late final AppLifecycleListener _lifecycle;
-  final _themes = AckwrapThemes();
+  late final _display =
+      widget.displayPreference ?? DesktopDisplayPreference(null);
+  final _palettes = <AckwrapDensity, AckwrapThemes>{};
+  AckwrapThemes get _themes => _palettes.putIfAbsent(
+    _display.density,
+    () => AckwrapThemes(density: _display.density),
+  );
   final _toastHost = GlobalKey<AckwrapToastHostState>();
   Object? _toastOwner;
   late AckwrapAppearance _appearance =
@@ -223,7 +232,12 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _display,
+    builder: (context, _) => _app(context),
+  );
+
+  Widget _app(BuildContext context) => MaterialApp(
     title: 'Ackwrap',
     locale: desktopLocale,
     supportedLocales: supportedDesktopLocales,
@@ -240,23 +254,27 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
         : DesktopMotion.transition,
     builder: (context, child) {
       final media = MediaQuery.of(context);
+      final view = DesktopViewport(
+        display: _display,
+        child: AckwrapToastHost(
+          key: _toastHost,
+          labelForKind: desktopToastLabel,
+          topOffset: 80,
+          child: child!,
+        ),
+      );
       return MediaQuery(
         data: media.copyWith(
           disableAnimations: media.disableAnimations || _simplifiedMotion,
         ),
         child: TickerMode(
           enabled: _foreground,
-          child: AckwrapToastHost(
-            key: _toastHost,
-            labelForKind: desktopToastLabel,
-            topOffset: 80 + (_customCaption ? desktopCaptionHeight : 0),
-            child: _customCaption
-                ? DesktopFramedContent(
-                    linux: widget.useLinuxWindowFrame,
-                    child: child!,
-                  )
-                : child!,
-          ),
+          child: _customCaption
+              ? DesktopFramedContent(
+                  linux: widget.useLinuxWindowFrame,
+                  child: view,
+                )
+              : view,
         ),
       );
     },
@@ -767,7 +785,15 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
         final drawerOpen = !hasRail && _drawerOpen;
         final expanded =
             _railExpanded ?? constraints.maxWidth >= workspaceWideWidth;
-        final insets = mobileHost && constraints.maxWidth < 640
+        final insets = !mobileHost
+            ? WorkspacePageInsets.desktop(
+                constraints.maxWidth,
+                hasRail ? (expanded ? _sidebarWidth : _railWidth) : 0,
+                form:
+                    page == DesktopPage.settings ||
+                    page == DesktopPage.configuration,
+              )
+            : constraints.maxWidth < 640
             ? const EdgeInsets.fromLTRB(10, 8, 10, 12)
             : WorkspacePageInsets.forWidth(constraints.maxWidth);
         final inSettings = page == DesktopPage.settings;
@@ -861,6 +887,11 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         WorkspaceRuntimeBar(
+                          horizontalInset:
+                              !mobileHost &&
+                                  constraints.maxWidth >= workspaceWideWidth
+                              ? insets.left
+                              : null,
                           session: session,
                           title: page.label,
                           changeTheme: widget.changeTheme,
@@ -1281,8 +1312,12 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
     final sidebarPages = mobileHost
         ? _sidebarPages.where((page) => page != DesktopPage.aiWorkbench)
         : _sidebarPages;
-    final itemHeight = mobileHost ? 36.0 : (t.compact ? 35.0 : 40.0);
-    final advancedItemHeight = mobileHost ? 32.0 : (t.compact ? 32.0 : 36.0);
+    final itemHeight = mobileHost
+        ? 36.0
+        : (t.compact ? t.controlHeight(35) : 40.0);
+    final advancedItemHeight = mobileHost
+        ? 32.0
+        : (t.compact ? t.controlHeight(32) : 36.0);
     final itemBottomPadding = mobileHost ? 3.0 : 5.0;
     final expanded = widget.expanded;
     final onToggle = widget.onToggle;

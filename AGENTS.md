@@ -4,9 +4,9 @@ Ackwrap embeds sing-box in a Go service. The Vue WebUI and native Flutter panel 
 
 ## Working agreement
 
-- For a change request, identify the observable result, implement the smallest complete change and verify it. For an explanation, plan or read-only review, stay within that scope.
-- Choose routine, reversible steps independently. If an approach fails, try another within scope. Finish independent work before asking for a missing decision or permission. Ask before substituting a different outcome.
-- Recheck disputed assumptions against evidence. Apply corrections without losing completed work; a status question does not cancel a task. After a handoff, reconcile the latest request with the working tree and actual check results before continuing.
+- For a change request, identify the observable result, implement the smallest complete change and verify it. Keep fixes strictly within the requested scope: do not add unrequested API fields, extra confirmation gates, new UI flows, doc rewrites or new test files; mention optional improvements briefly after finishing. For an explanation, plan or read-only review, stay within that scope.
+- Choose routine, reversible steps within the requested scope independently. If an approach fails, try another within scope. Ask before expanding scope, changing behavior/UX, or substituting a different outcome.
+- For a direct status or yes/no question already answered by this session or a known commit, answer directly first; do not run extra checks or edit files unless asked. Recheck disputed assumptions against evidence. Apply corrections without losing completed work; a status question does not cancel an active task. Only reconcile the working tree on an actual handoff.
 - Run independent checks in parallel when they do not share outputs. If delegating is authorized, assign disjoint edits and verify the integrated result.
 - Check version-sensitive behavior against pinned source and matching official docs, using Context7 when available. A skill cannot expand authorization. If a skill requires a pause, link and quote the applicable rule and explain what is missing.
 - Communicate in concise Chinese. Report meaningful findings, changes of direction and blockers. Lead with the result, checks and remaining gaps. For reviews, lead with findings by severity, including `path:line`, trigger and impact.
@@ -14,7 +14,7 @@ Ackwrap embeds sing-box in a Go service. The Vue WebUI and native Flutter panel 
 ## Branches and submodules
 
 - Before editing, check `git branch --show-current` and `git status --short`. Work on `devel` by default; isolate work when needed or requested. Protect `main` in both parent and core: implement, resolve conflicts and validate off `main`; merge only reviewed branches.
-- Preserve others' work. Stashing, destructive cleanup, hard resets and amending commits require explicit consent.
+- Preserve others' work. If `git status` already shows uncommitted edits from outside the current turn, stop and ask before touching overlapping files or committing. Stashing, destructive cleanup, hard resets and amending commits require explicit consent.
 - Before switching branches, merging, pulling, rebasing or updating submodules, check initialized submodules' HEAD and status and `git diff --submodule=log` for their paths. Include the nested upstream on older `sing-box-wrap/` branches. Never update or forcibly clean a dirty submodule or remove a checkout with local work.
 - `sing-box/` is read-only. Changes to [Ackwrap patches](core/README.md), the upstream pin or a legacy wrapper require explicit core authorization. `acktier/` is a separate pinned dependency; preserve its local work and pin during unrelated tasks.
 
@@ -25,6 +25,12 @@ Ackwrap embeds sing-box in a Go service. The Vue WebUI and native Flutter panel 
 - Use synthetic fixtures. In diagnostics show only node names, protocols and redacted sources. Keep real connection data, sharing links, production databases/configs, subscription credentials, API tokens and SSH keys out of tool output, chat, logs and remote systems.
 - Develop on `ACKWRAP_LISTEN_ADDR=127.0.0.1:8080` by default. Non-loopback listeners require `ACKWRAP_API_TOKEN`. Operations on live services, routers and real nodes require authorization for that target.
 - By default, sign local Android test APKs with [`packaging/sign-android.sh test`](packaging/sign-android.sh). Both shells reuse `mobile/android/.test-signing/ackwrap-test.p12`; generate it only if absent. Never replace an unreadable key or commit or upload this directory. For an in-place upgrade, verify the installed signer and version code first.
+
+### Desktop AI workbench
+
+- Default to Dart for new desktop-only AI features. Keep [Flutter pages](desktop/lib/ui/ai_workbench/) focused on interaction. Put local analysis, client integration and new user-local storage in [Dart workbench code](desktop/lib/ai_workbench/). Keep these features usable with the AI gateway stopped.
+- Use Go for work that must continue after the desktop exits, [gateway execution](backend/internal/ai/gateway/), service-owned credentials and billing, or access to the embedded network core. For mixed features, reuse existing service operations and keep the desktop logic in Dart. Do not add a Go endpoint, action, helper command or service table for work Dart can handle locally.
+- Keep one owner for each data store. Access service data through the management API. Preserve existing implementations, including the Go session reader, SQLite index and catalog sync. Fix them in place. Do not migrate, duplicate or split existing code to conform to this rule unless explicitly requested.
 
 ## Validation
 
@@ -44,7 +50,7 @@ On a fresh checkout or after UI changes, build the WebUI **before** backend appl
 
 ## Local delivery
 
-- Review the diff for scope and regressions, fix confirmed issues and pass required checks. Then commit the task locally by default unless the user requests otherwise. No commit for read-only work, unresolved failures or blockers.
+- Review the diff for scope and regressions, fix confirmed issues and pass required checks. Do not commit unless the user explicitly asks; never commit read-only work, overlapping external edits, unresolved failures or blockers.
 - Check status, unstaged and staged diffs, recent commits and submodule status. Stage only task changes. `git ls-files docs` must be empty: `docs/` is local only. Exclude caches and generated output; only `embed-placeholder.txt` is tracked in `backend/internal/webui/dist/`.
 - Use `type(scope): description` with accurate attribution. Verify the final commit and working tree. Push, remote changes, publication and deployment each require user authorization within scope.
 

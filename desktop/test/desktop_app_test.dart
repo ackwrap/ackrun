@@ -24,6 +24,66 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('display settings preserve both choices and ignore malformed data', () async {
+    final dir = await Directory.systemTemp.createTemp('ack-display-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/display');
+    final prefs = DesktopDisplayPreference(file);
+    await Future.wait([
+      prefs.save(percent: 125),
+      prefs.save(density: AckwrapDensity.comfortable),
+    ]);
+    final restored = DesktopDisplayPreference(file);
+    await restored.load();
+    expect(restored.scale, 1.25);
+    expect(restored.density, AckwrapDensity.comfortable);
+    await file.writeAsString('1200 compact');
+    await restored.load();
+    expect(restored.scale, 1.25);
+  });
+
+  testWidgets('desktop DPI, zoom, menu positions and density follow the window', (tester) async {
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.view
+      ..physicalSize = const Size(2560, 1440)
+      ..devicePixelRatio = 1.25;
+    final display = DesktopDisplayPreference(null);
+    final api = _DashboardFakeApi()..runtime = _runtime('running');
+    await tester.pumpWidget(_app(api, display: display));
+    await tester.pumpAndSettle();
+    final header = find.byType(WorkspaceRuntimeBar);
+    expect(MediaQuery.sizeOf(tester.element(header)).width, 2048);
+    await tester.tap(find.byKey(const ValueKey('desktop-nav-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-scale-125')));
+    await tester.pumpAndSettle();
+    expect(display.scale, 1.25);
+    await tester.tap(find.byKey(const ValueKey('desktop-density-comfortable')));
+    await tester.pumpAndSettle();
+    expect(AckwrapTokens.of(tester.element(header)).fieldHeight, 42);
+    await _pickTheme(tester, 'dark');
+    await tester.tap(find.byKey(const ValueKey('desktop-nav-overview')));
+    await tester.pumpAndSettle();
+    final connections = api.streams.length;
+    expect(connections, greaterThan(0));
+    for (final (width, height, dpr) in [
+      (3840.0, 2160.0, 1.0),
+      (3840.0, 2160.0, 1.5),
+      (3840.0, 2160.0, 2.0),
+      (1280.0, 800.0, 1.5),
+    ]) {
+      tester.view
+        ..physicalSize = Size(width, height)
+        ..devicePixelRatio = dpr;
+      await tester.pumpAndSettle();
+      expect(MediaQuery.sizeOf(tester.element(header)).width, closeTo(width / dpr / 1.25, .01));
+      expect(tester.getSize(find.byKey(const ValueKey('dashboard-core'))).width, lessThanOrEqualTo(2400));
+      expect(tester.takeException(), isNull);
+    }
+    expect(api.streams, hasLength(connections));
+  });
+
   testWidgets(
     'node policy tab shares live selections and stops reading when hidden',
     (tester) async {
@@ -1301,8 +1361,8 @@ void main() {
 
       final headerHeight = tester.getSize(top).height;
       expect(headerHeight, inInclusiveRange(48, 70));
-      expect(tester.getTopLeft(core), Offset(196, headerHeight + 4));
-      expect(tester.getSize(core).width, 837);
+      expect(tester.getTopLeft(core), Offset(190, headerHeight + 4));
+      expect(tester.getSize(core).width, 849);
       expectTrackInsideCard();
       expect(
         find.byWidgetPredicate(
@@ -1325,9 +1385,9 @@ void main() {
         expect(tester.getTopLeft(panel).dy, tester.getBottomLeft(core).dy + 13);
         expect(tester.getSize(panel).height, panelHeight);
       }
-      expect(tester.getSize(panels[0]).width, closeTo(261, 1));
-      expect(tester.getSize(panels[1]).width, closeTo(275, 1));
-      expect(tester.getSize(panels[2]).width, closeTo(275, 1));
+      expect(tester.getSize(panels[0]).width, closeTo(265, 1));
+      expect(tester.getSize(panels[1]).width, closeTo(279, 1));
+      expect(tester.getSize(panels[2]).width, closeTo(279, 1));
       expect(find.text('从桌面客户端探测，每分钟刷新。'), findsNothing);
       expect(find.text('未检测'), findsNWidgets(4));
       expect(find.text('检查中…'), findsOneWidget);
@@ -1382,8 +1442,8 @@ void main() {
 
       tester.view.physicalSize = const Size(1920, 1014);
       await tester.pumpAndSettle();
-      expect(tester.getTopLeft(core), const Offset(196, 52));
-      expect(tester.getSize(core).width, 1702);
+      expect(tester.getTopLeft(core), const Offset(206, 58));
+      expect(tester.getSize(core).width, 1682);
       expectTrackInsideCard();
       expect(tester.getCenter(puppy).dy, tester.getCenter(schedule).dy);
       expect(
@@ -1399,9 +1459,9 @@ void main() {
       for (final panel in panels) {
         expect(tester.getSize(panel).height, widePanelHeight);
       }
-      expect(tester.getSize(panels[0]).width, closeTo(540, 1));
-      expect(tester.getSize(panels[1]).width, closeTo(568, 1));
-      expect(tester.getSize(panels[2]).width, closeTo(568, 1));
+      expect(tester.getSize(panels[0]).width, closeTo(533, 1));
+      expect(tester.getSize(panels[1]).width, closeTo(561, 1));
+      expect(tester.getSize(panels[2]).width, closeTo(561, 1));
 
       for (final viewport in [1920.0, 2560.0]) {
         tester.view.physicalSize = Size(viewport, 1014);
@@ -3214,6 +3274,7 @@ Future<void> _pickTheme(WidgetTester tester, String choice) async {
 
 Widget _app(
   _FakeApi api, {
+  DesktopDisplayPreference? display,
   DesktopMotionPreference? motion,
   DashboardProbe probe = _offlineProbe,
 }) => AckwrapDesktopApp(
@@ -3221,6 +3282,7 @@ Widget _app(
   apiFactory: (_, _) => api,
   probe: probe,
   motionPreference: motion,
+  displayPreference: display,
 );
 
 Future<DashboardProbeReading> _offlineProbe(DashboardProbeTarget _) async =>

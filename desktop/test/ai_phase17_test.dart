@@ -7,6 +7,133 @@ import 'package:ackwrap_desktop/ai_workbench/ai_model_metadata.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Grok Build joins chunks and excludes copied fork history', () {
+    final home = Directory.systemTemp.createTempSync('grok_index_');
+    addTearDown(() => home.deleteSync(recursive: true));
+    final file = File('${home.path}/.grok/sessions/%2Fdemo/fork/updates.jsonl');
+    file.parent.createSync(recursive: true);
+    File('${file.parent.path}/summary.json').writeAsStringSync(jsonEncode({
+      'info': {'id': 'fork', 'cwd': '/demo'},
+      'parent_session_id': 'original',
+      'created_at': '2026-01-01T00:00:00.500Z',
+      'current_model_id': 'grok',
+    }));
+    String event(int time, String kind, Map fields) => jsonEncode({
+      'timestamp': time,
+      'params': {'update': {'sessionUpdate': kind, ...fields}},
+    });
+    file.writeAsStringSync([
+      event(1767225599, 'turn_completed', {'usage': {'inputTokens': 99000}}),
+      for (final part in ['整理', '测试记录'])
+        event(1767225600, 'user_message_chunk', {'content': {'type': 'text', 'text': part}}),
+      event(1767225601, 'agent_message_chunk', {'content': {'type': 'text', 'text': '完成'}}),
+      event(1767225601, 'usage_update', {'size': 10000, 'used': 8260}),
+      event(1767225602, 'turn_completed', {'usage': {
+        'inputTokens': 50000,
+        'modelUsage': {
+          'grok': {'inputTokens': 20000, 'cachedReadTokens': 4000, 'cacheCreationTokens': 1000},
+          'mini': {'outputTokens': 500},
+        },
+      }}),
+    ].join('\n'));
+    final s = scanLocalNativeSessions(homeDirectoryOverride: home, query: 'Grok Build').single;
+    expect(s.title, '整理测试记录');
+    expect(s.turns, 1);
+    expect(s.inputTokens, 15000);
+    expect(s.totalTokens, 20500);
+    expect(s.contextPercent, 83);
+    final summary = summarizeLocalSessions([s], days: 0);
+    expect(summary.turns, 1);
+    expect(summary.activeProjects, 1);
+    expect(s.priced({
+      'grok': (input: 2, output: null, read: 1, write: 3),
+      'mini': (input: null, output: 4, read: null, write: null),
+    }).estimatedCostUsd, closeTo(.039, .00001));
+    expect(loadLocalSessionPreview(s).map((m) => m.text), ['整理测试记录', '完成']);
+  });
+
+  test('Claude fallback keeps lifetime usage but clears compacted context', () {
+    final home = Directory.systemTemp.createTempSync('claude_boundary_');
+    addTearDown(() => home.deleteSync(recursive: true));
+    final file = File('${home.path}/.claude/projects/demo/main.jsonl');
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync('''
+{"type":"user","sessionId":"main","message":{"content":"first"}}
+{"type":"assistant","message":{"id":"m1","model":"test","usage":{"input_tokens":8000,"cache_read_input_tokens":80000}}}
+{"type":"system","subtype":"compact_boundary"}
+''');
+    AiLocalSessionEntry read() =>
+        scanLocalNativeSessions(homeDirectoryOverride: home).single;
+    final before = read();
+    expect(before.compactions, 1);
+    expect(before.lastInput, 0);
+    expect(before.recentInputs, isEmpty);
+    expect(before.peakInput, 88000);
+    expect(before.cacheReadTokens, 80000);
+    file.writeAsStringSync(
+      '{"type":"assistant","message":{"id":"m2","model":"test","usage":{"input_tokens":5,"cache_creation_input_tokens":40}}}\n',
+      mode: FileMode.append,
+    );
+    expect(read().recentInputs, [45]);
+    expect(read().inputTokens, 8005);
+  });
+
+  test('Claude parent, fork and Cursor transcripts stay distinct', () {
+    final home = Directory.systemTemp.createTempSync('local_sources_');
+    addTearDown(() => home.deleteSync(recursive: true));
+    void write(String path, String log) {
+      final file = File('${home.path}/$path');
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(log);
+    }
+
+    write('.claude/projects/demo/main.jsonl', '''
+{"type":"user","sessionId":"main","message":{"content":"first"}}
+{"type":"ai-title","aiTitle":"Generated title"}
+{"type":"assistant","message":{"id":"one","usage":{"input_tokens":50}}}
+''');
+    write('.claude/projects/demo/main/subagents/agent-a.jsonl', '''
+{"type":"fork-context-ref"}
+{"type":"assistant","sessionId":"main","message":{"id":"one","usage":{"input_tokens":50}}}
+{"type":"user","isCompactSummary":true,"message":{"content":"ignore"}}
+{"type":"user","message":{"content":"subtask"}}
+{"type":"assistant","message":{"id":"two","usage":{"input_tokens":7}}}
+{"type":"custom-title","customTitle":"Custom title"}
+{"type":"ai-title","aiTitle":"Other title"}
+''');
+    const base = '.cursor/projects/demo/agent-transcripts';
+    write('$base/c1/c1.jsonl', '''
+{"role":"user","message":{"content":[{"type":"text","text":"<rules>private</rules><user_query>Fix search</user_query>"}]}}
+{"role":"assistant","message":{"content":"Done","tokenCount":999}}
+''');
+    write('$base/c2.jsonl', '''
+{"role":"user","content":"Other question"}
+{"role":"assistant","message":{"content":"Done","model":"test","usage":{"input_tokens":4,"output_tokens":6}}}
+''');
+    write(
+      '.cursor/projects/demo/ignore.jsonl',
+      '{"role":"user","content":"ignore"}',
+    );
+    final items = scanLocalNativeSessions(homeDirectoryOverride: home);
+    expect(items, hasLength(4));
+    final byId = {for (final item in items) item.sessionId: item};
+    expect(byId['main']!.title, 'Generated title');
+    expect(byId['main/agent-a']!.title, 'Custom title');
+    expect(byId['main/agent-a']!.turns, 1);
+    final cursor = byId['c1']!;
+    expect(cursor.title, 'Fix search');
+    expect(cursor.projectName, 'demo');
+    expect(cursor.costKnown, isFalse);
+    expect(cursor.totalTokens, 0);
+    expect(loadLocalSessionPreview(cursor).map((e) => e.text), [
+      'Fix search',
+      'Done',
+    ]);
+    expect(filterLocalSessions(items, 'cursor'), hasLength(2));
+    expect(filterLocalSessions(items, 'Claude Code'), hasLength(2));
+    expect(summarizeLocalSessions(items, days: 0).totalTokens, 67);
+  });
+
   test('Codex renames, context wrappers, large records and missing titles', () {
     final home = Directory.systemTemp.createTempSync('title_index_');
     addTearDown(() => home.deleteSync(recursive: true));
@@ -92,6 +219,10 @@ void main() {
         },
       }),
       jsonEncode({
+        'type': 'session_meta',
+        'payload': {'id': 'copied-parent', 'cwd': '/workspace/parent'},
+      }),
+      jsonEncode({
         'type': 'response_item',
         'payload': {
           'role': 'user',
@@ -128,10 +259,37 @@ void main() {
         'text': 'Optimize Flutter workbench layout',
       }),
     );
+    File('${agyFile.parent.path}${sep}transcript_full.jsonl').writeAsStringSync([
+      jsonEncode({
+        'type': 'USER_INPUT',
+        'source': 'USER_EXPLICIT',
+        'step_index': 0,
+        'content': '<USER_REQUEST>Check logs</USER_REQUEST><EXTRA>hidden</EXTRA>',
+      }),
+      for (final count in [10, 12])
+        jsonEncode({
+          'type': 'PLANNER_RESPONSE',
+          'source': 'MODEL',
+          'step_index': 1,
+          'input_tokens': count,
+          'cache_read_tokens': 20,
+          'output_tokens': 4,
+          'model': 'test-model',
+          'tool_calls': [{'name': 'read'}],
+          'content': 'Done',
+        }),
+    ].join('\n'));
 
     final all = scanLocalNativeSessions(homeDirectoryOverride: home);
     expect(all.length, 3);
     expect(all.map((e) => e.client).toSet(), {'codex', 'claude-code', 'agy'});
+    final agy = all.firstWhere((e) => e.client == 'agy');
+    expect(agy.title, 'Check logs');
+    expect(agy.model, 'test-model');
+    expect(agy.totalTokens, 36);
+    expect(agy.toolCalls, 1);
+    expect(agy.turns, 1);
+    expect(agy.previewMessages.last.text, 'Done');
 
     final sigv4 = scanLocalNativeSessions(
       homeDirectoryOverride: home,

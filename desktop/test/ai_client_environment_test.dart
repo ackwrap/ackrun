@@ -6,6 +6,36 @@ import 'package:ackwrap_desktop/ai_workbench/ai_client_integrator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Grok requires a program and reads only local model defaults', () async {
+    final home = await Directory.systemTemp.createTemp('grok-cli-');
+    addTearDown(() => home.delete(recursive: true));
+    final client = AiClientIntegrator(homeDirectoryOverride: home);
+    final config = File('${home.path}/.grok/config.toml');
+    await config.parent.create(recursive: true);
+    const text =
+        '[models]\ndefault = "grok-4.7"\ndefault_reasoning_effort = "medium"\n';
+    await config.writeAsString(text);
+    expect((await client.inspectWorkbench(native: true)).$2, isNull);
+    final bin = await Directory('${home.path}/.local/bin')
+        .create(recursive: true);
+    if (Platform.isWindows) {
+      await File('${bin.path}/grok.exe').create();
+    } else {
+      await Link('${bin.path}/grok').create(Platform.resolvedExecutable);
+    }
+    expect((await client.inspectWorkbench(native: true)).$2, (
+      model: 'grok-4.7',
+      effort: 'medium',
+    ));
+    expect((await client.inspectWorkbench(native: false)).$2, isNull);
+    expect(await config.readAsString(), text);
+    await config.writeAsString('[');
+    expect((await client.inspectWorkbench(native: true)).$2, (
+      model: '',
+      effort: '',
+    ));
+  });
+
   test('Antigravity override is scoped to a managed project launch', () {
     const request = AiProjectLaunch(
       environment: 'native',

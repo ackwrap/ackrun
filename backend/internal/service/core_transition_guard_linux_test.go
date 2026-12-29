@@ -110,7 +110,7 @@ func TestNFTTransitionGuardOwnershipOffloadAndAtomicRules(t *testing.T) {
 				t.Fatalf("unexpected command: %s", call)
 				return nil, nil
 			}
-			err := g.Enable(nil, nil)
+			err := g.Enable(nil, []string{"acktier"})
 			fails := scenario == "foreign" || scenario == "offload" || scenario == "apply-failure"
 			if (err != nil) != fails {
 				t.Fatalf("Enable error=%v", err)
@@ -121,7 +121,12 @@ func TestNFTTransitionGuardOwnershipOffloadAndAtomicRules(t *testing.T) {
 				}
 				return
 			}
-			for _, want := range []string{"hook forward priority -1; policy drop", "hook output priority 300; policy drop", "oifname \"lo\" accept", "meta mark 0x2024 accept", "ct direction reply accept"} {
+			for _, want := range []string{
+				"hook prerouting priority -199; policy accept", "meta l4proto != tcp return",
+				"tcp flags & (syn | ack) != syn return", `iifname "acktier" return`, "fib daddr type local return",
+				"hook forward priority -1; policy drop", "hook output priority 300; policy drop",
+				`oifname "lo" accept`, "meta mark 0x2024 accept", "ct direction reply accept",
+			} {
 				if !strings.Contains(script, want) {
 					t.Fatalf("missing %q", want)
 				}

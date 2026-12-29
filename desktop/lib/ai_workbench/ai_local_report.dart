@@ -28,12 +28,30 @@ String? localAgentProgram(String panel, String platform) {
 }
 
 class AiLocalReport {
-  AiLocalReport(this.program);
+  AiLocalReport(this.program, {this.indexFile});
   factory AiLocalReport.installed() => AiLocalReport(
     localAgentProgram(Platform.resolvedExecutable, Platform.operatingSystem),
+    indexFile: _indexPath(),
   );
 
+  // Match os.UserCacheDir() in the bundled reader. The presence of the
+  // user's index is the opt-in. Never start a scan just to populate the page.
+  static File? _indexPath() {
+    final env = Platform.environment;
+    final home = env['HOME'];
+    final base = switch (Platform.operatingSystem) {
+      'windows' => env['LOCALAPPDATA'],
+      'macos' => home == null ? null : '$home/Library/Caches',
+      _ => env['XDG_CACHE_HOME'] ?? (home == null ? null : '$home/.cache'),
+    };
+    if (base == null || base.isEmpty) return null;
+    return File('$base/Ackwrap Desktop/agent-index.sqlite');
+  }
+
   final String? program;
+  final File? indexFile;
+  int? savedAt;
+  bool saveFailed = false;
   final _running = <Process>{};
   Process? _preview;
   int _previewRevision = 0;
@@ -46,12 +64,33 @@ class AiLocalReport {
     }
   }
 
-  Future<TransferableTypedData> _read([AiLocalSessionEntry? preview]) async {
+  Future<void> clearIndex() async {
+    cancel();
+    if (program == null || indexFile == null) return;
+    await Future.wait([for (final p in _running) p.exitCode]);
+    final file = indexFile!;
+    if (await file.exists()) await file.delete();
+    // A process interrupted mid-transaction can leave the rollback journal.
+    final journal = File('${file.path}-journal');
+    if (await journal.exists()) await journal.delete();
+    savedAt = null;
+    saveFailed = false;
+  }
+
+  Future<TransferableTypedData> _read({
+    AiLocalSessionEntry? preview,
+    bool cached = false,
+  }) async {
     final generation = _generation;
     final ticket = preview == null ? null : ++_previewRevision;
     if (preview != null) _preview?.kill();
     final process = await Process.start(program!, [
-      preview == null ? 'local-agent-report' : 'local-agent-preview',
+      if (preview != null)
+        'local-agent-preview'
+      else if (cached)
+        'local-agent-cache'
+      else
+        'local-agent-report',
     ]);
     if (generation != _generation ||
         (ticket != null && ticket != _previewRevision)) {
@@ -109,12 +148,30 @@ class AiLocalReport {
     return parseReport(await _read(), untitled);
   }
 
+  Future<List<AiLocalSessionEntry>?> restore(String untitled) async {
+    if (program == null || indexFile?.existsSync() != true) return null;
+    return parseReport(await _read(cached: true), untitled);
+  }
+
   // Keep decoding and mapping a large history off the UI isolate.
-  static Future<List<AiLocalSessionEntry>> parseReport(
-    TransferableTypedData raw,
+  Future<List<AiLocalSessionEntry>> parseReport(
+    TransferableTypedData bytes,
     String untitled,
-  ) =>
-      Isolate.run(() => parse(_decode(raw)['sessions'], untitled, local: true));
+  ) async {
+    final generation = _generation;
+    final result = await Isolate.run(() {
+      final data = _decode(bytes);
+      return (
+        parse(data['sessions'], untitled, local: true),
+        (data['saved_at'] as num?)?.toInt(),
+        data['saved'] == false,
+      );
+    });
+    if (_generation != generation) throw const FormatException();
+    savedAt = result.$2 ?? DateTime.now().millisecondsSinceEpoch;
+    saveFailed = result.$3;
+    return result.$1;
+  }
 
   static Map _decode(TransferableTypedData raw) =>
       utf8.decoder.fuse(json.decoder).convert(raw.materialize().asUint8List())
@@ -140,7 +197,7 @@ class AiLocalReport {
 
   Future<List<AiLocalSessionMessage>> preview(AiLocalSessionEntry item) async {
     if (!item.localReport || program == null) throw const FormatException();
-    final result = _decode(await _read(item));
+    final result = _decode(await _read(preview: item));
     return AiLocalSessionEntry.fromJson({
       'preview_messages': result['local_agents_preview'],
     }).previewMessages;

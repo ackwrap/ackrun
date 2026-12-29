@@ -20,7 +20,13 @@ Future<void> main(List<String> arguments) async {
   final language = DesktopLanguagePreference.local();
   final motion = DesktopMotionPreference.local();
   final appearance = DesktopThemePreference.local();
-  await Future.wait([language.load(), motion.load(), appearance.load()]);
+  final display = DesktopDisplayPreference.local();
+  await Future.wait([
+    language.load(),
+    motion.load(),
+    appearance.load(),
+    display.load(),
+  ]);
   initializeDesktopLanguage(
     binding.platformDispatcher.locales,
     preferred: language.preferred,
@@ -49,17 +55,20 @@ Future<void> main(List<String> arguments) async {
       languagePreference: language,
       motionPreference: motion,
       themePreference: appearance,
+      displayPreference: display,
     ),
   );
 }
 
 @pragma('vm:entry-point')
-void sshWorkbenchMain(List<String> arguments) {
+Future<void> sshWorkbenchMain(List<String> arguments) async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
   _configureImageCache();
   initializeDesktopLanguage(
     binding.platformDispatcher.locales,
     preferred: desktopLocaleForTag(arguments.firstOrNull),
   );
-  runApp(const SshWorkbenchWindow());
+  final display = DesktopDisplayPreference.local();
+  await display.load();
+  runApp(SshWorkbenchWindow(display: display));
 }

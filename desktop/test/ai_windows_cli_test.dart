@@ -70,6 +70,51 @@ void main() {
       },
     );
 
+    test('Scoop finds persisted npm commands without the current link', () async {
+      final codex = place(r'Scoop\persist\nodejs\bin\codex.cmd');
+      final opencode = place(r'Scoop\persist\nodejs-lts\bin\opencode.cmd');
+      for (final saved in [
+        '$home\\Scoop\\shims',
+        '$home\\Scoop\\apps\\nodejs\\current\\bin;'
+            '$home\\Scoop\\apps\\nodejs-lts\\current',
+      ]) {
+        final search = WindowsCliSearch({'PATH': '$home\\old'}, saved);
+        expect(await search.find('codex'), codex);
+        expect(await search.find('opencode'), opencode);
+      }
+    });
+
+    test('npm native executables back up missing command shims', () async {
+      const prefix = r'Scoop\persist\nodejs\bin';
+      const modules = '$prefix\\node_modules';
+      final codex = place(
+        '$modules\\@openai\\codex\\node_modules\\@openai\\codex-win32-x64'
+        r'\vendor\x86_64-pc-windows-msvc\bin\codex.exe',
+      );
+      final opencode = place('$modules\\@opencode\\cli\\bin\\opencode.exe');
+      final search = WindowsCliSearch({'SCOOP': '$home\\Scoop'}, '');
+      expect(await search.find('codex'), codex);
+      expect(await search.find('opencode'), opencode);
+      expect(
+        await search.npmExecutable('codex', shim: '$home\\$prefix\\codex.cmd'),
+        codex,
+      );
+      expect(
+        await search.npmExecutable('codex', shim: '$home\\other\\codex.cmd'),
+        isNull,
+      );
+      final cmd = place('$prefix\\opencode.cmd');
+      expect(await search.find('opencode'), cmd);
+      File(cmd).deleteSync();
+      File(opencode).deleteSync();
+      expect(await search.find('opencode'), isNull);
+      // A project on PATH is not a trusted npm installation prefix.
+      expect(
+        await WindowsCliSearch({'PATH': '$home\\$prefix'}, '').find('codex'),
+        isNull,
+      );
+    });
+
     test(
       'configuration files and directories do not count as programs',
       () async {

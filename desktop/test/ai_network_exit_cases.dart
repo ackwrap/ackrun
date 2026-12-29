@@ -120,7 +120,7 @@ void _networkExitTests() {
           await tester.pumpAndSettle();
         }
 
-        await tap('ai-tab-settings');
+        await _openAiTab(tester, 'settings');
         expect(probes, 0);
         await tap('ai-probe-default');
         expect(find.text(strings.aiExitCertificate), findsOneWidget);
@@ -158,7 +158,7 @@ void _networkExitTests() {
         await tap('ai-exit-save');
         expect(settings['network_exit']['mode'], 'mixed');
 
-        await tap('ai-tab-providers');
+        await _openAiTab(tester, 'providers');
         await tap('ai-probe-p');
         await tap('ai-provider-test-p');
         expect(find.textContaining(strings.aiExitReused), findsOneWidget);
@@ -182,7 +182,7 @@ void _networkExitTests() {
         expect(settings['network_exit']['mode'], 'mixed');
 
         running = false;
-        await tap('ai-tab-settings');
+        await _openAiTab(tester, 'settings');
         await tap('ai-network-exit');
         expect(
           tester.widget<AckwrapChoice>(keyed('ai-exit-node')).onPressed,

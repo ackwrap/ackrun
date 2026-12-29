@@ -1,5 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+
+import '../codex_toml.dart';
+import 'ai_provider_presets.dart';
+import 'jsonc_editor.dart';
 
 /// Redacted preview metadata for a locally logged-in CLI subscription.
 /// The raw credential payload is write-only and never rendered in UI or logs.
@@ -31,6 +36,16 @@ class AiDiscoveredSubscription {
   final String secretPayload;
   final int expiresAt;
   final List<String> suggestedModels;
+
+  bool get expired =>
+      expiresAt > 0 && expiresAt <= DateTime.now().millisecondsSinceEpoch;
+}
+
+String _text(Object? value) => value is String ? value.trim() : '';
+
+int _expiry(Object? value) {
+  final n = value is num ? value.toInt() : int.tryParse(_text(value)) ?? 0;
+  return n > 0 && n < 100000000000 ? n * 1000 : n;
 }
 
 String _resolveHomeDir(Directory? override) {
@@ -68,16 +83,45 @@ String _joinPath(String root, List<String> segments) {
   return [base, ...segments].join(sep);
 }
 
-Map<String, dynamic>? _readJsonFile(String path) {
+Map<String, dynamic>? _readJsonFile(String path, {int limit = 512 * 1024}) {
   try {
     final f = File(path);
-    if (!f.existsSync()) return null;
+    if (FileSystemEntity.typeSync(path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return null;
+    }
     final stat = f.statSync();
-    if (stat.size <= 0 || stat.size > 512 * 1024) return null;
-    final decoded = jsonDecode(f.readAsStringSync());
+    if (stat.size <= 0 || stat.size > limit) return null;
+    final raw = f.readAsStringSync();
+    final decoded = path.endsWith('.jsonc')
+        ? JsoncEditor.parseObjectOrEmpty(raw)
+        : jsonDecode(raw);
     return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
   } catch (_) {
     return null;
+  }
+}
+
+Future<List<AiDiscoveredSubscription>> readLocalAccounts(Directory home) =>
+    Isolate.run(() => scanLocalSubscriptions(homeDirectoryOverride: home));
+
+bool _officialCodexKey(String home) {
+  final file = File(_joinPath(home, ['.codex', 'config.toml']));
+  try {
+    if (!file.existsSync()) return true;
+    if (file.lengthSync() > 512 * 1024) return false;
+    final values = CodexToml.parse(file.readAsStringSync()).values;
+    final provider = _text(values['model_provider']);
+    if (provider.isNotEmpty && provider != 'openai') return false;
+    final providers = values['model_providers'];
+    if (providers is Map && providers.containsKey('openai')) return false;
+    return [
+      '',
+      'https://api.openai.com',
+      'https://api.openai.com/v1',
+    ].contains(_text(values['base_url']).replaceFirst(RegExp(r'/+$'), ''));
+  } catch (_) {
+    return false;
   }
 }
 
@@ -98,21 +142,37 @@ List<AiDiscoveredSubscription> scanLocalSubscriptions({
     final tokens = codexJson['tokens'] is Map
         ? Map<String, dynamic>.from(codexJson['tokens'] as Map)
         : const <String, dynamic>{};
-    final access = (tokens['access_token'] as String? ?? '').trim();
-    final apiKey = (codexJson['OPENAI_API_KEY'] as String? ?? '').trim();
-    final acctId = (tokens['account_id'] as String? ?? '').trim();
-    final idToken = (tokens['id_token'] as String? ?? '').trim();
+    final access = _text(tokens['access_token']);
+    final apiKey = _text(codexJson['OPENAI_API_KEY']);
+    final acctId = _text(tokens['account_id']);
+    final idToken = _text(tokens['id_token']);
     final tokenToUse = access.isNotEmpty ? access : apiKey;
-    if (tokenToUse.isNotEmpty) {
+    if (access.isNotEmpty || (apiKey.isNotEmpty && _officialCodexKey(home))) {
       final claims = _decodeJwtPayload(idToken.isNotEmpty ? idToken : access);
-      final email = _redactEmail(claims?['email'] as String? ?? '');
+      final email = _redactEmail(_text(claims?['email']));
       final authClaim = claims?['https://api.openai.com/auth'] is Map
           ? Map<String, dynamic>.from(
               claims!['https://api.openai.com/auth'] as Map,
             )
           : const <String, dynamic>{};
-      final plan = (authClaim['chatgpt_plan_type'] as String? ?? '').trim();
-      final expSec = (claims?['exp'] as num?)?.toInt() ?? 0;
+      final plan = _text(authClaim['chatgpt_plan_type']);
+      // The ID token describes the profile, not the credential being used.
+      final expires = _expiry(_decodeJwtPayload(access)?['exp']);
+      final cache = _readJsonFile(
+        _joinPath(home, ['.codex', 'models_cache.json']),
+        limit: 8 << 20,
+      );
+      final models = <String>{};
+      if (cache?['models'] case final List entries) {
+        for (final row in entries.whereType<Map>()) {
+          final id = _text(row['slug']);
+          if (id.isNotEmpty &&
+              row['visibility'] != 'hide' &&
+              row['visibility'] != 'hidden') {
+            models.add(id);
+          }
+        }
+      }
       final hintParts = <String>[
         if (plan.isNotEmpty) plan,
         if (email.isNotEmpty) email,
@@ -123,33 +183,63 @@ List<AiDiscoveredSubscription> scanLocalSubscriptions({
       found.add(
         AiDiscoveredSubscription(
           sourceId: 'codex',
-          kind: 'cli_codex',
-          displayName: 'Codex CLI (ChatGPT)',
-          accountName: plan.isNotEmpty ? 'Codex ($plan)' : 'Codex Subscription',
-          accountHint: hintParts.isEmpty ? 'OAuth token' : hintParts.join(' · '),
+          kind: access.isEmpty ? 'api_key' : 'cli_codex',
+          displayName: access.isEmpty ? 'Codex CLI' : 'Codex CLI (ChatGPT)',
+          accountName: plan.isNotEmpty ? 'Codex ($plan)' : 'Codex CLI',
+          accountHint: hintParts.join(' · '),
           configPath: codexPath,
           suggestedProviderName: 'OpenAI',
           suggestedProtocol: 'openai',
           suggestedBaseUrl: 'https://api.openai.com/v1',
           secretPayload: secretPayload,
-          expiresAt: expSec > 0 ? expSec * 1000 : 0,
-          suggestedModels: const ['gpt-5', 'gpt-5-mini'],
+          expiresAt: expires,
+          suggestedModels: models.take(128).toList(),
         ),
       );
     }
   }
 
   // 2. Claude Code (~/.claude/.credentials.json)
+  final settingsPath = _joinPath(home, ['.claude', 'settings.json']);
+  final env = _readJsonFile(settingsPath)?['env'];
+  final official =
+      env is Map &&
+      [
+        '',
+        'https://api.anthropic.com',
+        'https://api.anthropic.com/v1',
+      ].contains(
+        _text(env['ANTHROPIC_BASE_URL']).replaceFirst(RegExp(r'/+$'), ''),
+      );
+  final model = official ? _text(env['ANTHROPIC_MODEL']) : '';
+  final key = official ? _text(env['ANTHROPIC_API_KEY']) : '';
+  if (key.isNotEmpty && !key.contains(r'$')) {
+    found.add(
+      AiDiscoveredSubscription(
+        sourceId: 'claude-api',
+        kind: 'api_key',
+        displayName: 'Claude Code',
+        accountName: 'Claude Code',
+        accountHint: '',
+        configPath: settingsPath,
+        suggestedProviderName: 'Anthropic',
+        suggestedProtocol: 'anthropic',
+        suggestedBaseUrl: 'https://api.anthropic.com/v1',
+        suggestedModels: [if (model.isNotEmpty) model],
+        secretPayload: key,
+      ),
+    );
+  }
   final claudePath = _joinPath(home, ['.claude', '.credentials.json']);
   final claudeJson = _readJsonFile(claudePath);
   if (claudeJson != null) {
     final oauth = claudeJson['claudeAiOauth'] is Map
         ? Map<String, dynamic>.from(claudeJson['claudeAiOauth'] as Map)
         : const <String, dynamic>{};
-    final access = (oauth['accessToken'] as String? ?? '').trim();
+    final access = _text(oauth['accessToken']);
     if (access.isNotEmpty) {
-      final subType = (oauth['subscriptionType'] as String? ?? '').trim();
-      final expMs = (oauth['expiresAt'] as num?)?.toInt() ?? 0;
+      final subType = _text(oauth['subscriptionType']);
+      final expMs = _expiry(oauth['expiresAt']);
       found.add(
         AiDiscoveredSubscription(
           sourceId: 'claude',
@@ -165,7 +255,7 @@ List<AiDiscoveredSubscription> scanLocalSubscriptions({
           suggestedBaseUrl: 'https://api.anthropic.com/v1',
           secretPayload: access,
           expiresAt: expMs,
-          suggestedModels: const ['claude-sonnet-4-5', 'claude-opus-4-1'],
+          suggestedModels: [if (model.isNotEmpty) model],
         ),
       );
     }
@@ -173,17 +263,21 @@ List<AiDiscoveredSubscription> scanLocalSubscriptions({
 
   // 3. GitHub Copilot (~/.config/github-copilot/apps.json or hosts.json)
   for (final fileName in const ['apps.json', 'hosts.json']) {
-    final copilotPath = _joinPath(home, ['.config', 'github-copilot', fileName]);
+    final copilotPath = _joinPath(home, [
+      '.config',
+      'github-copilot',
+      fileName,
+    ]);
     final copilotJson = _readJsonFile(copilotPath);
     if (copilotJson == null) continue;
     String token = '';
     String user = '';
     for (final entry in copilotJson.values) {
       if (entry is Map) {
-        final t = (entry['oauth_token'] as String? ?? '').trim();
+        final t = _text(entry['oauth_token']);
         if (t.isNotEmpty) {
           token = t;
-          user = (entry['user'] as String? ?? '').trim();
+          user = _text(entry['user']);
           break;
         }
       }
@@ -201,12 +295,77 @@ List<AiDiscoveredSubscription> scanLocalSubscriptions({
           suggestedProtocol: 'openai',
           suggestedBaseUrl: 'https://api.githubcopilot.com',
           secretPayload: token,
-          suggestedModels: const ['gpt-5', 'claude-sonnet-4.5'],
         ),
       );
       break;
     }
   }
 
+  // Only import direct API credentials for recognised provider endpoints.
+  // Never treat an OpenCode plugin's OAuth session as a provider API key.
+  final authPath = _joinPath(home, [
+    '.local',
+    'share',
+    'opencode',
+    'auth.json',
+  ]);
+  final auth = _readJsonFile(authPath);
+  if (auth != null) {
+    const ids = {
+      'openai',
+      'anthropic',
+      'gemini',
+      'openrouter',
+      'deepseek',
+      'groq',
+      'mistral',
+      'xai',
+      'together',
+      'fireworks',
+    };
+    final openCodeProviders = {
+      for (final p in kAiProviderPresets)
+        if (ids.contains(p.id)) (p.id == 'gemini' ? 'google' : p.id): p,
+    };
+    final config = _joinPath(home, ['.config', 'opencode', 'opencode.json']);
+    final configPath = File('${config}c').existsSync() ? '${config}c' : config;
+    final settings = _readJsonFile(configPath);
+    if (File(configPath).existsSync() && settings == null) return found;
+    for (final entry in auth.entries) {
+      final provider = openCodeProviders[entry.key];
+      final row = entry.value;
+      if (provider == null || row is! Map || row['type'] != 'api') continue;
+      final key = _text(row['key']);
+      if (key.isEmpty || key == 'opencode-oauth-dummy-key') continue;
+      final custom = settings?['provider'];
+      final override = custom is Map ? custom[entry.key] : null;
+      final options = override is Map ? override['options'] : null;
+      if (options is Map &&
+          options['baseURL'] != null &&
+          options['baseURL'] != provider.baseUrl) {
+        continue;
+      }
+      final selected = _text(settings?['model']);
+      final prefix = '${entry.key}/';
+      found.add(
+        AiDiscoveredSubscription(
+          sourceId: 'opencode-${entry.key}',
+          kind: 'api_key',
+          displayName: 'OpenCode · ${provider.name}',
+          accountName: 'OpenCode · ${provider.name}',
+          accountHint: '',
+          configPath: authPath,
+          suggestedProviderName: provider.name,
+          suggestedProtocol: provider.protocol,
+          suggestedBaseUrl: provider.baseUrl,
+          suggestedModels: [
+            if (selected.startsWith(prefix) && selected.length > prefix.length)
+              selected.substring(prefix.length),
+          ],
+          secretPayload: key,
+        ),
+      );
+    }
+  }
   return found;
 }

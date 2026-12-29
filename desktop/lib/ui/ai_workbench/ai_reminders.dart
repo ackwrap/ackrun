@@ -87,8 +87,7 @@ class _AiRecentNoticeState extends State<_AiRecentNotice> {
     final latest = widget.items.first;
     if (hidden == latest['id']) return const SizedBox.shrink();
     final time = DateTime.fromMillisecondsSinceEpoch(latest['at'] as int);
-    return Card(
-      margin: EdgeInsets.zero,
+    return AckwrapCard(
       child: ListTile(
         leading: const Icon(Icons.notifications_outlined),
         title: Text(aiNoticeLabel(latest['kind'])),

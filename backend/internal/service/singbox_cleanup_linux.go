@@ -264,6 +264,9 @@ func snapshotPlatformPriorityOneTables(tunState activeTUNState) (platformNetwork
 	if err != nil {
 		return platformNetworkBaseline{}, err
 	}
+	if ipv4Rules.ackTierExit() || ipv6Rules.ackTierExit() {
+		return platformNetworkBaseline{}, errAckTierExit
+	}
 	if tunState.ExpectedIPv4 {
 		if conflicts := ipv4Rules.singboxTUNPriorityConflicts(); len(conflicts) > 0 {
 			return platformNetworkBaseline{}, fmt.Errorf("IPv4 policy rule priorities reserved by sing-box TUN are already in use: %v", conflicts)

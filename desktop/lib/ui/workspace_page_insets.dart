@@ -39,6 +39,28 @@ class WorkspacePageInsets extends InheritedWidget {
 
   final EdgeInsets value;
 
+  // Width is already in logical pixels, after both OS DPI and user zoom.
+  static EdgeInsets desktop(
+    double width,
+    double navigationWidth, {
+    bool form = false,
+  }) {
+    if (width < workspaceWideWidth) return forWidth(width);
+    final gutter = switch (width) {
+      < 1280 => 16.0,
+      < 1600 => 22.0,
+      < 1920 => 26.0,
+      < 2560 => 32.0,
+      _ => 40.0,
+    };
+    final limit = form ? 1520.0 : 2400.0;
+    final side = ((width - navigationWidth - limit) / 2).clamp(
+      gutter,
+      double.infinity,
+    );
+    return EdgeInsets.fromLTRB(side, width >= 1600 ? 10 : 4, side, 24);
+  }
+
   static EdgeInsets forWidth(double width) {
     final wide = width >= workspaceWideWidth;
     final side = wide ? 22.0 : (width >= 640 ? 24.0 : 16.0);

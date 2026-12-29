@@ -243,6 +243,7 @@ typedef AiClientBinaryProbe =
     Future<({bool installed, String version})> Function(AiCliClient client);
 
 typedef AiClientBinary = ({bool installed, String version, String path});
+typedef GrokDefaults = ({String model, String effort});
 
 class AiClientIntegrator {
   const AiClientIntegrator({
@@ -358,12 +359,87 @@ class AiClientIntegrator {
     return WindowsCliSearch(Platform.environment, savedPath);
   }
 
-  Future<List<AiClientStatus>> inspectAll({int? gatewayPort}) async {
+  Future<List<AiClientStatus>> inspectAll({int? gatewayPort}) async =>
+      _inspectAll(gatewayPort, await _windowsSearch());
+
+  Future<List<AiClientStatus>> _inspectAll(
+    int? gatewayPort,
+    WindowsCliSearch? windows,
+  ) => Future.wait([
+    for (final client in AiCliClient.values)
+      _inspect(client, gatewayPort, windows),
+  ]);
+
+  Future<(List<AiClientStatus>, GrokDefaults?)> inspectWorkbench({
+    int? gatewayPort,
+    required bool native,
+  }) async {
     final windows = await _windowsSearch();
-    return Future.wait([
-      for (final client in AiCliClient.values)
-        _inspect(client, gatewayPort, windows),
-    ]);
+    final grok = native ? _inspectGrok(windows) : null;
+    return (await _inspectAll(gatewayPort, windows), await grok);
+  }
+
+  // Grok is a read-only analysis source. Keep it out of the registry of
+  // clients that allow writing gateway configuration or managing secrets.
+  Future<GrokDefaults?> _inspectGrok(WindowsCliSearch? search) async {
+    final home = resolveHomeDirectory();
+    if (home == null || inspectBinary != null || binaryProbe != null) {
+      return null;
+    }
+    final override = homeDirectoryOverride == null
+        ? Platform.environment['GROK_HOME']
+        : null;
+    final root = override != null && Directory(override).isAbsolute
+        ? override
+        : '${home.path}/.grok';
+    var installed = false;
+    try {
+      installed = search != null && await search.find('grok') != null;
+      final paths = [
+        '${home.path}/.local/bin',
+        '$root/bin',
+        if (!Platform.isWindows && homeDirectoryOverride == null) ...[
+          ...?Platform.environment['PATH']?.split(':'),
+          '/usr/local/bin',
+          if (Platform.isMacOS) '/opt/homebrew/bin',
+        ],
+      ];
+      for (final dir in paths.toSet()) {
+        if (installed) break;
+        if (!Directory(dir).isAbsolute) continue;
+        final file = File('$dir/${Platform.isWindows ? "grok.exe" : "grok"}');
+        final stat = await file.stat();
+        installed =
+            stat.type == FileSystemEntityType.file &&
+            (Platform.isWindows || stat.mode & 0x49 != 0);
+      }
+      if (!installed) return null;
+      // yetone/magpie 2fbf85d, internal/agent/grok.go (MIT). Only the
+      // [models] defaults are relevant, never any [model.*] credentials.
+      final file = File('$root/config.toml');
+      if (await file.exists() && await file.length() <= 1 << 20) {
+        final raw = _readRegularOrNull(file);
+        if (raw != null) {
+          final models = CodexToml.parse(raw).values['models'];
+          if (models is Map) {
+            return (
+              model: _str(models['default']),
+              effort: _str(models['default_reasoning_effort']),
+            );
+          }
+        }
+      }
+    } on Exception {
+      // Malformed or missing configuration does not uninstall the binary.
+    }
+    return installed ? (model: '', effort: '') : null;
+  }
+
+  /// Resolve the native executable without reading accounts or project config.
+  Future<String?> localExecutable(AiCliClient client) async {
+    if (inspectBinary != null) return (await inspectBinary!(client)).path;
+    if (homeDirectoryOverride != null || binaryProbe != null) return null;
+    return _binaryPath(client, await _windowsSearch());
   }
 
   Future<AiClientBinary> _detectBinary(
@@ -383,21 +459,34 @@ class AiClientIntegrator {
       if (client == AiCliClient.claudeDesktop) {
         return (installed: true, version: '', path: path);
       }
-      var version = '';
-      try {
-        final result = await Process.run(path, [
-          '--version',
-        ]).timeout(const Duration(seconds: 3));
-        if (result.exitCode == 0) {
-          version = versionLine(result.stdout as String);
+      final version = await _binaryVersion(path);
+      if (windows != null && version.isEmpty && path.endsWith('.cmd')) {
+        // The GUI can find a freshly installed npm shim via the registry
+        // while the shim itself still cannot find node.exe on inherited PATH.
+        final exe = await windows.npmExecutable(client.id, shim: path);
+        if (exe != null) {
+          final nativeVersion = await _binaryVersion(exe);
+          if (nativeVersion.isNotEmpty) {
+            return (installed: true, version: nativeVersion, path: exe);
+          }
         }
-      } on Exception {
-        // The path remains useful even if --version is unsupported.
       }
       return (installed: true, version: version, path: path);
     } on Exception {
       return absent;
     }
+  }
+
+  static Future<String> _binaryVersion(String path) async {
+    try {
+      final result = await Process.run(path, [
+        '--version',
+      ]).timeout(const Duration(seconds: 3));
+      if (result.exitCode == 0) return versionLine(result.stdout as String);
+    } on Exception {
+      // A client without a usable --version command is still installed.
+    }
+    return '';
   }
 
   static Future<String?> _binaryPath(

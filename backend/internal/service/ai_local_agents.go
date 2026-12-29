@@ -3,7 +3,6 @@
 package service
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -26,7 +25,6 @@ import (
 const (
 	maxLocalAgentSessions = 200
 	maxLocalPreviewCount  = 18
-	maxLocalHeadTailRead  = 256 << 10
 	maxLocalSnippetRunes  = 180
 	maxLocalPreviewRunes  = 360
 )
@@ -166,6 +164,40 @@ func isPathWithinRoots(target string, roots []string) bool {
 }
 
 func scanLocalAgentsFromHomes(ctx context.Context, homes []string, maxTotal int) []model.AILocalAgentSession {
+	return scanIndexedAgents(ctx, homes, maxTotal, nil)
+}
+
+type localFileCache struct {
+	byPath   map[string]model.AILocalAgentSession
+	modified map[string]int64
+	desktop  desktopAgentPaths
+}
+
+func (c *localFileCache) read(f recentFile, parse func() (model.AILocalAgentSession, bool)) (model.AILocalAgentSession, bool) {
+	return c.readVersion(f, f.modNS, parse)
+}
+
+func (c *localFileCache) readVersion(f recentFile, version int64, parse func() (model.AILocalAgentSession, bool)) (model.AILocalAgentSession, bool) {
+	if c == nil {
+		return parse()
+	}
+	if old, ok := c.byPath[f.path]; ok && !old.Partial && old.FileBytes == f.size &&
+		c.modified[f.path] == version && version != 0 {
+		return old, true
+	}
+	s, ok := parse()
+	if ok {
+		s.PreviewMessages = nil
+		info, err := os.Stat(f.path)
+		if err != nil || info.ModTime().UnixNano() != f.modNS || info.Size() != f.size {
+			s.Partial = true
+		}
+		c.modified[f.path] = version
+	}
+	return s, ok
+}
+
+func scanIndexedAgents(ctx context.Context, homes []string, maxTotal int, cache *localFileCache) []model.AILocalAgentSession {
 	if maxTotal <= 0 {
 		return nil
 	}
@@ -187,7 +219,7 @@ func scanLocalAgentsFromHomes(ctx context.Context, homes []string, maxTotal int)
 					item.Partial = true
 				}
 				item.FileBytes = fi.Size()
-				item.SharedStore = strings.HasSuffix(item.FilePath, ".db")
+				item.SharedStore = item.SharedStore || strings.HasSuffix(item.FilePath, ".db")
 			} else {
 				item.Partial = true
 			}
@@ -204,11 +236,21 @@ func scanLocalAgentsFromHomes(ctx context.Context, homes []string, maxTotal int)
 		// 2. Antigravity CLI (~/.gemini/antigravity-cli/conversation_summaries.db)
 		appendUnique(scanAntigravitySQLite(ctx, filepath.Join(home, ".gemini", "antigravity-cli"), branchCache, maxTotal))
 		// 3. Codex CLI (~/.codex/sessions/**/*.jsonl)
-		appendUnique(scanCodexJSONL(ctx, filepath.Join(home, ".codex"), branchCache, maxTotal))
+		appendUnique(scanCodexJSONL(ctx, filepath.Join(home, ".codex"), branchCache, maxTotal, cache))
 		// 4. Claude Code (~/.claude/projects/**/*.jsonl)
-		appendUnique(scanClaudeJSONL(ctx, filepath.Join(home, ".claude", "projects"), branchCache, maxTotal))
+		projects := filepath.Join(home, ".claude", "projects")
+		if cache != nil && cache.desktop.claude != "" {
+			projects = cache.desktop.claude
+		}
+		appendUnique(scanClaudeJSONL(ctx, projects, branchCache, maxTotal, cache))
 		// 5. Gemini CLI (~/.gemini/tmp/*/chats/session-*.json)
-		appendUnique(scanGeminiCLIJSON(ctx, filepath.Join(home, ".gemini", "tmp"), branchCache, maxTotal))
+		appendUnique(scanGeminiCLIJSON(ctx, filepath.Join(home, ".gemini", "tmp"), branchCache, maxTotal, cache))
+	}
+	// Only the signed-in desktop reader has a private index. Never expose
+	// Cursor's application databases through the service's preview API.
+	if cache != nil {
+		appendUnique(scanCursor(ctx, cache))
+		appendUnique(scanGrok(ctx, cache))
 	}
 
 	sort.Slice(all, func(i, j int) bool {
@@ -237,6 +279,13 @@ func loadLocalAgentPreviewFromHomes(ctx context.Context, homes []string, session
 		return loadOpenCodeSQLitePreview(ctx, cleanPath, sessionID, maxLocalPreviewCount), true
 	case strings.EqualFold(base, "conversation_summaries.db"):
 		return loadAntigravityPreview(ctx, filepath.Dir(cleanPath), sessionID, maxLocalPreviewCount), true
+	case strings.HasSuffix(strings.ToLower(base), ".jsonl.zst"):
+		for _, home := range homes {
+			if isPathWithinRoots(cleanPath, []string{filepath.Join(home, ".codex", "sessions")}) {
+				return loadCodexJSONLPreview(cleanPath, maxLocalPreviewCount), true
+			}
+		}
+		return nil, false
 	case strings.HasSuffix(strings.ToLower(cleanPath), ".jsonl"):
 		if strings.Contains(filepath.ToSlash(cleanPath), "/.codex/") {
 			return loadCodexJSONLPreview(cleanPath, maxLocalPreviewCount), true
@@ -286,12 +335,18 @@ func scanOpenCodeSQLite(ctx context.Context, dbPath string, branchCache map[stri
 	}
 	defer db.Close()
 
-	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	qCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// Keep counters and messages on the same snapshot during a live reply.
+	tx, err := db.BeginTx(qCtx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil
+	}
+	defer tx.Rollback()
 
 	// Verify modern session_v2 schema exists.
 	var hasV2 int
-	if err := db.QueryRowContext(qCtx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='session_v2'`).Scan(&hasV2); err != nil || hasV2 == 0 {
+	if err := tx.QueryRowContext(qCtx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='session_v2'`).Scan(&hasV2); err != nil || hasV2 == 0 {
 		return nil
 	}
 
@@ -319,7 +374,7 @@ func scanOpenCodeSQLite(ctx context.Context, dbPath string, branchCache map[stri
 		ORDER BY s.time_updated DESC
 		LIMIT ?
 	`
-	rows, err := db.QueryContext(qCtx, query, limit)
+	rows, err := tx.QueryContext(qCtx, query, limit)
 	if err != nil {
 		return nil
 	}
@@ -359,13 +414,8 @@ func scanOpenCodeSQLite(ctx context.Context, dbPath string, branchCache map[stri
 			models = []string{modelID}
 		}
 		branch := readGitBranchReadOnly(projectPath, branchCache)
-		costKnown := cost > 0
-		if !costKnown && modelID != "" && (tokIn+tokOut+tokCR+tokCW) > 0 {
-			if est, ok := estimateLocalCostUSD(modelID, tokIn, tokOut, tokCR, tokCW); ok {
-				cost = est
-				costKnown = true
-			}
-		}
+		// OpenCode v2 reports visible output and reasoning separately.
+		// The workbench includes reasoning in output and also displays its share.
 		out = append(out, model.AILocalAgentSession{
 			Client:           "opencode",
 			SessionID:        id,
@@ -376,12 +426,13 @@ func scanOpenCodeSQLite(ctx context.Context, dbPath string, branchCache map[stri
 			Model:            modelID,
 			Models:           models,
 			InputTokens:      max(0, tokIn),
-			OutputTokens:     max(0, tokOut),
+			OutputTokens:     max(0, tokOut) + max(0, tokReason),
 			CacheReadTokens:  max(0, tokCR),
 			CacheWriteTokens: max(0, tokCW),
 			ReasoningTokens:  max(0, tokReason),
 			EstimatedCostUSD: max(0.0, cost),
-			CostKnown:        costKnown,
+			CostKnown:        cost > 0,
+			CacheReported:    true,
 			Turns:            max(0, turns),
 			ToolCalls:        max(0, toolCalls),
 			StartedAtMs:      normalizeEpochMs(createdMs, updatedMs),
@@ -389,7 +440,119 @@ func scanOpenCodeSQLite(ctx context.Context, dbPath string, branchCache map[stri
 			FilePath:         dbPath,
 		})
 	}
+	if rows.Err() != nil {
+		return nil
+	}
+	stmt, queryErr := store.OpenCodeUsageQuery(qCtx, tx)
+	if stmt != nil {
+		defer stmt.Close()
+	}
+	for i := range out {
+		s := &out[i]
+		if queryErr != nil || (stmt != nil && !readOpenCodeUsage(qCtx, stmt, s)) {
+			s.Partial = true
+		}
+		if !s.CostKnown && len(s.Usage) == 0 {
+			s.EstimatedCostUSD, s.CostKnown = estimateLocalCostUSD(s.Model, s.InputTokens, s.OutputTokens, s.CacheReadTokens, s.CacheWriteTokens)
+		}
+	}
 	return out
+}
+
+func readOpenCodeUsage(ctx context.Context, stmt *sql.Stmt, s *model.AILocalAgentSession) bool {
+	rows, err := stmt.QueryContext(ctx, s.SessionID)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	var tracker localUsageTracker
+	var models []string
+	for rows.Next() {
+		var kind, name string
+		var at int64
+		var raw []byte
+		var cost float64
+		var tools int
+		if err := rows.Scan(&kind, &at, &name, &raw, &cost, &tools); err != nil {
+			return false
+		}
+		at = normalizeEpochMs(at, 0)
+		if kind == "user" {
+			tracker.user(at, name)
+			continue
+		}
+		if name != "" && !slices.Contains(models, name) {
+			models = append(models, name)
+		}
+		var tokens struct {
+			Input, Output, Reasoning int64
+			Cache                    struct{ Read, Write int64 }
+		}
+		if json.Unmarshal(raw, &tokens) != nil {
+			return false
+		}
+		u := localTokenCount{
+			input: max(0, tokens.Input), output: max(0, tokens.Output) + max(0, tokens.Reasoning),
+			reasoning: max(0, tokens.Reasoning), cached: max(0, tokens.Cache.Read), written: max(0, tokens.Cache.Write),
+		}
+		prompt := u.input + u.cached + u.written
+		if s.CostKnown {
+			tracker.recordPriced(at, name, u, prompt, max(0, cost), true)
+		} else {
+			tracker.record(at, name, u, prompt)
+		}
+		if tools > 0 {
+			tracker.slice(at, name).Tools += tools
+		}
+		if kind == "compaction" {
+			tracker.compact()
+		}
+	}
+	if rows.Err() != nil {
+		return false
+	}
+	// Removed history and background work can leave the session counters
+	// higher than the sum of the surviving messages. Keep the difference
+	// undated and unattributed rather than billing the last reply twice.
+	var measured model.AILocalAgentSession
+	tracker.apply(&measured)
+	rest := model.AILocalUsageSlice{
+		Input:     s.InputTokens - measured.InputTokens,
+		Output:    s.OutputTokens - measured.OutputTokens,
+		Reasoning: s.ReasoningTokens - measured.ReasoningTokens,
+		Read:      s.CacheReadTokens - measured.CacheReadTokens,
+		Write:     s.CacheWriteTokens - measured.CacheWriteTokens,
+	}
+	if s.CostKnown {
+		rest.Cost = s.EstimatedCostUSD - measured.EstimatedCostUSD
+		if rest.Cost < -1e-8 {
+			return false
+		}
+		rest.Priced = rest.Cost > 1e-8
+		if !rest.Priced {
+			rest.Cost = 0
+		}
+	}
+	if min(rest.Input, rest.Output-rest.Reasoning, rest.Reasoning, rest.Read, rest.Write) < 0 {
+		return false
+	}
+	if len(measured.Usage) == 0 {
+		return true
+	}
+	if !s.CostKnown {
+		s.EstimatedCostUSD, s.CostKnown = measured.EstimatedCostUSD, measured.CostKnown
+	}
+	if len(models) > 0 {
+		s.Models = models
+	}
+	s.Turns, s.ToolCalls = measured.Turns, measured.ToolCalls
+	s.Compactions, s.RecentInputs = measured.Compactions, measured.RecentInputs
+	s.LastInput, s.PeakInput, s.PeakAt = measured.LastInput, measured.PeakInput, measured.PeakAt
+	s.Usage = measured.Usage
+	if rest.Input+rest.Output+rest.Read+rest.Write > 0 || rest.Priced {
+		s.Usage = append([]model.AILocalUsageSlice{rest}, s.Usage...)
+	}
+	return true
 }
 
 func loadOpenCodeSQLitePreview(ctx context.Context, dbPath, sessionID string, maxCount int) []model.AILocalAgentMessage {
@@ -516,16 +679,23 @@ func scanAntigravitySQLite(ctx context.Context, agyRoot string, branchCache map[
 		return nil
 	}
 
+	childTitle := "''"
+	var parents bool
+	if db.QueryRowContext(qCtx, `SELECT count(*)=2 FROM pragma_table_info('conversation_summaries')
+		WHERE name IN ('parent_conversation_id','agent_name')`).Scan(&parents) == nil && parents {
+		childTitle = `COALESCE((SELECT p.title || ' · ' || c.agent_name FROM conversation_summaries p
+			WHERE p.conversation_id=c.parent_conversation_id AND p.title<>'' AND c.agent_name<>''),'')`
+	}
 	rows, err := db.QueryContext(qCtx, `
 		SELECT
 			conversation_id,
 			COALESCE(title, ''),
 			COALESCE(preview, ''),
-			COALESCE(step_count, 0),
+			`+childTitle+`,
 			COALESCE(CAST(last_modified_time AS TEXT), ''),
 			COALESCE(workspace_uris, ''),
 			COALESCE(project_id, '')
-		FROM conversation_summaries
+		FROM conversation_summaries c
 		ORDER BY last_modified_time DESC
 		LIMIT ?
 	`, limit)
@@ -536,11 +706,8 @@ func scanAntigravitySQLite(ctx context.Context, agyRoot string, branchCache map[
 
 	var out []model.AILocalAgentSession
 	for rows.Next() {
-		var (
-			id, title, preview, modTimeRaw, workspaceURIs, projectID string
-			steps                                                    int
-		)
-		if err := rows.Scan(&id, &title, &preview, &steps, &modTimeRaw, &workspaceURIs, &projectID); err != nil {
+		var id, title, preview, child, modTimeRaw, workspaceURIs, projectID string
+		if err := rows.Scan(&id, &title, &preview, &child, &modTimeRaw, &workspaceURIs, &projectID); err != nil {
 			continue
 		}
 		id = strings.TrimSpace(id)
@@ -561,10 +728,10 @@ func scanAntigravitySQLite(ctx context.Context, agyRoot string, branchCache map[
 			cleanTitle = cleanLocalSnippet(preview, 100)
 		}
 		if cleanTitle == "" {
-			cleanTitle = id
+			cleanTitle = cleanLocalSnippet(child, 100)
 		}
 		updatedMs := parseFlexibleTimeMs(modTimeRaw)
-		if updatedMs == 0 {
+		if updatedMs <= 0 {
 			updatedMs = info.ModTime().UnixMilli()
 		}
 		var previewMsgs []model.AILocalAgentMessage
@@ -578,50 +745,141 @@ func scanAntigravitySQLite(ctx context.Context, agyRoot string, branchCache map[
 			ProjectName:     projectName,
 			ProjectPath:     projectPath,
 			GitBranch:       readGitBranchReadOnly(projectPath, branchCache),
-			Turns:           max(0, steps),
-			StartedAtMs:     updatedMs,
 			UpdatedAtMs:     updatedMs,
 			FilePath:        dbPath,
 			PreviewMessages: previewMsgs,
 		})
 	}
+	// step_count includes internal actions. Only explicit transcript prompts
+	// represent user turns. Finish the SQLite read before walking the logs.
+	for i := range out {
+		if ctx.Err() != nil {
+			break
+		}
+		readAntigravityTranscript(agyRoot, &out[i], 0)
+	}
 	return out
 }
 
-func loadAntigravityPreview(ctx context.Context, agyRoot, sessionID string, maxCount int) []model.AILocalAgentMessage {
-	// First check brain/<id>/.system_generated/logs/transcript.jsonl if present.
-	if !strings.ContainsAny(sessionID, `/\`) && sessionID != "." && sessionID != ".." {
-		transcript := filepath.Join(agyRoot, "brain", sessionID, ".system_generated", "logs", "transcript.jsonl")
-		if raw := readBoundedFile(transcript, maxLocalHeadTailRead, false); raw != "" {
-			var msgs []model.AILocalAgentMessage
-			scanner := bufio.NewScanner(strings.NewReader(raw))
-			scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
-			for scanner.Scan() {
-				var row map[string]any
-				if json.Unmarshal(scanner.Bytes(), &row) != nil {
-					continue
+// Adapted from yetone/magpie internal/sessions/agy.go (MIT, see
+// ../ai/gateway/AI-Gateway-LICENSE.txt). A rewritten step replaces the earlier
+// counters. Keep only bounded display text, never thinking or tool arguments.
+func readAntigravityTranscript(root string, s *model.AILocalAgentSession, preview int) {
+	if !filepath.IsLocal(s.SessionID) || strings.ContainsAny(s.SessionID, `/\`) || s.SessionID == "." {
+		return
+	}
+	dir := filepath.Join(root, "brain", s.SessionID, ".system_generated", "logs")
+	type step struct {
+		at                     int64
+		role, name, text       string
+		tokens                 localTokenCount
+		tools                  int
+		cacheKnown, checkpoint bool
+	}
+	var steps []step
+	for _, file := range []string{"transcript_full.jsonl", "transcript.jsonl"} {
+		path := filepath.Join(dir, file)
+		if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+			continue
+		}
+		byIndex := map[int64]int{}
+		_, partial := walkAgentLines(path, func(row map[string]any) {
+			kind, _ := row["type"].(string)
+			source, _ := row["source"].(string)
+			v := step{at: parseAnyTimestampMs(row["created_at"])}
+			switch {
+			case kind == "USER_INPUT" && source == "USER_EXPLICIT":
+				v.role = "user"
+			case kind == "PLANNER_RESPONSE" && source == "MODEL":
+				v.role = "assistant"
+			case kind == "CHECKPOINT" && source == "SYSTEM":
+				v.checkpoint = true
+			case kind == "":
+				v.role, _ = row["role"].(string)
+				if v.role == "model" {
+					v.role = "assistant"
 				}
-				role, _ := row["role"].(string)
-				if role != "user" && role != "assistant" && role != "model" {
-					continue
+				if v.role != "user" && v.role != "assistant" {
+					return
 				}
-				if role == "model" {
-					role = "assistant"
-				}
-				txt := extractAnyText(row["text"])
+				v.at = parseAnyTimestampMs(row["timestamp"])
+			default:
+				return
+			}
+			if v.role == "assistant" || v.checkpoint {
+				v.name, _ = row["model"].(string)
+				v.tokens = localTokenCount{input: anyInt64(row["input_tokens"]),
+					output: anyInt64(row["output_tokens"]), cached: anyInt64(row["cache_read_tokens"])}
+				v.cacheKnown = row["cache_read_tokens"] != nil
+				tools, _ := row["tool_calls"].([]any)
+				v.tools = len(tools)
+			}
+			if !v.checkpoint && (preview > 0 || (v.role == "user" && s.Title == "")) {
+				txt := extractAnyText(row["content"])
 				if txt == "" {
-					txt = extractAnyText(row["content"])
+					txt = extractAnyText(row["text"])
 				}
-				if snippet := cleanLocalSnippet(txt, maxLocalPreviewRunes); snippet != "" {
-					msgs = appendPreviewMsg(msgs, role, snippet, maxCount)
+				if v.role == "user" {
+					if _, rest, ok := strings.Cut(txt, "<USER_REQUEST>"); ok {
+						txt, _, _ = strings.Cut(rest, "</USER_REQUEST>")
+					}
 				}
+				v.text = cleanLocalSnippet(txt, maxLocalPreviewRunes)
 			}
-			if len(msgs) > 0 {
-				return msgs
+			if idx, ok := row["step_index"].(float64); ok {
+				if pos, seen := byIndex[int64(idx)]; seen {
+					steps[pos] = v
+					return
+				}
+				byIndex[int64(idx)] = len(steps)
 			}
+			steps = append(steps, v)
+		})
+		s.Partial = partial
+		if len(steps) > 0 {
+			break
 		}
 	}
+	var usage localUsageTracker
+	models := map[string]bool{}
+	for _, v := range steps {
+		if v.at > 0 && (s.StartedAtMs == 0 || v.at < s.StartedAtMs) {
+			s.StartedAtMs = v.at
+		}
+		s.UpdatedAtMs = max(s.UpdatedAtMs, v.at)
+		if preview > 0 && v.text != "" {
+			s.PreviewMessages = appendPreviewMsg(s.PreviewMessages, v.role, v.text, preview)
+		}
+		if v.role == "user" {
+			if s.Title == "" {
+				s.Title = cleanLocalSnippet(v.text, 100)
+			}
+			usage.user(v.at, "")
+			continue
+		}
+		if v.name != "" {
+			s.Model = v.name
+			models[v.name] = true
+		}
+		usage.cacheReported = usage.cacheReported || v.cacheKnown
+		usage.record(v.at, v.name, v.tokens, v.tokens.input+v.tokens.cached)
+		if v.tools > 0 {
+			usage.slice(v.at, v.name).Tools += v.tools
+		}
+		if v.checkpoint {
+			usage.compact()
+		}
+	}
+	s.Models = sortedKeys(models)
+	usage.apply(s)
+}
 
+func loadAntigravityPreview(ctx context.Context, agyRoot, sessionID string, maxCount int) []model.AILocalAgentMessage {
+	s := model.AILocalAgentSession{SessionID: sessionID}
+	readAntigravityTranscript(agyRoot, &s, maxCount)
+	if len(s.PreviewMessages) > 0 {
+		return s.PreviewMessages
+	}
 	dbPath := filepath.Join(agyRoot, "conversation_summaries.db")
 	db, err := store.OpenReadOnlySQLite(dbPath)
 	if err != nil {
@@ -653,19 +911,43 @@ func readCodexTitles(codexDir string) map[string]string {
 	return titles
 }
 
-func scanCodexJSONL(ctx context.Context, codexDir string, branchCache map[string]string, limit int) []model.AILocalAgentSession {
+func scanCodexJSONL(ctx context.Context, codexDir string, branchCache map[string]string, limit int, cache *localFileCache) []model.AILocalAgentSession {
 	sessionsDir := filepath.Join(codexDir, "sessions")
-	files := collectRecentFiles(sessionsDir, ".jsonl", limit)
+	files := collectRecentFiles(sessionsDir, limit, ".jsonl", ".jsonl.zst")
 	if len(files) == 0 {
 		return nil
 	}
 	titles := readCodexTitles(codexDir)
+	threads := store.LocalCodexThreads(ctx, codexDir)
 	var out []model.AILocalAgentSession
 	for _, f := range files {
 		if ctx.Err() != nil {
 			break
 		}
-		if item, ok := parseCodexFile(f.path, f.modMs, f.size, titles, branchCache, 6, maxLocalSnippetRunes); ok {
+		if cache != nil {
+			// Refresh older cache entries that used a copied parent's ID.
+			if old, ok := cache.byPath[f.path]; ok {
+				if id := codexRolloutID(f.path); localAgentUUIDRe.MatchString(id) && id != old.SessionID {
+					delete(cache.byPath, f.path)
+				}
+			}
+		}
+		item, ok := cache.read(f, func() (model.AILocalAgentSession, bool) {
+			return parseCodexFile(f.path, f.modMs, f.size, titles, branchCache, 6, maxLocalSnippetRunes)
+		})
+		if ok {
+			// Codex renames live in session_index.jsonl, outside the recorded file.
+			key := strings.ToLower(item.SessionID)
+			thread := threads[key]
+			if t := titles[key]; t != "" {
+				item.Title = t
+			} else if t := cleanLocalSnippet(thread.Title, 100); t != "" {
+				item.Title = t
+			}
+			if item.Model == "" && thread.Model != "" {
+				item.Model = thread.Model
+				item.Models = []string{thread.Model}
+			}
 			out = append(out, item)
 		}
 	}
@@ -684,16 +966,28 @@ func loadCodexJSONLPreview(filePath string, maxCount int) []model.AILocalAgentMe
 	return item.PreviewMessages
 }
 
-func parseCodexFile(filePath string, modMs, size int64, titles map[string]string, branchCache map[string]string, maxPreview, maxChars int) (model.AILocalAgentSession, bool) {
-	id := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
+func codexRolloutID(filePath string) string {
+	id := filepath.Base(filePath)
+	if strings.EqualFold(filepath.Ext(id), ".zst") {
+		id = strings.TrimSuffix(id, filepath.Ext(id))
+	}
+	id = strings.TrimSuffix(id, filepath.Ext(id))
 	if len(id) >= 36 && localAgentUUIDRe.MatchString(id) {
 		id = id[len(id)-36:]
 	}
+	return id
+}
+
+func parseCodexFile(filePath string, modMs, size int64, titles map[string]string, branchCache map[string]string, maxPreview, maxChars int) (model.AILocalAgentSession, bool) {
+	id := codexRolloutID(filePath)
 	var (
 		cwd, branch, title, first, lastModel string
+		recordModel                          string
 		startedMs                            int64
 		updatedMs                            int64
 		usage                                localUsageTracker
+		records                              localUsageTracker
+		responses                            = map[string]bool{}
 		fallbackTurn                         int64
 		eventTurns                           int
 		models                               = map[string]bool{}
@@ -701,7 +995,7 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 	)
 
 	metadataOnly, hasID := true, false
-	valid, partial := walkAgentLines(filePath, func(row map[string]any) {
+	valid, partial := walkAgentPrefix(filePath, size, func(row map[string]any) {
 		ts := parseAnyTimestampMs(row["timestamp"])
 		if ts > 0 {
 			if startedMs == 0 || ts < startedMs {
@@ -718,7 +1012,9 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 		}
 		switch rType {
 		case "session_meta":
-			if payload != nil {
+			// Forks can contain another session_meta from the copied history.
+			// The first header owns the file, project and session identity.
+			if payload != nil && !hasID {
 				if v, _ := payload["id"].(string); v != "" {
 					hasID = true
 					id = v
@@ -756,6 +1052,28 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 					models[lastModel] = true
 				}
 			}
+		case "token_usage_record":
+			// Newer Codex builds emit both this record and a token_count for
+			// the same reply. Use records only if the rollout has no counts.
+			if usage.prev != (localTokenCount{}) {
+				break
+			}
+			response, _ := payload["response_id"].(string)
+			thread, _ := payload["thread_id"].(string)
+			if (thread != "" && thread != id) || (response != "" && responses[response]) {
+				break
+			}
+			responses[response] = true
+			name, _ := payload["model"].(string)
+			if name == "" {
+				name = lastModel
+			} else {
+				recordModel = name
+			}
+			records.codex(ts, name, map[string]any{
+				"total_token_usage": payload["thread_token_usage"],
+				"last_token_usage":  payload["usage"],
+			})
 		case "event_msg":
 			if payload == nil {
 				return
@@ -830,6 +1148,23 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 	if eventTurns == 0 && first != "" {
 		usage.user(fallbackTurn, lastModel)
 	}
+	if usage.prev == (localTokenCount{}) && records.prev != (localTokenCount{}) {
+		if recordModel != "" {
+			lastModel = recordModel
+		}
+		for _, row := range usage.days {
+			target := records.slice(row.AtMs, row.Model)
+			target.Turns += row.Turns
+			target.Tools += row.Tools
+		}
+		for _, row := range records.days {
+			if row.Model != "" && row.Calls > 0 {
+				models[row.Model] = true
+			}
+		}
+		records.compactions, records.repeated, records.window = usage.compactions, usage.repeated, usage.window
+		usage = records
+	}
 	// A copied log can be much newer than its last recorded interaction.
 	if updatedMs == 0 {
 		updatedMs = modMs
@@ -860,8 +1195,8 @@ func parseCodexFile(filePath string, modMs, size int64, titles map[string]string
 
 // --- Claude Code (~/.claude/projects/**/*.jsonl) ---
 
-func scanClaudeJSONL(ctx context.Context, projectsDir string, branchCache map[string]string, limit int) []model.AILocalAgentSession {
-	files := collectRecentFiles(projectsDir, ".jsonl", limit)
+func scanClaudeJSONL(ctx context.Context, projectsDir string, branchCache map[string]string, limit int, cache *localFileCache) []model.AILocalAgentSession {
+	files := collectRecentFiles(projectsDir, limit, ".jsonl")
 	if len(files) == 0 {
 		return nil
 	}
@@ -870,7 +1205,10 @@ func scanClaudeJSONL(ctx context.Context, projectsDir string, branchCache map[st
 		if ctx.Err() != nil {
 			break
 		}
-		if item, ok := parseClaudeFile(f.path, f.modMs, f.size, branchCache, 6, maxLocalSnippetRunes); ok {
+		item, ok := cache.read(f, func() (model.AILocalAgentSession, bool) {
+			return parseClaudeFile(f.path, f.modMs, f.size, branchCache, 6, maxLocalSnippetRunes)
+		})
+		if ok {
 			out = append(out, item)
 		}
 	}
@@ -890,17 +1228,21 @@ func loadClaudeJSONLPreview(filePath string, maxCount int) []model.AILocalAgentM
 }
 
 func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]string, maxPreview, maxChars int) (model.AILocalAgentSession, bool) {
-	id := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
+	stem := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
+	id := stem
 	type usageRec struct {
 		in, out, cr, cw, at int64
 		model               string
 	}
 	var (
 		cwd, branch, title, first, lastModel string
+		autoTitle, summary                   string
+		forkHead, hasMessage                 bool
 		startedMs                            int64
 		updatedMs                            int64
 		usage                                localUsageTracker
 		variantOrder                         []string
+		contextStart                         int
 		seenTools                            = map[string]bool{}
 		models                               = map[string]bool{}
 		byMsg                                = map[string]usageRec{}
@@ -933,19 +1275,35 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 		}
 		rType, _ := row["type"].(string)
 		switch rType {
+		case "fork-context-ref":
+			// A fork can start with the parent's last reply and its usage.
+			forkHead = !hasMessage
 		case "system":
 			if row["subtype"] == "compact_boundary" {
 				usage.compact()
+				contextStart = len(variantOrder)
 			}
 		case "custom-title":
 			if v := cleanLocalSnippet(row["customTitle"], 100); v != "" {
 				title = v
 			}
+		case "ai-title":
+			if v := cleanLocalSnippet(row["aiTitle"], 100); v != "" {
+				autoTitle = v
+			}
+		case "summary":
+			if v := cleanLocalSnippet(row["summary"], 100); v != "" {
+				summary = v
+			}
 		case "assistant":
+			if forkHead {
+				return
+			}
 			msg, ok := row["message"].(map[string]any)
 			if !ok {
 				return
 			}
+			hasMessage = true
 			m, _ := msg["model"].(string)
 			m = strings.TrimSpace(m)
 			if m != "" && !strings.HasPrefix(m, "<") {
@@ -989,7 +1347,7 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 				}
 			}
 		default:
-			if isMeta, _ := row["isMeta"].(bool); isMeta {
+			if row["isMeta"] == true || row["isCompactSummary"] == true || row["toolUseResult"] != nil {
 				return
 			}
 			var userContent any
@@ -1001,6 +1359,8 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 				userContent = row["content"]
 			}
 			if userContent != nil {
+				forkHead = false
+				hasMessage = true
 				txt := extractAnyText(userContent)
 				if short := cleanLocalSnippet(txt, 100); short != "" {
 					usage.user(ts, lastModel)
@@ -1012,28 +1372,42 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 			}
 		}
 	})
-	if !valid {
+	if !valid || !hasMessage {
 		return model.AILocalAgentSession{}, false
 	}
-	if id == "" {
-		return model.AILocalAgentSession{}, false
+	// Claude writes the parent's sessionId into subagent logs. Keep each
+	// agent's own requests without letting a newer child hide its parent.
+	if filepath.Base(filepath.Dir(filePath)) == "subagents" || strings.HasPrefix(stem, "agent-") {
+		if id != stem {
+			id += "/" + stem
+		}
 	}
-	if title == "" || title == id {
-		title = first
-	}
-	if title == "" {
-		title = id
+	for _, candidate := range []string{title, autoTitle, summary, first} {
+		if candidate != "" && candidate != id && !localAgentUUIDRe.MatchString(candidate) {
+			title = candidate
+			break
+		}
 	}
 	if branch == "" && cwd != "" {
 		branch = readGitBranchReadOnly(cwd, branchCache)
 	}
-	for _, slot := range variantOrder {
+	// Streaming updates are deduplicated before accounting. Replay only
+	// the current epoch into live context, retaining lifetime costs/peaks.
+	var previousModel string
+	for i, slot := range variantOrder {
 		rec := byMsg[slot]
 		m := rec.model
 		if m == "" {
 			m = lastModel
 		}
+		if previousModel != m {
+			usage.recent = nil
+			previousModel = m
+		}
 		usage.record(rec.at, m, localTokenCount{input: rec.in, output: rec.out, cached: rec.cr, written: rec.cw}, rec.in+rec.cr+rec.cw)
+		if i+1 == contextStart {
+			usage.lastInput, usage.recent = 0, nil
+		}
 	}
 	// A copied log can be much newer than its last recorded interaction.
 	if updatedMs == 0 {
@@ -1064,8 +1438,8 @@ func parseClaudeFile(filePath string, modMs, size int64, branchCache map[string]
 
 // --- Gemini CLI (~/.gemini/tmp/*/chats/session-*.json) ---
 
-func scanGeminiCLIJSON(ctx context.Context, tmpDir string, branchCache map[string]string, limit int) []model.AILocalAgentSession {
-	files := collectRecentFiles(tmpDir, ".json", limit)
+func scanGeminiCLIJSON(ctx context.Context, tmpDir string, branchCache map[string]string, limit int, cache *localFileCache) []model.AILocalAgentSession {
+	files := collectRecentFiles(tmpDir, limit, ".json")
 	var out []model.AILocalAgentSession
 	for _, f := range files {
 		if ctx.Err() != nil {
@@ -1075,7 +1449,10 @@ func scanGeminiCLIJSON(ctx context.Context, tmpDir string, branchCache map[strin
 		if !strings.Contains(slashed, "/chats/") || !strings.HasPrefix(filepath.Base(f.path), "session-") {
 			continue
 		}
-		if item, ok := parseGeminiCLIFile(f.path, f.modMs, branchCache, 6, maxLocalSnippetRunes); ok {
+		item, ok := cache.read(f, func() (model.AILocalAgentSession, bool) {
+			return parseGeminiCLIFile(f.path, f.modMs, branchCache, 6, maxLocalSnippetRunes)
+		})
+		if ok {
 			out = append(out, item)
 		}
 	}
@@ -1197,10 +1574,11 @@ func parseGeminiCLIFile(filePath string, modMs int64, branchCache map[string]str
 type recentFile struct {
 	path  string
 	modMs int64
+	modNS int64
 	size  int64
 }
 
-func collectRecentFiles(root, ext string, limit int) []recentFile {
+func collectRecentFiles(root string, limit int, extensions ...string) []recentFile {
 	info, err := os.Stat(root)
 	if err != nil || !info.IsDir() {
 		return nil
@@ -1216,14 +1594,15 @@ func collectRecentFiles(root, ext string, limit int) []recentFile {
 			}
 			return nil
 		}
-		if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ext) {
+		name := strings.ToLower(d.Name())
+		if d.IsDir() || !slices.ContainsFunc(extensions, func(ext string) bool { return strings.HasSuffix(name, ext) }) {
 			return nil
 		}
 		fi, err := d.Info()
 		if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 {
 			return nil
 		}
-		out = append(out, recentFile{path: p, modMs: fi.ModTime().UnixMilli(), size: fi.Size()})
+		out = append(out, recentFile{path: p, modMs: fi.ModTime().UnixMilli(), modNS: fi.ModTime().UnixNano(), size: fi.Size()})
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].modMs > out[j].modMs })

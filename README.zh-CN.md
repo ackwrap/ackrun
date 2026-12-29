@@ -28,6 +28,7 @@
   <a href="#实时预览">实时预览</a> &middot;
   <a href="#安装">安装</a> &middot;
   <a href="#功能">功能</a> &middot;
+  <a href="#桌面版-ai-工作台">AI 工作台</a> &middot;
   <a href="#工作原理">工作原理</a> &middot;
   <a href="./usage/UsageGuide.zh-CN.md">使用说明</a> &middot;
   <a href="#文档">文档</a> &middot;
@@ -56,6 +57,9 @@ Ackwrap 把远程订阅与本地导入转换成经过校验的 sing-box 运行�
     <td width="33%" valign="top"><strong>🌐 路由与 DNS</strong><br><sub>Geo 资源、规则订阅、策略组、FakeIP、TUN 与流量泄漏保护。</sub></td>
     <td width="33%" valign="top"><strong>🖥️ 四平台支持</strong><br><sub>OpenWrt、Windows、Linux、macOS 原生打包与服务集成。</sub></td>
     <td width="33%" valign="top"><strong>🧠 内嵌核心</strong><br><sub>固定上游 sing-box 版本，叠加有序补丁与 VLESS 加密支持。</sub></td>
+  </tr>
+  <tr>
+    <td colspan="3"><strong>🤖 <a href="#桌面版-ai-工作台">桌面版 AI 工作台</a> · Beta</strong><br><sub>按 Git 分支追踪每条会话的 Token 用量，及时发现上下文即将用满的任务。无需启动 AI 网关。</sub></td>
   </tr>
 </table>
 
@@ -116,7 +120,27 @@ OpenWrt 安装包随 [GitHub Releases](https://github.com/ackwrap/ackrun/release
 | **运维** | 核心生命周期控制、WebSocket 事件、日志、连接、流量、诊断与更新检查。 |
 | **远程访问** | 内置应用 MCP 与 SSH MCP 端点，使用独立 Token，默认关闭。 |
 | **组网** | 可选 AckTier 节点、入网申请、ACL 策略审阅与签名发布。 |
+| **[AI 工作台](#桌面版-ai-工作台)** | 桌面端专属。分析本机 Agent 用量、监控与压缩上下文、整理会话，也可管理客户端、模型和本机 AI 网关。 |
 | **内嵌运行时** | [固定上游 sing-box 与 Ackwrap 补丁](core/README.md)，包含 VLESS 加密支持。 |
+
+## 桌面版 AI 工作台
+
+在 Windows、Linux 或 macOS 桌面端，打开 **AI 工作台 → 总览 → 扫描本机 Agents**。首次扫描即可查看当前用户的会话和用量，无需配置供应商、填写 API 密钥或启动 AI 网关。
+
+支持读取 **Codex、Claude Code、OpenCode、Cursor、Antigravity CLI、Gemini CLI 和 Grok Build** 的本机记录。可用的用量和上下文数据取决于各客户端记录的内容。
+
+| 想了解什么 | 在哪里查看 |
+|---|---|
+| 哪个项目最耗 Token？ | 在 **用量统计** 选择时间范围，按 Agent、项目、Git 分支、模型或日期查看，再点进具体会话。费用仅按已知价格估算。 |
+| 哪些会话快用满上下文了？ | 在 **会话监控** 查看上下文占比、剩余容量和每轮增长。可开启记录变化提醒，自定义阈值。 |
+| 哪些记录值得整理？ | 在 **整理建议** 查看大输入、重复工具调用、长期闲置和大文件的判断依据。可暂缓或归档，原会话和历史用量保留。 |
+| 如何找回之前的任务？ | 在 **会话** 按标题、项目、分支或模型搜索，预览对话并定位原始记录。 |
+
+**原生上下文压缩** 由原客户端执行。工作台会自动查找 Codex 和 OpenCode 的本机服务。对支持的会话，可手动压缩，也可开启自动压缩，在上下文占比达到设定阈值且会话空闲时执行。Claude Code 和 Antigravity CLI 支持手动压缩。压缩可能消耗模型额度，并用摘要替换部分上下文。
+
+**客户端与模型管理** 支持查看已安装客户端的当前模型、从项目目录启动终端、按项目分配 MCP 服务和技能。还可导入支持的本机账号，拉取供应商模型、同步参考价格，或发现本机 Ollama 和 LM Studio 的模型。需要统一转发请求时，可启用本机 AI 网关，配置模型路由、故障回退和预算提醒。
+
+> 本机扫描只读原始记录，不上传对话。安装版在本机缓存标题、路径、模型和用量，再次打开时直接显示。标题可能取自首条提问。选择 **关闭索引** 可清除缓存，原始记录不受影响。
 
 ## 安装
 

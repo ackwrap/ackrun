@@ -393,7 +393,6 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
                             _updateState(() => _resourceQuery = s),
                         style: Theme.of(context).textTheme.bodySmall,
                         decoration: InputDecoration(
-                          contentPadding: _aiFieldPadding,
                           hintText: strings.aiResourceSearch,
                           prefixIcon: const Icon(
                             Icons.search_rounded,

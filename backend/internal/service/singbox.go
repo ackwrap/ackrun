@@ -53,7 +53,9 @@ type SingboxService struct {
 	mu                   sync.Mutex
 	lifecycleMu          sync.Mutex
 	networkLifecycleMu   sync.Mutex
-	retryStartup         bool // lifecycleMu, a failed launch released its resources
+	retryStartup         bool        // lifecycleMu, a failed launch released its resources
+	exitRetry            *time.Timer // lifecycleMu, deferred daemon startup only
+	exitGuard            os.FileInfo // lifecycleMu, temporary guard from a racing cold start
 	stopping             bool
 	closing              atomic.Bool
 	embeddedCallUntil    atomic.Pointer[time.Time]
@@ -196,8 +198,7 @@ func (svc *SingboxService) prepareStartConfig() error {
 }
 
 func (svc *SingboxService) startAndSync(plan *coreLaunchConfig) (*model.ActionResponse, error) {
-	// All launch paths must check before Box.Start takes ownership. Once a
-	// TUN start has failed, we cannot prove that the library released it.
+	// All launch paths must check before Box.Start takes ownership.
 	if err := svc.waitForUpdateTUN(plan.network); err != nil {
 		return nil, err
 	}
@@ -341,6 +342,7 @@ func (svc *SingboxService) markStarted(response *model.ActionResponse) (*model.A
 			return err
 		}
 		svc.coreStartedAt = time.Now()
+		svc.cancelExitRetry()
 		logging.Info("core.start", "embedded sing-box is ready")
 		svc.realtime.Broadcast("core.status", map[string]any{
 			"status": "running",
@@ -360,8 +362,29 @@ func (svc *SingboxService) markStarted(response *model.ActionResponse) (*model.A
 func (svc *SingboxService) StartIfConfigured(autoStart bool) error {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	return svc.startIfConfiguredLocked(autoStart)
+}
+
+func (svc *SingboxService) startIfConfiguredLocked(autoStart bool) error {
+	if svc.closing.Load() {
+		return nil
+	}
 	if svc.IsRunning() {
 		return nil
+	}
+	start := func() error {
+		if err := svc.prepareStartConfig(); err != nil {
+			return err
+		}
+		_, err := svc.startAppliedCore()
+		if errors.Is(err, errAckTierExit) && !svc.IsRunning() {
+			svc.waitForAckTierExit(autoStart)
+			return nil
+		}
+		if err == nil && svc.runningTUN {
+			svc.watchAckTierExit(autoStart)
+		}
+		return err
 	}
 	intent, err := svc.readCoreRecoveryIntent()
 	if err != nil {
@@ -373,10 +396,7 @@ func (svc *SingboxService) StartIfConfigured(autoStart bool) error {
 		return nil
 	case recoverRunning:
 		logging.Info("core.recovery", "Ackwrap restores the applied inner core after restart")
-		if err := svc.prepareStartConfig(); err != nil {
-			return svc.reportEmbeddedFailure(err)
-		}
-		if _, err := svc.startAppliedCore(); err != nil {
+		if err := start(); err != nil {
 			return svc.reportEmbeddedFailure(fmt.Errorf("Recovering the embedded core failed: %w", err))
 		}
 		return nil
@@ -394,13 +414,7 @@ func (svc *SingboxService) StartIfConfigured(autoStart bool) error {
 			}
 			return svc.paths.ActiveConfigPath()
 		},
-		func() error {
-			if err := svc.prepareStartConfig(); err != nil {
-				return err
-			}
-			_, err := svc.startAppliedCore()
-			return err
-		},
+		start,
 	)
 	if err != nil {
 		return svc.reportEmbeddedFailure(err)
@@ -468,7 +482,26 @@ func (svc *SingboxService) start(plan *coreLaunchConfig) (*coreStartResult, erro
 	if err := svc.maintainLocalTrafficProtection(plan.runtimeData, false); err != nil {
 		return nil, svc.reportEmbeddedFailureLocked(err)
 	}
+	// A cold launch can race an independent system exit after preflight.
+	// Never transfer an existing guard or a device protection policy.
+	fresh := false
+	if svc.transitionGuard != nil && !svc.runningTUN && plan.network.ManagesRoutes && !plan.switchProtection &&
+		len(plan.network.DeviceSources) == 0 && len(plan.network.DeviceDNSCIDRs) == 0 {
+		_, statErr := os.Stat(svc.paths.CoreTransitionGuardPath())
+		fresh = os.IsNotExist(statErr)
+	}
 	started, err := svc.startEmbeddedLocked(plan, releaseEmbeddedLease)
+	if errors.Is(err, errAckTierExit) && svc.embeddedRun == nil {
+		if fresh {
+			svc.exitGuard, _ = os.Stat(svc.paths.CoreTransitionGuardPath())
+			if handoffErr := svc.releaseExitGuard(); handoffErr != nil {
+				logging.Error("core.auto_start", "Cannot hand over temporary TUN protection: %v", handoffErr)
+			}
+		}
+		svc.realtime.Broadcast("core.status", map[string]any{"status": "stopped", "pid": 0})
+		svc.broadcastRuntimeStatus(model.RuntimeStopped)
+		return nil, err
+	}
 	if err != nil {
 		return nil, svc.reportEmbeddedFailureLocked(err)
 	}
@@ -480,6 +513,12 @@ func (svc *SingboxService) checkCoreStartPermissions(plan *coreLaunchConfig) err
 		return nil
 	}
 	err := svc.embeddedCore.CheckTUNStartPermissions()
+	if err == nil && plan.network.ManagesRoutes {
+		err = checkAckTierExit()
+		if errors.Is(err, errAckTierExit) {
+			return err
+		}
+	}
 	if err == nil && plan.blockIPv6 {
 		if svc.ipv6Guard == nil {
 			return errors.New("IPv4-only TUN requires IPv6 protection")
@@ -522,6 +561,7 @@ func (svc *SingboxService) shouldActivateDNSMasqTakeover(tunState activeTUNState
 func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	svc.cancelExitRetry()
 	svc.recheckFailedStartup()
 	svc.retryStartup = false
 	if !svc.IsRunning() {
@@ -580,6 +620,7 @@ func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
 	meshErr := svc.SuspendAckTier()
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	svc.cancelExitRetry()
 	defer clearActiveMobileVPNSession(svc.mobileSession)
 	if !svc.IsRunning() {
 		return &model.ActionResponse{Success: true, Message: "service already stopped"}, errors.Join(meshErr, svc.closeMobileVPNTunnel())
@@ -1106,6 +1147,7 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 			AutoRedirectFallbackRuleIndex json.RawMessage            `json:"auto_redirect_iproute2_fallback_rule_index"`
 			AutoRedirectInputMark         json.RawMessage            `json:"auto_redirect_input_mark"`
 			AutoRedirectOutputMark        json.RawMessage            `json:"auto_redirect_output_mark"`
+			AutoRedirectResetMark         json.RawMessage            `json:"auto_redirect_reset_mark"`
 		} `json:"inbounds"`
 		Route struct {
 			Rules []map[string]json.RawMessage `json:"rules"`
@@ -1160,6 +1202,7 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 				{name: "auto_redirect_iproute2_fallback_rule_index", raw: inbound.AutoRedirectFallbackRuleIndex, want: defaultFallbackRuleIndex},
 				{name: "auto_redirect_input_mark", raw: inbound.AutoRedirectInputMark, want: defaultAutoRedirectInputMark},
 				{name: "auto_redirect_output_mark", raw: inbound.AutoRedirectOutputMark, want: defaultAutoRedirectMark},
+				{name: "auto_redirect_reset_mark", raw: inbound.AutoRedirectResetMark, want: defaultAutoRedirectResetMark},
 			}
 			for _, field := range identityFields {
 				value, present, parseErr := parseOptionalTUNUint(field.raw)

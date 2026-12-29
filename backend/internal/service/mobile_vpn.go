@@ -384,6 +384,7 @@ func (platform *mobilePlatform) NetworkInterfaces() ([]adapter.NetworkInterface,
 	return platform.monitor.interfaces(), nil
 }
 func (*mobilePlatform) UnderNetworkExtension() bool                       { return runtime.GOOS == "ios" }
+func (*mobilePlatform) UnderAppStore() bool                               { return false }
 func (*mobilePlatform) NetworkExtensionIncludeAllNetworks() bool          { return false }
 func (*mobilePlatform) ClearDNSCache()                                    {}
 func (*mobilePlatform) RequestPermissionForWIFIState() error              { return nil }

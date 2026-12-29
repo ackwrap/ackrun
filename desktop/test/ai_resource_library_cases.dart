@@ -191,7 +191,7 @@ void _resourceLibraryTests() {
           await tester.pumpAndSettle();
         }
 
-        await tap('tab-resources');
+        await _openAiTab(tester, 'resources');
         expect(find.text(strings.aiResourceEmpty), findsOneWidget);
         await tap('resource-mcp-settings');
         expect(mcpOpened, isTrue);
@@ -237,7 +237,7 @@ void _resourceLibraryTests() {
         );
         await cancel();
         expect(bodyText, 'updated');
-        await tap('tab-clients');
+        await _openAiTab(tester, 'clients');
         await tap('project-resources-project');
         await tap('resource-assign-sample');
         expect(key('resource-client-claude'), findsNothing);

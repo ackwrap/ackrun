@@ -37,9 +37,15 @@ extension _CliIntegrations on _AiWorkbenchPageState {
   Future<void> _refreshCliStatuses() async {
     final revision = ++_cliRevision;
     try {
-      final statuses = await _integrator.inspectAll(gatewayPort: _runningPort);
+      final (statuses, grok) = await _integrator.inspectWorkbench(
+        gatewayPort: _runningPort,
+        native: _environment == 'native',
+      );
       if (!mounted || revision != _cliRevision) return;
-      _updateState(() => _setCliStatuses(statuses));
+      _updateState(() {
+        _grok = grok;
+        _setCliStatuses(statuses);
+      });
     } on Exception {
       if (!mounted || revision != _cliRevision) return;
       _updateState(() => _environmentError = strings.aiEnvironmentFailed);
@@ -449,12 +455,32 @@ extension _CliIntegrations on _AiWorkbenchPageState {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          if (_cliStatuses.isEmpty) Text(strings.aiNoLocalClients),
-          for (final status in _cliStatuses) _cliStatusCard(status, t),
+          if (_cliStatuses.isEmpty && !_grokInstalled)
+            Text(strings.aiNoLocalClients),
+          if (_cliStatuses.isNotEmpty)
+            AdvancedToolGrid(
+              children: [
+                for (final status in _cliStatuses) _cliStatusCard(status, t),
+              ],
+            ),
+          if (_grokInstalled) _grokSummary(),
         ],
       ),
     );
   }
+
+  Widget _grokSummary() => Wrap(
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: 10,
+    children: [
+      const AckwrapTableText('Grok Build', strong: true),
+      if (_grok case final info?) ...[
+        if (info.model.isNotEmpty) Text(info.model),
+        if (info.effort.isNotEmpty) Text(_effortLabel(info.effort)),
+      ],
+      _tag(context, strings.aiGrokLocal),
+    ],
+  );
 
   Widget _overviewClientsCard() {
     final t = AckwrapTokens.of(context);
@@ -515,8 +541,30 @@ extension _CliIntegrations on _AiWorkbenchPageState {
           (strings.aiCliEffort, 14),
           (strings.aiStatus, 22),
         ],
-        rowCount: _cliStatuses.length,
+        rowCount: _cliStatuses.length + (_grokInstalled ? 1 : 0),
         cells: (context, i) {
+          if (i == _cliStatuses.length) {
+            final grok = _grok!;
+            return [
+              Row(
+                spacing: 8,
+                children: [
+                  Icon(Icons.circle, size: 8, color: t.tertiary),
+                  const Expanded(
+                    child: AckwrapTableText('Grok Build', strong: true),
+                  ),
+                ],
+              ),
+              AckwrapTableText(grok.model.isEmpty ? '—' : grok.model),
+              AckwrapTableText(
+                grok.effort.isEmpty ? '—' : _effortLabel(grok.effort),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: _tag(context, strings.aiGrokLocal),
+              ),
+            ];
+          }
           final status = _cliStatuses[i];
           return [
             client(status),
@@ -531,6 +579,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
           ];
         },
         compactRow: (context, i) {
+          if (i == _cliStatuses.length) return _grokSummary();
           final status = _cliStatuses[i];
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),

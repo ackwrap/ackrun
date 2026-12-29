@@ -152,7 +152,7 @@ func TestReadActiveTUNStateWarnsForIPv4OnlyTUN(t *testing.T) {
 
 func TestReadActiveTUNStateAcceptsDefaultCleanupIdentity(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.json")
-	data := []byte(`{"inbounds":[{"type":"tun","address":["172.254.0.1/30","fdfe:dcba:9876::1/126"],"auto_route":true,"auto_redirect":true,"iproute2_table_index":2022,"iproute2_rule_index":9000,"auto_redirect_iproute2_fallback_rule_index":32768,"auto_redirect_input_mark":"0x2023","auto_redirect_output_mark":"0x2024"}]}`)
+	data := []byte(`{"inbounds":[{"type":"tun","address":["172.254.0.1/30","fdfe:dcba:9876::1/126"],"auto_route":true,"auto_redirect":true,"iproute2_table_index":2022,"iproute2_rule_index":9000,"auto_redirect_iproute2_fallback_rule_index":32768,"auto_redirect_input_mark":"0x2023","auto_redirect_output_mark":"0x2024","auto_redirect_reset_mark":"0x2025"}]}`)
 	if err := os.WriteFile(configPath, data, 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -182,6 +182,7 @@ func TestValidateLinuxTUNCompatibilityRejectsUnsafeShapes(t *testing.T) {
 		{name: "custom fallback", config: `{"inbounds":[{"type":"tun","address":["172.254.0.1/30"],"auto_redirect":true,"auto_redirect_iproute2_fallback_rule_index":32769}]}`, want: "cleanup identity mismatch"},
 		{name: "custom input mark", config: `{"inbounds":[{"type":"tun","address":["172.254.0.1/30"],"auto_redirect":true,"auto_redirect_input_mark":"0x3030"}]}`, want: "cleanup identity mismatch"},
 		{name: "custom output mark", config: `{"inbounds":[{"type":"tun","address":["172.254.0.1/30"],"auto_redirect":true,"auto_redirect_output_mark":"0x3031"}]}`, want: "cleanup identity mismatch"},
+		{name: "custom reset mark", config: `{"inbounds":[{"type":"tun","address":["172.254.0.1/30"],"auto_redirect":true,"auto_redirect_reset_mark":"0x2026"}]}`, want: "cleanup identity mismatch"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

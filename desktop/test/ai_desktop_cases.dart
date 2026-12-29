@@ -118,8 +118,7 @@ void _desktopOperationsTests() {
     }
 
     await connect(true);
-    await tester.tap(find.byKey(const ValueKey('ai-tab-models')));
-    await tester.pumpAndSettle();
+    await _openAiTab(tester, 'models');
     final favorite = find.byKey(const ValueKey('ai-favorite-p:one'));
     await tester.ensureVisible(favorite);
     await tester.pumpAndSettle();
@@ -319,7 +318,7 @@ void _desktopOperationsTests() {
         await tester.pumpAndSettle();
       }
 
-      await tap('ai-tab-settings');
+      await _openAiTab(tester, 'settings');
       await tap('ai-alert-budget');
       expect(alerts['budget'], true);
       await tap('ai-alert-system');

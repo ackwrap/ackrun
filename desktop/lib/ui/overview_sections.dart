@@ -2,6 +2,12 @@ part of 'overview_page.dart';
 
 const _dashboardPanelMinHeight = 220.0;
 
+double _listHeight(BuildContext context, double base) {
+  final size = MediaQuery.sizeOf(context);
+  if (size.width < 1600 || SystemVpnScope.maybeOf(context) != null) return base;
+  return base + (size.height - 960).clamp(0, 420);
+}
+
 class _DashboardSections extends StatefulWidget {
   const _DashboardSections({required this.session, required this.probe});
 

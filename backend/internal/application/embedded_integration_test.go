@@ -25,7 +25,7 @@ import (
 )
 
 func TestEmbeddedApplicationLifecycle(t *testing.T) {
-	const coreVersion = "1.14.7"
+	const coreVersion = "1.14.12"
 	dataDir := t.TempDir()
 	t.Setenv("ACKWRAP_DATA_DIR", dataDir)
 	legacyDir := filepath.Join(dataDir, "unusable-legacy-bin")

@@ -82,16 +82,22 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
   List<Widget> _localNotices() => [
     if (_localServer)
       AckwrapNotice(message: strings.aiLocalServerHint)
-    else if (_localReport.program == null)
+    else if (_localSessionsEnabled && _localReport.program == null)
       AckwrapNotice(message: strings.aiLocalFallback),
+    if (!_localServer && _localReportReady && _localReport.savedAt != null)
+      Text(
+        '${strings.aiLocalIndexTime} · ${_localStamp(_localReport.savedAt!)}',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
     if (_localError != null)
       AckwrapNotice(message: _localError!, isError: true),
     if (_localScanning) ...[
       const LinearProgressIndicator(),
       Text(strings.aiLocalScanBusy),
     ],
-    if (!_localReportReady ||
-        (_tab != _Tab.overview && (_localServer || _localScanning)))
+    if (_localSessionsEnabled &&
+        (!_localReportReady ||
+            (_tab != _Tab.overview && (_localServer || _localScanning))))
       Wrap(
         spacing: 8,
         runSpacing: 6,
@@ -128,6 +134,7 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
         _insights = LocalInsights.analyze(_localSessionsItems, next);
         if (_localError == strings.aiLocalPrefFailed) _localError = null;
       });
+      _syncMonitor(fresh: false);
     } catch (_) {
       if (mounted && stamp == _localGeneration) {
         _updateState(() => _localError = strings.aiLocalPrefFailed);
@@ -445,7 +452,11 @@ extension _AiLocalInsightsView on _AiWorkbenchPageState {
     );
     if (next != null && mounted && _localSessionsEnabled) {
       await _saveLocalPreferences(
-        LocalPreferences(policy: next, marks: _localPrefs.marks),
+        LocalPreferences(
+          policy: next,
+          marks: _localPrefs.marks,
+          monitor: _localPrefs.monitor,
+        ),
       );
     }
   }

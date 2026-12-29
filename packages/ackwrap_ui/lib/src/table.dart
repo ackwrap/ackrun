@@ -270,9 +270,9 @@ class AckwrapTable extends StatelessWidget {
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          minHeight: heading
-              ? AckwrapTokens.tableHeaderHeight
-              : minimumRowHeight,
+          minHeight:
+              (heading ? AckwrapTokens.tableHeaderHeight : minimumRowHeight) +
+              2 * AckwrapTokens.of(context).extraVerticalPadding,
         ),
         child: pin == null
             ? Padding(

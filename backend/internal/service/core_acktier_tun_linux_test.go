@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,230 @@ import (
 	"github.com/ackwrap/ackrun/internal/acktier"
 	"github.com/ackwrap/ackrun/internal/paths"
 )
+
+func TestAckTierExitRule(t *testing.T) {
+	for line, want := range map[string]bool{
+		"10522: not from all fwmark 0x40000/0x40000 unreachable proto bgp":  true,
+		"10522: not from all fwmark 0x40000/0x40000 unreachable proto 186":  true,
+		"10522: not from all fwmark 0x40000/0x40000 unreachable":            true,
+		"10522: not from all fwmark 0x40000/0x40000 unreachable proto 99":   false,
+		"10522: from all fwmark 0x40000/0x40000 unreachable proto bgp":      false,
+		"10522: not from all fwmark 0x40000/0x40000 lookup 52390 proto bgp": false,
+		"10520: not from all fwmark 0x40000/0x40000 lookup 52390 proto bgp": false,
+	} {
+		if parseIPRuleSnapshot(line).ackTierExit() != want {
+			t.Errorf("wrong exit classification: %s", line)
+		}
+	}
+}
+
+type exitDuringTUNStart struct {
+	*embeddedLibraryInstance
+	before func()
+}
+
+func (in *exitDuringTUNStart) Start() error {
+	in.before()
+	return in.embeddedLibraryInstance.Start()
+}
+
+func TestAckTierExitStartup(t *testing.T) {
+	if os.Getenv("ACKWRAP_ACKTIER_TUN_TEST") != "1" {
+		t.Skip("requires a disposable Linux network namespace")
+	}
+	self, err := os.Readlink("/proc/self/ns/net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := os.Readlink("/proc/1/ns/net")
+	if err != nil || self == host {
+		t.Fatal("refusing to alter the host network namespace")
+	}
+	flush := flushSystemDNS
+	flushSystemDNS = func() error { return nil }
+	t.Cleanup(func() { flushSystemDNS = flush })
+	ip := func(args string) {
+		t.Helper()
+		if result, err := exec.Command("ip", strings.Fields(args)...).CombinedOutput(); err != nil {
+			t.Fatalf("ip %s: %v %s", args, err, result)
+		}
+	}
+	ip("link set lo up")
+	ip("link add uplink type dummy")
+	t.Cleanup(func() { ip("link del uplink") })
+	ip("addr add 192.0.2.1/24 dev uplink")
+	ip("link set uplink up")
+	ip("route add default via 192.0.2.254")
+	ip("link add acktier0 type dummy")
+	t.Cleanup(func() { ip("link del acktier0") })
+	ip("link set acktier0 up")
+	ip("route add 100.64.0.0/10 dev acktier0 table 52390")
+	ip("rule add pref 10520 not fwmark 0x40000/0x40000 lookup 52390 protocol 186")
+	t.Cleanup(func() { ip("rule del pref 10520") })
+	ip("rule add pref 10521 fwmark 0x40000/0x40000 lookup main protocol 186")
+	t.Cleanup(func() { ip("rule del pref 10521") })
+	const guard = "rule add pref 10522 not fwmark 0x40000/0x40000 unreachable protocol 186"
+	ip(guard)
+	ip("-6 " + guard)
+	ip("route add default dev acktier0 table 52390 proto 186")
+	t.Run("mixed-only", func(t *testing.T) {
+		const mixed = `{"log":{"disabled":true},"inbounds":[{"type":"mixed","listen":"127.0.0.1","listen_port":38886}],"outbounds":[{"type":"direct"}]}`
+		svc := newEmbeddedServiceFixture(t, mixed, NewEmbeddedCore())
+		if err := svc.PreserveSelectedCoreConfig(); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.StartIfConfigured(true); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, port := svc.embeddedRuntimeStatus(); port != 38886 {
+			t.Fatal("non-routing proxy was deferred")
+		}
+		if _, err := svc.Stop(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	const config = `{"log":{"disabled":true},"inbounds":[
+		{"type":"tun","tag":"tun-in","interface_name":"tun0","address":["198.51.100.1/30"],"auto_route":true,"auto_redirect":true,"strict_route":true,"stack":"system","dns_mode":"disabled"},
+		{"type":"mixed","tag":"mixed-in","listen":"127.0.0.1","listen_port":38885}],
+		"outbounds":[{"type":"direct","tag":"direct"}],"route":{"auto_detect_interface":true,"final":"direct"}}`
+	svc := newEmbeddedServiceFixture(t, config, NewEmbeddedCore())
+	svc.transitionGuard = newCoreTransitionGuard(svc.paths)
+	t.Cleanup(func() { _, _ = svc.Shutdown() })
+	if err := svc.PreserveSelectedCoreConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.StartIfConfigured(true); err != nil || svc.IsRunning() {
+		t.Fatalf("should wait for the exit: %v", err)
+	}
+	if _, err := svc.Start(); !errors.Is(err, errAckTierExit) {
+		t.Fatalf("manual start should explain the conflict: %v", err)
+	}
+	if err := exec.Command("nft", "list", "table", "inet", transitionGuardTable).Run(); err == nil {
+		t.Fatal("waiting for the exit blocked the existing connection")
+	}
+	if err := checkAckTierExit(); !errors.Is(err, errAckTierExit) {
+		t.Fatal("external exit protection was lost")
+	}
+	ip("route del default table 52390")
+	ip("rule del pref 10522")
+	if err := checkAckTierExit(); !errors.Is(err, errAckTierExit) {
+		t.Fatal("IPv6 exit protection ignored")
+	}
+	ip("-6 rule del pref 10522")
+	wait := func(svc *SingboxService, running bool) {
+		t.Helper()
+		deadline := time.Now().Add(12 * time.Second)
+		for {
+			status, _, port := svc.embeddedRuntimeStatus()
+			if running && port == 38885 || !running && !svc.IsRunning() {
+				return
+			}
+			if time.Now().After(deadline) {
+				svc.mu.Lock()
+				defer svc.mu.Unlock()
+				t.Fatalf("automatic handover failed: %s %s", status, svc.lastError)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	wait(svc, true)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "recovered")
+	}))
+	defer server.Close()
+	proxy := &url.URL{Scheme: "http", Host: "127.0.0.1:38885"}
+	c := http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxy)}, Timeout: 3 * time.Second}
+	defer c.CloseIdleConnections()
+	resp, err := c.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if body, err := io.ReadAll(resp.Body); err != nil || string(body) != "recovered" {
+		t.Fatalf("proxy exchange failed: %v %q", err, body)
+	}
+	// Reverse order: the standalone daemon finishes after Ackwrap.
+	ip(guard)
+	ip("-6 " + guard)
+	if ackTierExitReady() {
+		t.Fatal("kill switch alone should not stop a working proxy")
+	}
+	before, err := net.InterfaceByName("tun0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Restart(); !errors.Is(err, errAckTierExit) {
+		t.Fatalf("restart should reject the competing exit before stopping TUN: %v", err)
+	}
+	if after, err := net.InterfaceByName("tun0"); err != nil || after.Index != before.Index || !svc.IsRunning() {
+		t.Fatal("rejected restart disrupted the active TUN")
+	}
+	if exec.Command("nft", "list", "table", "inet", transitionGuardTable).Run() == nil {
+		t.Fatal("rejected restart armed the transition guard")
+	}
+	ip("route add default dev acktier0 table 52390 proto 186")
+	if !ackTierExitReady() {
+		t.Fatal("AckTier exit not recognized")
+	}
+	wait(svc, false)
+	if _, err := svc.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	ip("route del default table 52390")
+	ip("rule del pref 10522")
+	ip("-6 rule del pref 10522")
+	if svc.exitRetry != nil || svc.IsRunning() {
+		t.Fatal("manual stop did not cancel automatic recovery")
+	}
+	if out, err := exec.Command("ip", "rule", "show").Output(); err != nil || !strings.Contains(string(out), "lookup 52390") {
+		t.Fatal("mesh route policy was removed")
+	}
+
+	// Race: the external exit appears after taking the routing baseline
+	// but before sing-tun asks Linux to validate its nexthop.
+	activate := sync.OnceFunc(func() {
+		ip(guard)
+		ip("-6 " + guard)
+	})
+	racing := newEmbeddedServiceFixture(t, config, embeddedCoreFixture{
+		newInstance: func(data []byte) (EmbeddedCoreInstance, error) {
+			instance, err := NewEmbeddedCore().New(t.Context(), data, nil)
+			if err != nil {
+				return nil, err
+			}
+			return &exitDuringTUNStart{instance.(*embeddedLibraryInstance), activate}, nil
+		},
+	})
+	racing.transitionGuard = newCoreTransitionGuard(racing.paths)
+	t.Cleanup(func() { _, _ = racing.Shutdown() })
+	if err := racing.PreserveSelectedCoreConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if err := racing.StartIfConfigured(true); err != nil || racing.IsRunning() {
+		t.Fatalf("overlapping startup did not defer: %v", err)
+	}
+	protected := func() bool {
+		return exec.Command("nft", "list", "table", "inet", transitionGuardTable).Run() == nil
+	}
+	if !protected() {
+		t.Fatal("temporary guard removed before the exit route was installed")
+	}
+	ip("route add default dev acktier0 table 52390 proto 186")
+	deadline := time.Now().Add(8 * time.Second)
+	for protected() && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !ackTierExitReady() || protected() {
+		t.Fatal("overlapping startup blocked the external exit")
+	}
+	ip("route del default table 52390")
+	ip("rule del pref 10522")
+	ip("-6 rule del pref 10522")
+	wait(racing, true)
+	if _, err := racing.Stop(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // Run with ACKWRAP_ACKTIER_TUN_TEST=1 in a disposable Linux network namespace.
 func TestAckTierIndependentTUNRestart(t *testing.T) {

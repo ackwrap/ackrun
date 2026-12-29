@@ -14,10 +14,20 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
-func TestLocalAgentReport(t *testing.T) {
+func localAgentTestHome(t *testing.T) string {
+	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	for _, key := range []string{"HOME", "USERPROFILE", "XDG_CACHE_HOME", "LocalAppData", "APPDATA"} {
+		t.Setenv(key, home)
+	}
+	for _, key := range []string{"XDG_CONFIG_HOME", "CURSOR_DATA_DIR", "CURSOR_CONFIG_DIR", "CLAUDE_CONFIG_DIR", "GROK_HOME"} {
+		t.Setenv(key, "")
+	}
+	return home
+}
+
+func TestLocalAgentReport(t *testing.T) {
+	home := localAgentTestHome(t)
 	dir := filepath.Join(home, ".codex", "sessions")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -41,7 +51,7 @@ func TestLocalAgentReport(t *testing.T) {
 		`{"timestamp":"2026-10-02T08:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"model_context_window":100,"total_token_usage":{"input_tokens":190,"cached_input_tokens":50,"output_tokens":24},"last_token_usage":{"input_tokens":90,"output_tokens":4}}}}`,
 	}, "\n"))
 	var buf bytes.Buffer
-	if err := WriteLocalAgentReport(&buf, nil); err != nil {
+	if err := WriteLocalAgentReport(&buf, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(buf.String(), "not exported") || strings.Contains(buf.String(), "preview_messages") {
@@ -73,12 +83,67 @@ func TestLocalAgentReport(t *testing.T) {
 		path := s.FilePath
 		req, _ := json.Marshal(map[string]string{"id": "long", "path": path})
 		buf.Reset()
-		if err := WriteLocalAgentReport(&buf, bytes.NewReader(req)); err != nil || !strings.Contains(buf.String(), "First question") {
+		if err := WriteLocalAgentReport(&buf, bytes.NewReader(req), false); err != nil || !strings.Contains(buf.String(), "First question") {
 			t.Fatalf("preview: %v", err)
 		}
 		return
 	}
 	t.Fatal("missing large session")
+}
+
+func TestLocalAgentCachedReport(t *testing.T) {
+	home := localAgentTestHome(t)
+	dir := filepath.Join(home, ".codex", "sessions")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "test.jsonl")
+	write := func(id string) {
+		body := `{"type":"session_meta","payload":{"id":"` + id + `"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"text":"private-preview"}]}}`
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(cached bool, want string) {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := WriteLocalAgentReport(&buf, nil, cached); err != nil {
+			t.Fatal(err)
+		}
+		var data struct {
+			Sessions []model.AILocalAgentSession
+			Saved    bool
+			SavedAt  int64 `json:"saved_at"`
+		}
+		if json.Unmarshal(buf.Bytes(), &data) != nil || (!cached && !data.Saved) || (cached && data.SavedAt <= 0) ||
+			strings.Contains(buf.String(), "private-preview") || data.Sessions == nil {
+			t.Fatal("invalid metadata report")
+		}
+		if want == "" && len(data.Sessions) != 0 || want != "" && (len(data.Sessions) != 1 || data.Sessions[0].SessionID != want) {
+			t.Fatalf("unexpected sessions, expected %q", want)
+		}
+	}
+	write("one")
+	if WriteLocalAgentReport(&bytes.Buffer{}, nil, true) == nil {
+		t.Fatal("cache read must not initiate a scan")
+	}
+	read(false, "one")
+	write("updated")
+	read(true, "one")
+	read(false, "updated")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	read(true, "updated")
+	read(false, "")
+	read(true, "")
+
+	cache := &localFileCache{byPath: map[string]model.AILocalAgentSession{path: {FileBytes: 10}}, modified: map[string]int64{path: 42}}
+	cache.read(recentFile{path: path, size: 10, modNS: 42}, func() (model.AILocalAgentSession, bool) {
+		t.Fatal("unchanged file was reparsed")
+		return model.AILocalAgentSession{}, false
+	})
 }
 
 func TestLocalAgentResetAndStreaming(t *testing.T) {
@@ -108,6 +173,33 @@ func TestLocalAgentResetAndStreaming(t *testing.T) {
 	a, ok := parseClaudeFile(path, 1, 1, nil, 2, 200)
 	if !ok || !a.Partial || a.OutputTokens != 6 || a.InputTokens != 120 {
 		t.Fatalf("streaming: %+v", a)
+	}
+}
+
+func TestLocalAgentClaudeContextBoundary(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.jsonl")
+	read := func(tail string) model.AILocalAgentSession {
+		t.Helper()
+		data := `{"type":"user","sessionId":"root","message":{"content":"test"}}
+{"type":"assistant","message":{"id":"m1","model":"claude-opus-4","usage":{"input_tokens":88000,"output_tokens":3}}}
+{"type":"assistant","message":{"id":"m1","model":"claude-opus-4","usage":{"input_tokens":88000,"output_tokens":5}}}
+{"type":"system","subtype":"compact_boundary"}
+{"type":"user","isCompactSummary":true,"message":{"content":"summary"}}
+` + tail
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, ok := parseClaudeFile(path, 1, int64(len(data)), nil, 0, 100)
+		if !ok || s.PeakInput != 88000 || s.OutputTokens != 5 || !s.CostKnown || s.Turns != 1 || s.Compactions != 1 {
+			t.Fatalf("lost historical usage: %+v", s)
+		}
+		return s
+	}
+	if s := read(""); s.LastInput != 0 || len(s.RecentInputs) != 0 || s.InputTokens != 88000 {
+		t.Fatalf("stale context after compaction: %+v", s)
+	}
+	if s := read(`{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":40,"cache_read_input_tokens":15}}}`); s.LastInput != 55 || len(s.RecentInputs) != 1 || s.InputTokens != 88040 {
+		t.Fatalf("history leaked into new context: %+v", s)
 	}
 }
 

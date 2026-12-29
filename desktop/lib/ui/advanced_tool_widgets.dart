@@ -21,10 +21,62 @@ class AdvancedToolScroll extends StatelessWidget {
         WorkspacePageInsets.maybeOf(context) ??
         WorkspacePageInsets.forWidth(MediaQuery.sizeOf(context).width),
     child: Column(
-      spacing: 13,
+      spacing: switch (AckwrapTokens.of(context).density) {
+        AckwrapDensity.standard => 16,
+        AckwrapDensity.comfortable => 20,
+        _ => 13,
+      },
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
     ),
+  );
+}
+
+/// Preserve reading order and let long titles and actions wrap naturally.
+/// Use the available card width, not the physical monitor resolution.
+class AdvancedToolGrid extends StatelessWidget {
+  const AdvancedToolGrid({
+    super.key,
+    required this.children,
+    this.spacing = 12,
+  });
+
+  final List<Widget> children;
+  final double spacing;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final wide =
+          children.length > 1 &&
+          box.maxWidth >= MediaQuery.textScalerOf(context).scale(1680);
+      return Column(
+        spacing: spacing,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: !wide
+            ? children
+            : [
+                for (var i = 0; i < children.length; i += 2)
+                  Table(
+                    columnWidths: {1: FixedColumnWidth(spacing)},
+                    defaultVerticalAlignment:
+                        TableCellVerticalAlignment.intrinsicHeight,
+                    children: [
+                      TableRow(
+                        children: [
+                          children[i],
+                          const SizedBox.shrink(),
+                          if (i + 1 < children.length)
+                            children[i + 1]
+                          else
+                            const SizedBox.shrink(),
+                        ],
+                      ),
+                    ],
+                  ),
+              ],
+      );
+    },
   );
 }
 
@@ -44,8 +96,7 @@ class AdvancedToolSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
+    return AckwrapCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

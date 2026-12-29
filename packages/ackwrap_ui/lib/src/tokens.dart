@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-enum AckwrapDensity { compact, touch, mobile }
+enum AckwrapDensity { compact, touch, mobile, standard, comfortable }
 
 /// Native counterpart of frontend/src/styles/{tokens,theme,global}.css.
 /// Numbers here are logical pixels, corresponding to CSS px at browser zoom 100%.
@@ -20,7 +20,8 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   final bool glass;
   final AckwrapDensity density;
   bool get dark => brightness == Brightness.dark;
-  bool get compact => density == AckwrapDensity.compact;
+  // Desktop variants share typography and pointer-sized hit targets.
+  bool get compact => !mobile && density != AckwrapDensity.touch;
   bool get mobile => density == AckwrapDensity.mobile;
   Color _color(int night, int day) => Color(dark ? night : day);
 
@@ -39,7 +40,16 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   AckwrapTokens lerp(AckwrapTokens? other, double t) =>
       t < .5 ? this : other ?? this;
 
+  double get extraVerticalPadding => switch (density) {
+    AckwrapDensity.standard => 2,
+    AckwrapDensity.comfortable => 4,
+    _ => 0,
+  };
+
   double controlHeight(double compactHeight) {
+    if (compact && compactHeight >= 26 && compactHeight < 48) {
+      return (compactHeight + 2 * extraVerticalPadding).clamp(0, 48);
+    }
     if (compact || compactHeight >= 48) return compactHeight;
     if (!mobile) return 48;
     if (compactHeight <= 22) return compactHeight;

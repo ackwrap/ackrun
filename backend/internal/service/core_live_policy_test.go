@@ -172,7 +172,7 @@ func TestLivePolicyTracksDeviceFlows(t *testing.T) {
 	core := svc.embeddedRun.instance.(*embeddedLibraryInstance)
 	router := singservice.FromContext[adapter.Router](core.ctx)
 	src := netip.MustParseAddrPort("192.0.2.22:0")
-	verdict := adapter.JudgeFlow(router, "tun-in", "tun", 1, src, netip.MustParseAddrPort("198.51.100.3:0"), nil)
+	verdict := adapter.JudgeFlow(router, adapter.InboundContext{Inbound: "tun-in", InboundType: "tun"}, 1, src, netip.MustParseAddrPort("198.51.100.3:0"), nil)
 	if verdict.Action != tun.ActionFlow || verdict.NewTracker == nil {
 		t.Fatalf("missing ICMP tracker: %v", verdict.Action)
 	}
@@ -496,7 +496,7 @@ func TestLivePolicyBypassReentrantClose(t *testing.T) {
 	core := svc.embeddedRun.instance.(*embeddedLibraryInstance)
 	router := singservice.FromContext[adapter.Router](core.ctx)
 	judge := func() tun.FlowVerdict {
-		verdict := adapter.JudgeFlow(router, "tun-in", "tun", 1, netip.MustParseAddrPort("192.0.2.1:0"), netip.MustParseAddrPort("198.51.100.2:0"), nil)
+		verdict := adapter.JudgeFlow(router, adapter.InboundContext{Inbound: "tun-in", InboundType: "tun"}, 1, netip.MustParseAddrPort("192.0.2.1:0"), netip.MustParseAddrPort("198.51.100.2:0"), nil)
 		if verdict.Action != tun.ActionBypass || verdict.NewTracker == nil {
 			t.Fatal("missing bypass tracker")
 		}
