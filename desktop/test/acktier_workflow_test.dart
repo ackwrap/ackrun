@@ -846,6 +846,11 @@ void main() {
           page.capabilities,
           isNot(contains(tier.NodeCapability.exitNode)),
         );
+        expect(
+          page.capabilities,
+          isNot(contains(tier.NodeCapability.icmpSimulation)),
+        );
+        expect(find.byKey(const ValueKey('icmp-simulation')), findsNothing);
         expect(page.onSetExitNode, isNull);
         expect(page.status!['selfName'], 'host-alias');
         expect(page.showExitInfo, isFalse);
@@ -1673,6 +1678,7 @@ class _Fixture {
             'aclDroppedIn': 12,
             'aclDroppedOut': 5,
             'tunName': 'acktier',
+            'icmpSimulation': {'enabled': true, 'minMs': 15, 'maxMs': 25},
             'exitNode': '10.77.0.3',
             'selfIsExitNode': true,
             'exitNodeWarning': 'fixture-exit-warning',

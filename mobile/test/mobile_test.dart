@@ -1797,6 +1797,7 @@ void main() {
                 'selfNodePublicKey': 'ab' * 32,
                 'ipv4': '10.77.0.8',
                 'tunName': 'acktier0',
+                'icmpSimulation': {'enabled': true, 'minMs': 15, 'maxMs': 25},
                 'peers': <Object?>[],
               },
           },
@@ -1947,6 +1948,12 @@ void main() {
       // Ordinary member: compact single-row header, no overflow, policy tab hidden.
       expect(find.byKey(const ValueKey('acktier-tab-policy')), findsNothing);
       expect(tester.takeException(), isNull);
+
+      final peersTab = find.byKey(const ValueKey('acktier-tab-peers'));
+      await Scrollable.ensureVisible(tester.element(peersTab));
+      await tester.tap(peersTab);
+      await waitFor(find.text('节点与路径状态'));
+      expect(find.byKey(const ValueKey('icmp-simulation')), findsNothing);
 
       // Pair as trusted signer in Config tab -> Policy tab dynamically appears.
       final configTab = find.byKey(const ValueKey('acktier-tab-config'));
