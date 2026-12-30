@@ -392,6 +392,16 @@ func TestNodeServerBypassTargetsSeparatesDomainsAndIPs(t *testing.T) {
 	}
 }
 
+func TestNodeServerBypassTargetsTsubasa(t *testing.T) {
+	domains, ips := nodeServerBypassTargets([]model.Node{{
+		Type: "tsubasa", Server: "node.example.com",
+		RawJSON: `{"type":"tsubasa","server":"node.example.com","server_port":443,"servers":["backup.example.com:443","[2001:db8::10]:443"],"also":["192.0.2.10","[2001:db8::10]:8443"]}`,
+	}})
+	if strings.Join(domains, ",") != "node.example.com,backup.example.com" || strings.Join(ips, ",") != "2001:db8::10/128,192.0.2.10/32" {
+		t.Fatal("Tsubasa host bypass routes are incomplete or duplicated")
+	}
+}
+
 func TestGenerateRouteIncludesDefaultLoopBypassRules(t *testing.T) {
 	db, err := openTestStoreErr(t)
 	if err != nil {

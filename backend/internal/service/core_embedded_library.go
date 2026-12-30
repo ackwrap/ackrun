@@ -10,12 +10,12 @@ import (
 	"sync/atomic"
 
 	"github.com/ackwrap/ackrun/internal/logging"
+	"github.com/ackwrap/ackrun/internal/protocol/tsubasa"
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/trafficcontrol"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/dns"
-	"github.com/sagernet/sing-box/experimental/clashapi"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -59,7 +59,9 @@ func linkedCoreVersion() string { return C.Version }
 
 func decodeEmbeddedOptions(ctx context.Context, data []byte) (context.Context, option.Options, error) {
 	// Use the same registry for decoding types and constructing outbounds.
-	outbounds := embeddedOutboundRegistry{include.OutboundRegistry()}
+	registry := include.OutboundRegistry()
+	tsubasa.RegisterOutbound(registry)
+	outbounds := embeddedOutboundRegistry{registry}
 	var inbounds adapter.InboundRegistry = include.InboundRegistry()
 	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
 		inbounds = desktopTUNRegistry{inbounds}
@@ -150,7 +152,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		Box:           instance,
 		ctx:           ctx,
 		nodeExposures: embeddedNodeExposureController(ctx, options.Services),
-		clashReads:    clashapi.EmbeddedReadHandler(ctx),
+		clashReads:    embeddedClashReads(ctx),
 		systemDNS:     planDesktopTUNDNS(runtime.GOOS, options),
 		vpn:           platform,
 		cachePath:     ruleSetCachePath(options.Experimental),

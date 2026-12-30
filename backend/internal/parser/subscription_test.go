@@ -5,7 +5,124 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/ackwrap/ackrun/internal/model"
+	"github.com/ackwrap/ackrun/internal/nodeidentity"
 )
+
+func TestTsubasaSubscription(t *testing.T) {
+	const uri = "tsubasa://p%3A%40%2B%25@[2001:db8::1]:15300?fec=true&paths=3&look=quic&sni=example.org&hello=browser&also=192.0.2.2&keep_alive=15s#A%2BB"
+	var uid string
+	for _, body := range []string{
+		uri, base64.StdEncoding.EncodeToString([]byte(uri)),
+		`proxies:
+  - {name: B, type: tsubasa, server: '2001:db8::1', port: 15300, password: 'p:@+%', fec: true, paths: 3, look: quic, look-name: example.org, hello: browser, also: ['192.0.2.2'], keepalive: 15s}`,
+		`{"outbounds":[{"type":"tsubasa","tag":"C","server":"2001:db8::1","server_port":15300,"password":"p:@+%","fec":true,"paths":3,"look":"quic","look_name":"example.org","hello":"browser","also":["192.0.2.2"],"keep_alive":"15s"}]}`,
+	} {
+		nodes, err := ParseSubscriptionNodes([]byte(body))
+		if err != nil || len(nodes) != 1 || nodes[0].UnsupportedReason != "" {
+			t.Fatalf("Tsubasa import failed (%d nodes, %v)", len(nodes), err)
+		}
+		n := nodes[0]
+		if n.Type != "tsubasa" || n.ServerPort != 15300 || n.Server != "2001:db8::1" || body == uri && n.Name != "A+B" {
+			t.Fatal("incorrect node metadata")
+		}
+		var cfg map[string]any
+		if err := json.Unmarshal([]byte(n.RawJSON), &cfg); err != nil || cfg["password"] != "p:@+%" || cfg["fec"] != true || cfg["paths"] != float64(3) || cfg["look_name"] != "example.org" || cfg["keep_alive"] != "15s" {
+			t.Fatal("lost Tsubasa fields")
+		}
+		if uid == "" {
+			uid = nodeidentity.StableUID(n)
+		}
+		link, err := EncodeProxyURI(model.Node{Type: n.Type, Name: n.Name, RawJSON: n.RawJSON})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := ParseProxyURI(link)
+		if err != nil || decoded.Name != n.Name || nodeidentity.StableUID(*decoded) != uid || nodeidentity.StableUID(n) != uid {
+			t.Fatal("share round trip changed Tsubasa identity")
+		}
+	}
+	other, err := ParseProxyURI(strings.Replace(uri, "paths=3", "paths=4", 1))
+	if err != nil || nodeidentity.StableUID(*other) == uid {
+		t.Fatal("different paths must not overwrite a node")
+	}
+}
+
+func TestTsubasaNetworkAndLegacyLinks(t *testing.T) {
+	const base = "tsubasa://fixture@relay.invalid:443?"
+	n, err := ParseProxyURI(base + "transport=tcp&look=tls&sni=site.invalid")
+	if err != nil || n.UnsupportedReason != "" || !strings.Contains(n.RawJSON, `"look":"quic"`) {
+		t.Fatal("legacy Tsubasa link was not upgraded")
+	}
+	for _, row := range []struct{ body, network string }{
+		{`proxies:
+  - {name: A, type: tsubasa, server: relay.invalid, port: 443, password: fixture, udp: false, obfs: true, obfs-prefix: tls}`, "tcp"},
+		{`{"outbounds":[{"type":"tsubasa","server":"relay.invalid","server_port":443,"password":"fixture","network":["udp"]}]}`, "udp"},
+	} {
+		nodes, err := ParseSubscriptionNodes([]byte(row.body))
+		if err != nil || len(nodes) != 1 || nodes[0].UnsupportedReason != "" {
+			t.Fatal("invalid Tsubasa network import")
+		}
+		link, err := EncodeProxyURI(model.Node{Type: nodes[0].Type, RawJSON: nodes[0].RawJSON})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := ParseProxyURI(link)
+		if err != nil || n.UnsupportedReason != "" || !strings.Contains(n.RawJSON, `"network":"`+row.network+`"`) || nodeidentity.StableUID(*n) != nodeidentity.StableUID(nodes[0]) {
+			t.Fatal("network capability changed on share")
+		}
+	}
+}
+
+func TestTsubasaSubscriptionNormalization(t *testing.T) {
+	for _, row := range []struct{ body, expected string }{
+		{`proxies:
+  - {name: A, type: tsubasa, server: relay.invalid, port: 443, password: 123456, transport: UDP, network: udp, obfs: tls, max-rate: 0, window: 0}`, "obfs=tls"},
+		{`proxies:
+  - {name: B, type: tsubasa, server: relay.invalid, port: 443, password: fixture, transport: tcp, look: TLS, hello: Browser, obfs: none}`, "look=quic"},
+		{`proxies:
+  - {name: C, type: tsubasa, server: relay.invalid, port: 443, password: fixture, transport: '', look: QUIC, keepalive: null}`, "look=quic"},
+		{`{"outbounds":[{"type":"tsubasa","server":"relay.invalid","server_port":443,"password":"fixture","also":null,"harq":null,"keep_alive":null,"calibrate_sizes":[1000000,1280]}]}`, "calibrate_sizes=1000000%2C1280"},
+	} {
+		nodes, err := ParseSubscriptionNodes([]byte(row.body))
+		if err != nil || len(nodes) != 1 || nodes[0].UnsupportedReason != "" {
+			t.Errorf("failed to normalize %s", row.expected)
+			continue
+		}
+		n := nodes[0]
+		link, err := EncodeProxyURI(model.Node{Type: n.Type, RawJSON: n.RawJSON})
+		if err != nil || strings.Contains(link, "%3Cnil%3E") || !strings.Contains(link, row.expected) {
+			t.Errorf("invalid share encoding for %s", row.expected)
+			continue
+		}
+		if n.Name == "A" && (!strings.Contains(link, "network=udp") || !strings.Contains(n.RawJSON, `"password":"123456"`)) {
+			t.Fatal("lost UDP-only constraint or numeric password")
+		}
+		back, err := ParseProxyURI(link)
+		if err != nil || back.UnsupportedReason != "" || nodeidentity.StableUID(*back) != nodeidentity.StableUID(n) {
+			t.Errorf("share round trip changed %s", row.expected)
+		}
+	}
+}
+
+func TestTsubasaImportRejectsIncompatibleOptions(t *testing.T) {
+	for _, query := range []string{
+		"transport=faketcp", "transport=faketcp-auto", "via=private", "ports=443,8443",
+		"fec_min=12&fec_gen=4", "obfs=tls&look=quic", "paths=2&paths=3",
+		"also=invalid", "servers=invalid", "detour=private", "routing_mark=1",
+		"keepalive=1s&keep_alive=0s", "network=udp&udp=false", "paths=private",
+	} {
+		n, err := ParseProxyURI("tsubasa://private@relay.invalid:443?" + query)
+		if err != nil {
+			if strings.Contains(err.Error(), "private") {
+				t.Fatal("Tsubasa parse error exposed input")
+			}
+		} else if n.UnsupportedReason == "" || strings.Contains(n.UnsupportedReason, "private") {
+			t.Fatal("missing or unsafe unsupported reason")
+		}
+	}
+}
 
 func TestParseSubscriptionNodesClashYAML(t *testing.T) {
 	body := []byte(`proxies:

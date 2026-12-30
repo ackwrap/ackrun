@@ -1,0 +1,9 @@
+Mihomo contributors, Tsubasa Streams, GPL-3.0
+https://github.com/MetaCubeX/mihomo/tree/a3ef353b262dec22d107afe96b8849845e693b20/transport/tsubasa
+
+Ackwrap adapted the production sources on 2026-12-30. The context, sync,
+slices, math/rand/v2 and crypto/mlkem packages replace compatibility packages.
+The buffer pool is provided by github.com/sagernet/sing/common/buf.
+On 2026-12-31 Ackwrap added per-outbound session cache reuse, shared UDP
+queue accounting and bounds for IPv6 MTU and datagram NACK counts.
+The GPLv3 text in LICENSE applies to the sources in this directory.

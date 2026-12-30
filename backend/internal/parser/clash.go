@@ -586,6 +586,9 @@ func normalizeClashProxy(proxy map[string]any, typ string) (map[string]any, stri
 	if strings.TrimSpace(getString(proxy, "dialer-proxy")) != "" {
 		result["detour"] = getString(proxy, "dialer-proxy")
 	}
+	if typ == "tsubasa" && unsupportedReason == "" {
+		unsupportedReason = normalizeClashTsubasa(result, proxy)
+	}
 
 	return result, unsupportedReason
 }

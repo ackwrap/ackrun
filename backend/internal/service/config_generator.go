@@ -23,6 +23,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/parser"
 	"github.com/ackwrap/ackrun/internal/paths"
+	"github.com/ackwrap/ackrun/internal/protocol/tsubasa"
 	"github.com/ackwrap/ackrun/internal/store"
 )
 
@@ -564,6 +565,10 @@ func redactConfigAccessTokens(value interface{}) interface{} {
 	case map[string]interface{}:
 		redacted := make(map[string]interface{}, len(typed))
 		for key, item := range typed {
+			if enabled, ok := item.(bool); ok && key == "obfs" && typed["type"] == tsubasa.Type {
+				redacted[key] = enabled
+				continue
+			}
 			if isSensitiveConfigField(key) && configSecretPresent(item) {
 				redacted[key] = "[REDACTED]"
 				continue
@@ -642,6 +647,9 @@ func configSecretPresent(value interface{}) bool {
 func redactConfigValuesFromMessage(message string, value interface{}) string {
 	switch typed := value.(type) {
 	case map[string]interface{}:
+		if message != "" && typed["type"] == tsubasa.Type {
+			message = collectCoreSecrets(typed).redact(message)
+		}
 		for key, item := range typed {
 			if isSensitiveConfigField(key) {
 				if nested, ok := item.(map[string]interface{}); ok {
@@ -2739,10 +2747,10 @@ func nodeServerBypassTargets(nodes []model.Node) ([]string, []string) {
 	ipCIDRs := make([]string, 0)
 	seenDomains := make(map[string]bool)
 	seenIPs := make(map[string]bool)
-	for _, node := range nodes {
-		server := strings.TrimSpace(strings.Trim(node.Server, "[]"))
+	addServer := func(host string) {
+		server := strings.TrimSpace(strings.Trim(host, "[]"))
 		if server == "" {
-			continue
+			return
 		}
 		if address := net.ParseIP(server); address != nil {
 			cidr := server + "/128"
@@ -2755,12 +2763,23 @@ func nodeServerBypassTargets(nodes []model.Node) ([]string, []string) {
 				seenIPs[cidr] = true
 				ipCIDRs = append(ipCIDRs, cidr)
 			}
-			continue
+			return
 		}
 		domain := strings.ToLower(strings.TrimSuffix(server, "."))
 		if domain != "" && !seenDomains[domain] {
 			seenDomains[domain] = true
 			domains = append(domains, domain)
+		}
+	}
+	for _, node := range nodes {
+		addServer(node.Server)
+		if node.Type == tsubasa.Type {
+			var options tsubasa.Options
+			if json.Unmarshal([]byte(node.RawJSON), &options) == nil {
+				for _, host := range options.AlternateHosts() {
+					addServer(host)
+				}
+			}
 		}
 	}
 	return domains, ipCIDRs

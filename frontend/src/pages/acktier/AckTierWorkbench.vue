@@ -161,6 +161,7 @@ const capabilities = {
   },
   advertiseRoutes: false,
   setExitNode: false,
+  setIcmpSimulation: false,
 };
 // The embedded client captures the bridge when it mounts. Keep that object
 // stable so late status responses do not reset navigation or dialogs.

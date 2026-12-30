@@ -2,9 +2,13 @@ package service
 
 import (
 	"encoding/json"
+	"net"
+	"net/netip"
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/ackwrap/ackrun/internal/protocol/tsubasa"
 )
 
 // Only retain the values needed to sanitize output. The running policy,
@@ -66,6 +70,22 @@ func (v *coreLogValues) rebuildLocked() {
 
 func collectCoreSecrets(doc any) coreSecrets {
 	seen := make(map[string]struct{})
+	addEndpoint := func(value string) {
+		if value == "" {
+			return
+		}
+		seen[value] = struct{}{}
+		host, _, err := net.SplitHostPort(value)
+		if err != nil {
+			host = value
+		}
+		if host != "" {
+			seen[host] = struct{}{}
+		}
+		if ip, err := netip.ParseAddr(host); err == nil {
+			seen[ip.Unmap().String()] = struct{}{}
+		}
+	}
 	var walk func(any, bool)
 	walk = func(val any, sensitive bool) {
 		switch item := val.(type) {
@@ -73,8 +93,15 @@ func collectCoreSecrets(doc any) coreSecrets {
 			for key, child := range item {
 				secret := sensitive || isSensitiveConfigField(key)
 				switch strings.ToLower(key) {
-				case "server", "server_name", "address", "host", "url", "control_url", "uuid", "public_key", "username", "obfs_param", "protocol_param":
+				case "server", "server_name", "look_name", "address", "host", "url", "control_url", "uuid", "public_key", "username", "obfs_param", "protocol_param":
 					secret = true
+				case "servers", "also":
+					// DNS also uses servers for nested objects.
+					if item["type"] == tsubasa.Type {
+						for _, text := range stringListValue(child) {
+							addEndpoint(text)
+						}
+					}
 				}
 				walk(child, secret)
 			}
