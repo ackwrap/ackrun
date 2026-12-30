@@ -56,7 +56,7 @@ Ackwrap 把远程订阅与本地导入转换成经过校验的 sing-box 运行�
   <tr>
     <td width="33%" valign="top"><strong>🌐 路由与 DNS</strong><br><sub>Geo 资源、规则订阅、策略组、FakeIP、TUN 与流量泄漏保护。</sub></td>
     <td width="33%" valign="top"><strong>🖥️ 四平台支持</strong><br><sub>OpenWrt、Windows、Linux、macOS 原生打包与服务集成。</sub></td>
-    <td width="33%" valign="top"><strong>🧠 内嵌核心</strong><br><sub>固定上游 sing-box 版本，叠加有序补丁与 VLESS 加密支持。</sub></td>
+    <td width="33%" valign="top"><strong>🧠 <a href="#协议扩展">内嵌核心</a></strong><br><sub>在 sing-box 基础上新增 Tsubasa 出站，恢复 ShadowsocksR（SSR）出站，并支持 VLESS 加密。</sub></td>
   </tr>
   <tr>
     <td colspan="3"><strong>🤖 <a href="#桌面版-ai-工作台">桌面版 AI 工作台</a> · Beta</strong><br><sub>按 Git 分支追踪每条会话的 Token 用量，及时发现上下文即将用满的任务。无需启动 AI 网关。</sub></td>
@@ -112,7 +112,7 @@ OpenWrt 安装包随 [GitHub Releases](https://github.com/ackwrap/ackrun/release
 | 模块 | 能力 |
 |---|---|
 | **订阅** | 远程订阅、本地/手动导入、定时同步、自定义 User-Agent 与同步失败报告。 |
-| **节点** | Clash YAML、sing-box JSON、Base64 URI 列表、纯 URI 列表、过滤器、稳定 UID、国旗、延迟测试、批量改名与启用/优选控制。 |
+| **节点** | 支持 16 种节点协议，可导入 Clash YAML、sing-box JSON、Base64 编码或纯文本的 URI 列表。提供过滤器、稳定 UID、国旗、延迟测试、批量改名与启用/优选控制。 |
 | **分组与策略** | 按订阅/协议动态分组、手动成员、selector、URLTest、fallback 与策略健康检查。 |
 | **路由** | 手动规则、规则订阅、GeoIP/GeoSite 资源、Clash rule-provider 转换、优先级排序与生成预览。 |
 | **DNS 与 TUN** | DNS 服务器、真实 IP 规则、FakeIP、泄漏保护、入站模式与流量绕过规则。 |
@@ -121,7 +121,17 @@ OpenWrt 安装包随 [GitHub Releases](https://github.com/ackwrap/ackrun/release
 | **远程访问** | 内置应用 MCP 与 SSH MCP 端点，使用独立 Token，默认关闭。 |
 | **组网** | 可选 AckTier 节点、入网申请、ACL 策略审阅与签名发布。 |
 | **[AI 工作台](#桌面版-ai-工作台)** | 桌面端专属。分析本机 Agent 用量、监控与压缩上下文、整理会话，也可管理客户端、模型和本机 AI 网关。 |
-| **内嵌运行时** | [固定上游 sing-box 与 Ackwrap 补丁](core/README.md)，包含 VLESS 加密支持。 |
+| **内嵌运行时** | [固定版本的 sing-box 与 Ackwrap 补丁](core/README.md)，无需单独安装 sing-box。 |
+
+### 协议扩展
+
+与项目锁定的上游 sing-box 版本相比，Ackwrap 的内嵌核心提供以下出站扩展。
+
+| 协议 | 分享链接前缀 | Ackwrap 的扩展 |
+|---|---|---|
+| **Tsubasa** | `tsubasa://` | 新增出站，通过 UDP 承载 TCP 和 UDP 流量，支持多路径传输、备用服务器和前向纠错（FEC）。 |
+| **ShadowsocksR（SSR）** | `ssr://` | 恢复出站，支持 TCP 和原生 SSR UDP 转发，UDP 目标可使用域名。 |
+| **VLESS** | `vless://` | 扩展已有出站，支持通过 `encryption` 参数配置 VLESS 协议层加密。 |
 
 ## 桌面版 AI 工作台
 
@@ -213,7 +223,7 @@ flowchart LR
 
 - [1. 安装、首次访问与快速配置](usage/GettingStarted.zh-CN.md) — 四平台端口与数据目录、`service-token` 获取、7 步初始配置流程
 - [2. 控制面板详解](usage/ControlPanel.zh-CN.md) — 核心控制、定时重启、Mixed 认证、代理/入站模式与内置策略组工作台
-- [3. 订阅管理与节点列表](usage/SubscriptionsAndNodes.zh-CN.md) — 远程订阅、本地导入、15 种协议、节点过滤、测速与路由追踪/出口 IP
+- [3. 订阅管理与节点列表](usage/SubscriptionsAndNodes.zh-CN.md) — 远程订阅、本地导入、协议支持、节点过滤、测速与路由追踪/出口 IP
 - [4. 节点分组与代理策略](usage/StrategyGroups.zh-CN.md) — 全球直连、智能快速配置、手动/自动测速策略
 - [5. 规则管理与 DNS 管理](usage/RulesAndDns.zh-CN.md) — 分流规则、WebUI 专属设备规则、Geo 查询、FakeIP 与真实 IP
 - [6. 配置生成与日志监控](usage/ConfigurationAndMonitoring.zh-CN.md) — 生成参数、9 大模块预校验、保存与重载闭环、核心/应用日志

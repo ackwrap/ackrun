@@ -56,7 +56,7 @@ Ackwrap turns remote subscriptions and local imports into a validated sing-box r
   <tr>
     <td width="33%" valign="top"><strong>🌐 Routing and DNS</strong><br><sub>Geo assets, rule subscriptions, policy groups, FakeIP, TUN, and leak protection.</sub></td>
     <td width="33%" valign="top"><strong>🖥️ Four platforms</strong><br><sub>OpenWrt, Windows, Linux, and macOS with native packaging and service integration.</sub></td>
-    <td width="33%" valign="top"><strong>🧠 Embedded core</strong><br><sub>Pinned upstream sing-box with an ordered Ackwrap patch stack and VLESS encryption support.</sub></td>
+    <td width="33%" valign="top"><strong>🧠 <a href="#protocol-extensions">Embedded core</a></strong><br><sub>Ackwrap adds Tsubasa, restores ShadowsocksR (SSR), and supports VLESS encryption in sing-box.</sub></td>
   </tr>
   <tr>
     <td colspan="3"><strong>🤖 <a href="#desktop-ai-workbench">Desktop AI Workbench</a> · Beta</strong><br><sub>Trace token usage from a Git branch to individual sessions and spot conversations nearing their context limits. No AI gateway required.</sub></td>
@@ -112,7 +112,7 @@ OpenWrt packages are published on [GitHub Releases](https://github.com/ackwrap/a
 | Area | Capabilities |
 |---|---|
 | **Subscriptions** | Remote sources, local/manual imports, scheduled synchronization, custom User-Agent, and sync failure reporting. |
-| **Nodes** | Clash YAML, sing-box JSON, base64 URI lists, plain URI lists, filters, stable UIDs, flags, latency checks, batch rename, and enable/prefer controls. |
+| **Nodes** | Import nodes across 16 protocols from Clash YAML, sing-box JSON, or plain and base64-encoded URI lists. Manage nodes with filters, stable UIDs, flags, latency checks, batch rename, and enable/prefer controls. |
 | **Groups and strategies** | Dynamic subscription/protocol filters, manual membership, selector, URLTest, fallback, and strategy health checks. |
 | **Routing** | Manual rules, rule subscriptions, GeoIP/GeoSite assets, Clash rule-provider conversion, priority ordering, and generated previews. |
 | **DNS and TUN** | DNS servers, real-IP rules, FakeIP, leak protection, inbound modes, and traffic bypass rules. |
@@ -121,7 +121,17 @@ OpenWrt packages are published on [GitHub Releases](https://github.com/ackwrap/a
 | **Remote access** | Built-in application MCP and SSH MCP endpoints with dedicated tokens, disabled by default. |
 | **Mesh networking** | Optional AckTier node, enrollment, ACL policy review, and signed publication. |
 | **[AI Workbench](#desktop-ai-workbench)** | Desktop only. Analyze local agent usage, monitor and compact context, organize sessions, and manage clients, models, and the optional local AI gateway. |
-| **Embedded runtime** | [Pinned upstream sing-box and Ackwrap patches](core/README.md), including Ackwrap-specific VLESS encryption support. |
+| **Embedded runtime** | [Pinned upstream sing-box and Ackwrap patches](core/README.md). No separate sing-box installation required. |
+
+### Protocol extensions
+
+Ackwrap extends the outbound protocols available in its pinned version of upstream sing-box.
+
+| Protocol | Share link prefix | What Ackwrap adds |
+|---|---|---|
+| **Tsubasa** | `tsubasa://` | A new outbound that carries TCP and UDP traffic over UDP, with multipath transport, fallback servers, and forward error correction (FEC). |
+| **ShadowsocksR (SSR)** | `ssr://` | Restored outbound support for TCP and native SSR UDP, including UDP forwarding to domain names. |
+| **VLESS** | `vless://` | Support for the `encryption` parameter on the existing VLESS outbound to enable protocol-level encryption. |
 
 ## Desktop AI Workbench
 
@@ -213,7 +223,7 @@ Start with the [Ackwrap User Guide](usage/UsageGuide.md):
 
 - [Getting Started](usage/GettingStarted.md) — installation summary, first access, permissions, and initial setup checklist
 - [Control Panel](usage/ControlPanel.md) — core controls, modes, probes, traffic stats, and policy workbench
-- [Subscriptions and Nodes](usage/SubscriptionsAndNodes.md) — remote sync, local import, 15 protocols, filters, latency, and diagnostics
+- [Subscriptions and Nodes](usage/SubscriptionsAndNodes.md) — remote sync, local import, protocol support, filters, latency, and diagnostics
 - [Strategy Groups](usage/StrategyGroups.md) — node groups, smart setup, and rule-bound strategies
 - [Rules and DNS](usage/RulesAndDns.md) — routing rules, WebUI device policies, rule subscriptions, Geo assets, and DNS / FakeIP
 - [Configuration and Monitoring](usage/ConfigurationAndMonitoring.md) — config generation, validation, reload loop, and live logs
