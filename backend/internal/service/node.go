@@ -475,7 +475,7 @@ func convertTracerouteGeo(geo traceroute.GeoData) *model.NodeTracerouteGeo {
 
 func usesUDPTransport(nodeType string) bool {
 	switch strings.ToLower(strings.TrimSpace(nodeType)) {
-	case "hysteria", "hysteria2", "tuic", "wireguard":
+	case "hysteria", "hysteria2", "tsubasa", "tuic", "wireguard":
 		return true
 	default:
 		return false

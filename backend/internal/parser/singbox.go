@@ -55,6 +55,9 @@ func parseSingboxJSON(body []byte) []model.ParsedNode {
 		if !IsSupportedNodeProtocol(typ) {
 			unsupportedReason = UnsupportedNodeProtocolReason(typ)
 		}
+		if typ == "tsubasa" {
+			unsupportedReason = normalizeTsubasaNode(normalized)
+		}
 		if typ == "hysteria" || typ == "hysteria2" {
 			if ports, err := NormalizeHysteriaPortRanges(normalized["server_ports"]); err != nil {
 				unsupportedReason = fmt.Sprintf("%s port hopping range is invalid", typ)

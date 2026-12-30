@@ -41,6 +41,18 @@ func nodeIdentityFields(cfg map[string]any, node model.ParsedNode) map[string]an
 	copyNodeIdentityString(identity, cfg, "preshared-key")
 	copyNodeIdentityString(identity, cfg, "local-address", "address")
 	copyNodeIdentityInt(identity, cfg, "mtu")
+	if nodeType == "tsubasa" {
+		for _, key := range []string{
+			"servers", "also", "paths", "keep_alive", "fec", "fec_gen", "fec_min", "fec_max", "fec_flush",
+			"fec_adapt", "fec_target", "harq", "cc", "window", "policy", "max_rate", "conn_window",
+			"stream_window", "stream_send_buffer", "tail_repair", "reorder", "reorder_hold", "reorder_depth",
+			"calibrate", "calibrate_sizes", "calibrate_min", "calibrate_max", "calibrate_repeat",
+			"calibrate_timeout", "calibrate_interval", "pmtu", "obfs", "obfs_prefix", "autotune",
+			"look", "look_name", "hello", "rests", "hop",
+		} {
+			copyNodeIdentityValue(identity, cfg, key, key)
+		}
+	}
 	if nodeType == "wireguard" && cfg["peers"] != nil {
 		copyNodeIdentityValue(identity, cfg, "private_key", "private_key", "private-key")
 		copyNodeIdentityValue(identity, cfg, "address", "address", "local_address", "local-address")

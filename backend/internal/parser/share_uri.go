@@ -18,7 +18,7 @@ var shareableProxySchemes = map[string]bool{
 	"hysteria": true, "hysteria2": true, "mieru": true, "naive": true,
 	"naive+http": true, "naive+https": true, "snell": true, "socks": true,
 	"socks4": true, "socks4a": true, "socks5": true, "ss": true,
-	"ssr": true, "trojan": true, "tuic": true, "vless": true,
+	"ssr": true, "trojan": true, "tsubasa": true, "tuic": true, "vless": true,
 	"vmess": true, "wg": true, "wireguard": true, "ssh": true,
 }
 
@@ -54,6 +54,8 @@ func EncodeProxyURI(node model.Node) (string, error) {
 		return encodeHysteriaURI(node, options)
 	case "tuic":
 		return encodeTUICURI(node, options)
+	case "tsubasa":
+		return encodeTsubasaURI(node, options)
 	case "anytls":
 		return encodeAnyTLSURI(node, options)
 	case "wireguard", "wg":

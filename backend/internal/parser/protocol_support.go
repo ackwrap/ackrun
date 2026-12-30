@@ -17,6 +17,7 @@ var supportedNodeProtocols = map[string]struct{}{
 	"ssh":         {},
 	"ssr":         {},
 	"trojan":      {},
+	"tsubasa":     {},
 	"tuic":        {},
 	"vless":       {},
 	"vmess":       {},

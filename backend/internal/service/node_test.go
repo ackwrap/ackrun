@@ -53,6 +53,33 @@ func TestImportManualNodes(t *testing.T) {
 	}
 }
 
+func TestTsubasaManualImportAndShare(t *testing.T) {
+	db, err := openTestStoreErr(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := NewNodeService(db)
+	const original = "tsubasa://fixture@relay.invalid:443?ip=192.0.2.1%2F24&paths=2#Streams"
+	req := model.NodeImportRequest{Content: original + "\ntsubasa://fixture@relay.invalid:443?via=unsupported#Relay"}
+	preview, err := svc.ImportPreview(req)
+	if err != nil || len(preview.Items) != 1 || preview.Items[0].Name != "Streams" {
+		t.Fatal("unexpected Tsubasa import preview")
+	}
+	resp, err := svc.Import(req)
+	if err != nil || resp.Imported != 1 {
+		t.Fatal("unexpected number of Tsubasa nodes imported")
+	}
+	nodes, err := db.ListNodesBySubscription(resp.SubscriptionID)
+	if err != nil || len(nodes) != 1 || nodes[0].UID != preview.Items[0].UID || nodes[0].Type != "tsubasa" {
+		t.Fatal("stored Tsubasa node differs from preview")
+	}
+	share, err := svc.Share(nodes[0].ID)
+	if err != nil || share.URI != original {
+		t.Fatal("original Tsubasa URI not preserved")
+	}
+}
+
 func TestInferNodeEmojiRecognizesDelimitedRegionCode(t *testing.T) {
 	if got := inferNodeEmoji(model.Node{Name: "HK Li 香港07 | 倍率:1.5"}); got != "🇭🇰" {
 		t.Fatalf("flag = %q, want Hong Kong", got)

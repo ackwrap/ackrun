@@ -31,6 +31,8 @@ func ParseProxyURI(raw string) (*model.ParsedNode, error) {
 		return parseHysteria2(raw)
 	case strings.HasPrefix(raw, "tuic://"):
 		return parseTuic(raw)
+	case strings.HasPrefix(lowerRaw, "tsubasa://"):
+		return parseTsubasa(raw)
 	case strings.HasPrefix(raw, "anytls://"):
 		return parseAnyTLS(raw)
 	case strings.HasPrefix(raw, "wireguard://"), strings.HasPrefix(raw, "wg://"):

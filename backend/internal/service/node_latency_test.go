@@ -12,7 +12,7 @@ import (
 )
 
 func TestUsesUDPTransport(t *testing.T) {
-	for _, nodeType := range []string{"hysteria", "hysteria2", "tuic", "wireguard", " TUIC "} {
+	for _, nodeType := range []string{"hysteria", "hysteria2", "tsubasa", "tuic", "wireguard", " TUIC "} {
 		if !usesUDPTransport(nodeType) {
 			t.Fatalf("expected %q to use UDP transport", nodeType)
 		}
