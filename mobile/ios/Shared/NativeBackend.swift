@@ -22,10 +22,11 @@ enum NativeBackend {
         }
     }
 
-    static func start(context: UInt, open: AckwrapOpenTunnelFn, close: AckwrapCloseTunnelFn) throws -> LocalSession {
+    static func start(context: UInt, open: AckwrapOpenTunnelFn, close: AckwrapCloseTunnelFn,
+                      networks: AckwrapNetworksFn? = nil) throws -> LocalSession {
         let path = try directory.path
         let result = path.withCString {
-            AckwrapStartVPNBackend(UnsafeMutablePointer(mutating: $0), context, open, nil, close, nil)
+            AckwrapStartVPNBackend(UnsafeMutablePointer(mutating: $0), context, open, nil, close, networks)
         }
         guard let result else { throw VPNError("Could not start local management") }
         defer { AckwrapFreeString(result) }

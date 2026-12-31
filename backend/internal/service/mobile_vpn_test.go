@@ -4,19 +4,28 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
 	"github.com/ackwrap/ackrun/internal/store"
+	mdns "github.com/miekg/dns"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/dns"
+	"github.com/sagernet/sing-box/dns/transport"
+	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	tun "github.com/sagernet/sing-tun"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 	singservice "github.com/sagernet/sing/service"
 )
 
@@ -26,6 +35,96 @@ type fakeMobileVPN struct {
 	protectCalls atomic.Int32
 	failOpen     atomic.Bool
 	networks     []MobileNetwork
+}
+
+type packetTunnelTestHost struct{ fakeMobileVPN }
+
+func (*packetTunnelTestHost) HasPacketTunnelPath() bool { return true }
+
+type unreachableIPv4 struct {
+	N.Dialer
+	err error
+}
+
+func (d unreachableIPv4) DialContext(ctx context.Context, network string, dst M.Socksaddr) (net.Conn, error) {
+	if dst.Addr.Is4() {
+		return nil, &net.OpError{Op: "dial", Net: network, Err: d.err}
+	}
+	if !dst.Addr.IsLoopback() {
+		return nil, errors.New("unexpected DNS address")
+	}
+	return (&net.Dialer{}).DialContext(ctx, network, dst.String())
+}
+
+type nodeLookup struct{ adapter.DNSRouter }
+
+func (nodeLookup) Lookup(context.Context, string, adapter.DNSQueryOptions) ([]netip.Addr, error) {
+	return []netip.Addr{netip.MustParseAddr("192.0.2.20")}, nil
+}
+
+func TestPacketTunnelNetworkAndDNS(t *testing.T) {
+	host := new(packetTunnelTestHost)
+	platform := newMobilePlatform(host, nil)
+	var route option.RouteOptions
+	platform.configureRoute(&route)
+	if !route.AutoDetectInterface || platform.UsePlatformNetworkInterfaces() {
+		t.Fatal("physical path must use the default interface binding")
+	}
+	route.DefaultInterface = "manual"
+	platform.configureRoute(&route)
+	if route.AutoDetectInterface {
+		t.Fatal("overrode a manual interface")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	server, err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.IPv6loopback})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	go func() {
+		var b [1500]byte
+		n, peer, err := server.ReadFromUDP(b[:])
+		var question mdns.Msg
+		if err != nil || question.Unpack(b[:n]) != nil {
+			return
+		}
+		reply := new(mdns.Msg).SetReply(&question)
+		reply.Answer = []mdns.RR{&mdns.A{Hdr: mdns.RR_Header{Name: "node.test.", Rrtype: mdns.TypeA, Class: mdns.ClassINET}, A: net.IPv4(192, 0, 2, 20)}}
+		data, _ := reply.Pack()
+		_, _ = server.WriteToUDP(data, peer)
+	}()
+	v4 := netip.MustParseAddr("192.0.2.53")
+	synthesize := func(ip netip.Addr) netip.Addr {
+		if ip == v4 {
+			return netip.IPv6Loopback()
+		}
+		return netip.MustParseAddr("2001:db8::20")
+	}
+	addr := M.SocksaddrFrom(v4, uint16(server.LocalAddr().(*net.UDPAddr).Port))
+	d := &packetTunnelDNSDialer{unreachableIPv4{err: syscall.ECONNREFUSED}, platform, synthesize}
+	if _, err := d.DialContext(ctx, "udp", addr); !errors.Is(err, syscall.ECONNREFUSED) || platform.nat64.Load() {
+		t.Fatal("retried a non-routing error")
+	}
+	d.Dialer = unreachableIPv4{err: syscall.ENETUNREACH}
+	logger := log.NewNOPFactory().Logger()
+	udp := transport.NewUDPRaw(logger, dns.NewTransportAdapter("udp", "test", nil), d, addr)
+	scope := adapter.NewScope(ctx, logger)
+	defer scope.Close()
+	if err := udp.Start(adapter.StartStateStart, scope); err != nil {
+		t.Fatal(err)
+	}
+	response, err := udp.Exchange(ctx, new(mdns.Msg).SetQuestion("node.test.", mdns.TypeA))
+	if err != nil || len(response.Answer) != 1 || !platform.nat64.Load() {
+		t.Fatalf("IPv6 DNS retry failed: %v", err)
+	}
+	r := &packetTunnelNodeResolver{nodeLookup{}, platform, "node.test", synthesize}
+	for _, name := range []string{"node.test", "destination.test"} {
+		addrs, err := r.Lookup(ctx, name, adapter.DNSQueryOptions{})
+		if err != nil || (name == "node.test") != addrs[0].Is6() || !addrs[len(addrs)-1].Is4() {
+			t.Fatalf("unexpected lookup for %s: %v", name, addrs)
+		}
+	}
 }
 
 func (f *fakeMobileVPN) Open(MobileTunnelSettings) (int, error) {

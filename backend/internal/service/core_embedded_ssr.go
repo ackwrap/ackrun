@@ -17,6 +17,9 @@ import (
 type embeddedOutboundRegistry struct{ *outbound.Registry }
 
 func (r embeddedOutboundRegistry) CreateOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag, outboundType string, options any) (adapter.Outbound, error) {
+	if packetTunnelIPv6 != nil {
+		ctx = packetTunnelNodeContext(ctx, options)
+	}
 	instance, err := r.Registry.CreateOutbound(ctx, router, logger, tag, outboundType, options)
 	if err == nil && outboundType == C.TypeShadowsocksR {
 		return &embeddedSSROutbound{Outbound: instance}, nil

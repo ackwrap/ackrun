@@ -66,8 +66,12 @@ func decodeEmbeddedOptions(ctx context.Context, data []byte) (context.Context, o
 	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
 		inbounds = desktopTUNRegistry{inbounds}
 	}
+	dnsTransports := include.DNSTransportRegistry()
+	if packetTunnelIPv6 != nil {
+		dns.RegisterTransport(dnsTransports, C.DNSTypeUDP, newPacketTunnelUDP)
+	}
 	ctx = box.Context(ctx, inbounds, outbounds, include.EndpointRegistry(),
-		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
+		dnsTransports, include.ServiceRegistry(), include.CertificateProviderRegistry())
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, data)
 	if err == nil && options.Experimental != nil && options.Experimental.ClashAPI != nil {
 		// Older saved configurations can still reference the retired UI. Do
@@ -111,11 +115,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		if options.Route == nil {
 			options.Route = new(option.RouteOptions)
 		}
-		if platform.UsePlatformAutoDetectInterfaceControl() {
-			options.Route.AutoDetectInterface = true
-		} else if runtime.GOOS == "ios" {
-			options.Route.AutoDetectInterface = false
-		}
+		platform.configureRoute(options.Route)
 	}
 	if options.Route != nil {
 		legacy := hasLegacyManagedRuleSets(options.Route)

@@ -298,6 +298,7 @@ type mobilePlatform struct {
 	addresses atomic.Pointer[[]netip.Addr]
 	network   adapter.NetworkManager
 	monitor   *mobileNetworkMonitor
+	nat64     atomic.Bool
 }
 
 func newMobilePlatform(host MobileVPN, session *mobileVPNSession) *mobilePlatform {
@@ -376,7 +377,24 @@ func (platform *mobilePlatform) CreateDefaultInterfaceMonitor(log logger.Logger)
 	platform.monitor = &mobileNetworkMonitor{platform: platform, logger: log}
 	return platform.monitor
 }
-func (platform *mobilePlatform) UsePlatformNetworkInterfaces() bool { return platform.host != nil }
+func (platform *mobilePlatform) hasPacketTunnelPath() bool {
+	source, ok := platform.host.(interface{ HasPacketTunnelPath() bool })
+	return ok && source.HasPacketTunnelPath()
+}
+
+func (platform *mobilePlatform) UsePlatformNetworkInterfaces() bool {
+	// The multi-interface dialer leaves the default interface unbound.
+	// Use the monitor's physical interface for Darwin IP_BOUND_IF instead.
+	return platform.host != nil && !platform.hasPacketTunnelPath()
+}
+
+func (platform *mobilePlatform) configureRoute(route *option.RouteOptions) {
+	if platform.UsePlatformAutoDetectInterfaceControl() {
+		route.AutoDetectInterface = true
+	} else if runtime.GOOS == "ios" || platform.hasPacketTunnelPath() {
+		route.AutoDetectInterface = platform.hasPacketTunnelPath() && route.DefaultInterface == ""
+	}
+}
 func (platform *mobilePlatform) NetworkInterfaces() ([]adapter.NetworkInterface, error) {
 	if platform.monitor == nil {
 		return nil, nil

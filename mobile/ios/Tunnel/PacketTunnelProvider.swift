@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import NetworkExtension
 import os
 
@@ -10,6 +11,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var bridge: PacketFlowBridge?
     private var meshOnly = false
     private var session: LocalSession?
+    private var monitor: NWPathMonitor?
+
+    // Hand the extension's underlying Wi-Fi/cellular path to the existing
+    // mobile network monitor. The Go host owns and frees the returned string.
+    private func currentNetwork() -> UnsafeMutablePointer<CChar>? {
+        guard let path = monitor?.currentPath, path.status == .satisfied,
+              let link = path.availableInterfaces.first(where: {
+                  path.usesInterfaceType($0.type) && ($0.type == .wifi || $0.type == .cellular || $0.type == .wiredEthernet)
+              }) else { return strdup("[]") }
+        let transport = link.type == .cellular ? "cellular" : (link.type == .wifi ? "wifi" : "ethernet")
+        let network: [String: Any] = ["name": link.name, "index": link.index,
+                                      "transport": transport, "metered": path.isExpensive]
+        guard let data = try? JSONSerialization.data(withJSONObject: [network]) else { return nil }
+        return strdup(String(decoding: data, as: UTF8.self))
+    }
 
     private var hasMeshTunnelOnly: Bool {
         tunnelLock.lock()
@@ -20,6 +36,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         lifecycle.async {
             do {
+                let monitor = NWPathMonitor()
+                self.monitor = monitor
+                let firstPath = DispatchSemaphore(value: 0)
+                monitor.pathUpdateHandler = { [log = self.log] path in
+                    log.info("VPN underlying path ready=\(path.status == .satisfied) IPv4=\(path.supportsIPv4) IPv6=\(path.supportsIPv6)")
+                    firstPath.signal()
+                }
+                monitor.start(queue: DispatchQueue(label: "org.ackwrap.network-path"))
                 self.session = try NativeBackend.start(
                     context: UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque()),
                     open: { context, settings in
@@ -31,8 +55,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         guard let pointer = UnsafeRawPointer(bitPattern: context) else { return -1 }
                         let provider = Unmanaged<PacketTunnelProvider>.fromOpaque(pointer).takeUnretainedValue()
                         return provider.closeTunnel()
+                    },
+                    networks: { context in
+                        guard let pointer = UnsafeRawPointer(bitPattern: context) else { return nil }
+                        return Unmanaged<PacketTunnelProvider>.fromOpaque(pointer).takeUnretainedValue().currentNetwork()
                     }
                 )
+                // Path discovery runs concurrently with starting the management backend.
+                _ = firstPath.wait(timeout: .now() + 1)
                 do {
                     try NativeBackend.check(AckwrapConnectVPN())
                 } catch {
@@ -69,6 +99,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         do { try NativeBackend.check(AckwrapStop()) }
         catch { log.error("Could not shut down the local backend") }
         _ = closeTunnel()
+        monitor?.cancel()
+        monitor = nil
         session = nil
     }
 

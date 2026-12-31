@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import NetworkExtension
+import os
 
 struct TunnelSettings: Decodable {
     let addresses: [String]
@@ -73,25 +74,45 @@ final class PacketFlowBridge {
     private let flowDescriptor: Int32
     private let mtu: Int
     private var readSource: DispatchSourceRead?
+    private var reportedWriteFailure = false
+    private let log = Logger(subsystem: "org.ackwrap.mobile", category: "packet-flow")
 
     init(flow: NEPacketTunnelFlow, mtu: Int) throws {
+        let descriptors = try Self.makeChannel(mtu: mtu)
+        self.flow = flow
+        self.mtu = mtu
+        ownedDescriptor = descriptors[0]
+        flowDescriptor = descriptors[1]
+    }
+
+    static func makeChannel(mtu: Int) throws -> [Int32] {
         var descriptors: [Int32] = [-1, -1]
         guard socketpair(AF_UNIX, SOCK_DGRAM, 0, &descriptors) == 0 else {
             throw VPNError("Could not allocate the packet tunnel channel")
         }
         for descriptor in descriptors {
             var noSignal: Int32 = 1
+            // Darwin limits each UNIX datagram by SO_SNDBUF. The default can
+            // be smaller than the tunnel's MTU plus the address-family header.
+            let length = socklen_t(MemoryLayout<Int32>.size)
+            for option in [SO_SNDBUF, SO_RCVBUF] {
+                var capacity: Int32 = 256 * 1024
+                if setsockopt(descriptor, SOL_SOCKET, option, &capacity, length) != 0 {
+                    capacity = Int32(mtu + 4)
+                    guard setsockopt(descriptor, SOL_SOCKET, option, &capacity, length) == 0 else {
+                        descriptors.forEach { _ = Darwin.close($0) }
+                        throw VPNError("Could not size the packet tunnel channel")
+                    }
+                }
+            }
             guard fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0,
                   fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0,
-                  setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                  setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, length) == 0 else {
                 descriptors.forEach { _ = Darwin.close($0) }
                 throw VPNError("Could not configure the packet tunnel channel")
             }
         }
-        self.flow = flow
-        self.mtu = mtu
-        ownedDescriptor = descriptors[0]
-        flowDescriptor = descriptors[1]
+        return descriptors
     }
 
     func start() -> Int32 {
@@ -121,8 +142,13 @@ final class PacketFlowBridge {
                 var header = family.uint32Value.bigEndian
                 var frame = withUnsafeBytes(of: &header) { Data($0) }
                 frame.append(packet)
-                frame.withUnsafeBytes {
-                    _ = send(self.flowDescriptor, $0.baseAddress, $0.count, 0)
+                let sent = frame.withUnsafeBytes {
+                    send(self.flowDescriptor, $0.baseAddress, $0.count, 0)
+                }
+                if sent < 0 && !reportedWriteFailure {
+                    let code = errno
+                    reportedWriteFailure = true
+                    log.error("Could not forward packet to core, errno=\(code)")
                 }
             }
         }

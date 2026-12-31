@@ -101,6 +101,7 @@ func (m *mobileNetworkMonitor) refresh() {
 		return
 	}
 	m.snapshot = snapshot
+	m.platform.nat64.Store(false)
 	callbacks := m.callbacks.Array()
 	m.mu.Unlock()
 	if err := m.platform.network.UpdateInterfaces(); err != nil {
@@ -119,8 +120,7 @@ func (m *mobileNetworkMonitor) readNetworks() ([]MobileNetwork, error) {
 			return networks, err
 		}
 	}
-	// Network Extension routes its own sockets outside the VPN; expose the
-	// usable interface addresses without binding those outbound sockets.
+	// Hosts without a path callback can still expose their usable addresses.
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil, err

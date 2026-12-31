@@ -129,6 +129,10 @@ func (vpn nativeMobileVPNUpdater) InstallMobilePackage(path string) error {
 	return nil
 }
 
+func (vpn nativeVPN) HasPacketTunnelPath() bool {
+	return runtime.GOOS == "ios" && vpn.networks != nil
+}
+
 func (vpn nativeVPN) MobileNetworks() ([]service.MobileNetwork, error) {
 	if vpn.networks == nil {
 		return nil, nil
