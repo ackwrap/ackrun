@@ -1,167 +1,139 @@
-import NetworkExtension
 import UIKit
 import WebKit
 
 final class VPNViewController: UIViewController, WKNavigationDelegate {
-    private let offlineBackend = OfflineBackend()
-    private let toggle = UIButton(type: .system)
-    private let status = UILabel()
+    private let vpn = VPNController()
     private let web: WKWebView = {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         return WKWebView(frame: .zero, configuration: configuration)
     }()
-    private var manager: NETunnelProviderManager?
     private var displayedURL: URL?
-    private var transition = false
+    private var displayedToken: String?
+
+    override func loadView() {
+        view = web
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
-        toggle.setTitle("Connect VPN", for: .normal)
-        toggle.isEnabled = false
-        toggle.addTarget(self, action: #selector(toggleVPN), for: .touchUpInside)
-        status.text = "Starting Ackwrap"
-        status.textAlignment = .center
-        status.numberOfLines = 0
         web.navigationDelegate = self
-        let layout = UIStackView(arrangedSubviews: [toggle, status, web])
-        layout.spacing = 4
-        layout.axis = .vertical
-        layout.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(layout)
-        let bounds = view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([
-            layout.topAnchor.constraint(equalTo: bounds.topAnchor),
-            layout.leadingAnchor.constraint(equalTo: bounds.leadingAnchor),
-            layout.trailingAnchor.constraint(equalTo: bounds.trailingAnchor),
-            layout.bottomAnchor.constraint(equalTo: bounds.bottomAnchor)
-        ])
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: .NEVPNStatusDidChange, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh),
-                                               name: UIApplication.didBecomeActiveNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(releaseOfflineBackend),
-                                               name: UIApplication.didEnterBackgroundNotification, object: nil)
-        Task {
-            do {
-                manager = try await NETunnelProviderManager.loadAllFromPreferences().first { item in
-                    (item.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerIdentifier
-                } ?? NETunnelProviderManager()
-                refresh()
-            } catch {
-                status.text = error.localizedDescription
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.isOpaque = false
+        applyTheme("dark")
+        web.configuration.userContentController.add(MobileBridge(self), name: "ackwrap")
+        vpn.onChange = { [weak self] state in self?.render(state) }
+        vpn.start()
+    }
+
+    private func applyTheme(_ theme: String) {
+        overrideUserInterfaceStyle = theme == "light" ? .light : .dark
+        web.backgroundColor = theme == "light" ? .white : UIColor(red: 17/255, green: 18/255, blue: 20/255, alpha: 1)
+        web.scrollView.backgroundColor = web.backgroundColor
+        setNeedsStatusBarAppearanceUpdate()
+    }
+
+    private func render(_ state: VPNController.State) {
+        if let session = state.session, session.endpoint != displayedURL || session.token != displayedToken {
+            showManagement(session)
+        } else if displayedURL != nil {
+            publishState()
+        }
+        if let error = state.error, state.session == nil {
+            showFailure(error)
+        }
+    }
+
+    private func showFailure(_ error: String) {
+        guard presentedViewController == nil else { return }
+        let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let alert = UIAlertController(title: "Ackwrap", message: error, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: zh ? "重试" : "Retry", style: .default) { [weak self] _ in
+            self?.displayedURL = nil
+            self?.vpn.retry()
+        })
+        if vpn.state.connected {
+            alert.addAction(UIAlertAction(title: zh ? "断开 VPN" : "Disconnect VPN", style: .destructive) { [weak self] _ in
+                self?.vpn.disconnect()
+            })
+        }
+        present(alert, animated: true)
+    }
+
+    // AppLayout reads this bridge synchronously before mounting its mobile controls.
+    private func installBridge() {
+        let scripts = web.configuration.userContentController
+        scripts.removeAllUserScripts()
+        let status = (try? JSONSerialization.data(withJSONObject: vpn.state.status)) ?? Data()
+        let source = """
+            window.AckwrapMobile = {
+              state: \(String(decoding: status, as: UTF8.self)),
+              getVpnState() { return JSON.stringify(this.state) },
+              toggleVpn() { window.webkit.messageHandlers.ackwrap.postMessage('toggle') },
+              connectVpn() { window.webkit.messageHandlers.ackwrap.postMessage('connect') },
+              disconnectVpn() { window.webkit.messageHandlers.ackwrap.postMessage('disconnect') },
+              setTheme(theme) { window.webkit.messageHandlers.ackwrap.postMessage(theme) }
+            }
+            """
+        scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    private func publishState() {
+        web.callAsyncJavaScript("""
+            if (window.AckwrapMobile) {
+              window.AckwrapMobile.state = state
+              window.dispatchEvent(new CustomEvent('ackwrap-mobile-vpn', { detail: state }))
+            }
+            """, arguments: ["state": vpn.state.status], in: nil, in: .page, completionHandler: nil)
+    }
+
+    private final class MobileBridge: NSObject, WKScriptMessageHandler {
+        weak var owner: VPNViewController?
+
+        init(_ owner: VPNViewController) { self.owner = owner }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            let origin = message.frameInfo.securityOrigin
+            guard let owner, message.frameInfo.isMainFrame, origin.protocol == "http",
+                  origin.host == "127.0.0.1", origin.port == owner.displayedURL?.port,
+                  let command = message.body as? String else { return }
+            switch command {
+            case "dark", "light": owner.applyTheme(command)
+            case "toggle": owner.vpn.state.connected ? owner.vpn.disconnect() : owner.vpn.connect()
+            case "connect": owner.vpn.connect()
+            case "disconnect": owner.vpn.disconnect()
+            default: break
             }
         }
     }
 
-    private var providerIdentifier: String? {
-        Bundle.main.object(forInfoDictionaryKey: "AckwrapTunnelIdentifier") as? String
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        publishState()
     }
 
-    @objc private func toggleVPN() {
-        guard let manager, !transition else { return }
-        if manager.connection.status == .connected {
-            manager.connection.stopVPNTunnel()
-            return
-        }
-        guard let identifier = providerIdentifier else { return }
-        transition = true
-        toggle.isEnabled = false
-        status.text = "Connecting VPN"
-        Task {
-            do {
-                let configuration = NETunnelProviderProtocol()
-                configuration.providerBundleIdentifier = identifier
-                configuration.serverAddress = "Ackwrap"
-                manager.protocolConfiguration = configuration
-                manager.localizedDescription = "Ackwrap"
-                manager.isEnabled = true
-                try await manager.saveToPreferences()
-                try await manager.loadFromPreferences()
-                try await offlineBackend.stop()
-                guard let session = manager.connection as? NETunnelProviderSession else {
-                    throw VPNError("Could not open the Ackwrap VPN session")
-                }
-                try session.startTunnel(options: nil)
-                transition = false
-            } catch {
-                transition = false
-                restoreLocalBackend(message: error.localizedDescription)
-            }
-        }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard (error as NSError).code != NSURLErrorCancelled, !vpn.state.pending else { return }
+        showFailure(error.localizedDescription)
     }
 
-    @objc private func refresh() {
-        guard let manager, !transition else { return }
-        switch manager.connection.status {
-        case .connected:
-            toggle.setTitle("Disconnect VPN", for: .normal)
-            toggle.isEnabled = true
-            status.text = "Checking VPN status"
-            if let session = manager.connection as? NETunnelProviderSession {
-                do {
-                    try session.sendProviderMessage(Data("local-session".utf8)) { data in
-                        DispatchQueue.main.async {
-                            guard session.status == .connected else { return }
-                            if let data, let credentials = try? JSONDecoder().decode(LocalSession.self, from: data) {
-                                self.status.text = credentials.meshOnly == true
-                                    ? "AckTier mesh only. Proxy disconnected."
-                                    : "VPN connected"
-                                self.showManagement(credentials)
-                            } else {
-                                self.status.text = "VPN status unavailable. Could not reach local management."
-                            }
-                        }
-                    }
-                } catch {
-                    status.text = error.localizedDescription
-                }
-            }
-        case .connecting, .reasserting, .disconnecting:
-            toggle.isEnabled = false
-            status.text = manager.connection.status == .disconnecting ? "Disconnecting VPN" : "Connecting VPN"
-        case .disconnected, .invalid:
-            if UIApplication.shared.applicationState != .background {
-                restoreLocalBackend(message: "VPN disconnected")
-            }
-        @unknown default:
-            status.text = "VPN status is unavailable"
-        }
-    }
-
-    @objc private func releaseOfflineBackend() {
-        let background = UIApplication.shared.beginBackgroundTask(withName: "Stop local Ackwrap", expirationHandler: nil)
-        Task {
-            try? await offlineBackend.stop()
-            if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
-        }
-    }
-
-    private func restoreLocalBackend(message: String) {
-        transition = true
-        status.text = message
-        Task {
-            defer {
-                self.transition = false
-                self.toggle.setTitle("Connect VPN", for: .normal)
-                self.toggle.isEnabled = true
-            }
-            do { self.showManagement(try await self.offlineBackend.start()) }
-            catch { self.status.text = error.localizedDescription }
-        }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        displayedURL = nil
+        vpn.retry()
     }
 
     private func showManagement(_ session: LocalSession) {
-        guard session.endpoint != displayedURL,
+        guard session.endpoint != displayedURL || session.token != displayedToken,
               session.endpoint.scheme == "http", session.endpoint.host == "127.0.0.1" else { return }
-        displayedURL = session.endpoint
         let properties: [HTTPCookiePropertyKey: Any] = [
             .name: "ackwrap_api_token", .value: session.token, .domain: "127.0.0.1",
             .path: "/api", HTTPCookiePropertyKey("HttpOnly"): "TRUE"
         ]
         guard let cookie = HTTPCookie(properties: properties) else { return }
+        displayedURL = session.endpoint
+        displayedToken = session.token
+        installBridge()
         web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) {
-            guard self.displayedURL == session.endpoint else { return }
+            guard self.displayedURL == session.endpoint, self.displayedToken == session.token else { return }
             self.web.load(URLRequest(url: session.endpoint))
         }
     }
@@ -171,32 +143,5 @@ final class VPNViewController: UIViewController, WKNavigationDelegate {
         let url = action.request.url
         let local = url?.scheme == "http" && url?.host == "127.0.0.1" && url?.port == displayedURL?.port
         decisionHandler(local ? .allow : .cancel)
-    }
-}
-
-private final class OfflineBackend {
-    private let queue = DispatchQueue(label: "org.ackwrap.app-backend")
-    private var session: LocalSession?
-
-    func start() async throws -> LocalSession {
-        try await withCheckedThrowingContinuation { continuation in
-            queue.async {
-                continuation.resume(with: Result {
-                    if let session = self.session { return session }
-                    let session = try NativeBackend.start(context: 0, open: { _, _ in -1 }, close: { _ in 0 })
-                    self.session = session
-                    return session
-                })
-            }
-        }
-    }
-
-    func stop() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            queue.async {
-                self.session = nil
-                continuation.resume(with: Result { try NativeBackend.check(AckwrapStop()) })
-            }
-        }
     }
 }

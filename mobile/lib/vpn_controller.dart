@@ -6,7 +6,7 @@ import 'package:ackwrap_desktop/ui/desktop_session.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// Android owns the tunnel. Only a native snapshot can change its displayed state.
+/// The native VPN service owns the tunnel and publishes its current state.
 class VpnController extends ChangeNotifier {
   VpnController({this.apiFactory, this.onOperation});
 

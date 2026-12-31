@@ -1,5 +1,5 @@
 name: ackwrap_mobile
-description: Ackwrap Flutter client for the Android VPN service.
+description: Ackwrap Flutter client for Android and iOS VPN services.
 publish_to: none
 version: 1.6.8+10
 

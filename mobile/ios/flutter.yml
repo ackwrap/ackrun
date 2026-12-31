@@ -1,0 +1,35 @@
+include: [project.yml]
+name: AckwrapFlutter
+packages:
+  FlutterNativeIntegration:
+    path: ../build/ios/SwiftPackages/FlutterNativeIntegration
+targets:
+  Ackwrap:
+    sources:REPLACE:
+      - path: FlutterApp
+      - path: App/VPNController.swift
+      - path: Assets.xcassets
+      - path: Shared
+        excludes: [Ackwrap.entitlements]
+    settings:
+      base:
+        FLUTTER_SWIFT_PACKAGE_OUTPUT: $(SRCROOT)/../build/ios/SwiftPackages
+    dependencies:
+      - package: FlutterNativeIntegration
+    postBuildScripts:
+      - name: Assemble Flutter
+        script: /bin/sh "$FLUTTER_SWIFT_PACKAGE_OUTPUT/Scripts/flutter_integration.sh" assemble
+        basedOnDependencyAnalysis: false
+        inputFileLists:
+          - $(FLUTTER_SWIFT_PACKAGE_OUTPUT)/Scripts/FlutterAssembleInputs.xcfilelist
+schemes:
+  Ackwrap:
+    build:
+      targets:
+        Ackwrap: all
+      preActions:
+        - name: Prepare Flutter
+          settingsTarget: Ackwrap
+          script: /bin/sh "$FLUTTER_SWIFT_PACKAGE_OUTPUT/Scripts/flutter_integration.sh" prebuild
+    archive:
+      config: Release

@@ -99,8 +99,8 @@ the build jobs do not receive the release secrets.
 
 ## iOS
 
-On a Mac with Xcode, the iPhoneOS SDK and XcodeGen, generate the device
-archive from the repository root:
+On a Mac with Xcode, the iPhoneOS SDK and XcodeGen, build the common
+device libraries and generate the WebView project from the repository root:
 
 ```sh
 python3 build.py --target ios --arch arm64 --output-dir mobile/ios/Artifacts
@@ -108,12 +108,31 @@ cd mobile/ios
 xcodegen generate
 ```
 
-Open `mobile/ios/Ackwrap.xcodeproj` and sign both the `Ackwrap` app and
+For the Flutter shell, use the Android client's Dart entry point with
+Flutter 3.50.4. After building the same device libraries, run from the root:
+
+```sh
+(cd desktop && flutter pub get --enforce-lockfile && flutter gen-l10n)
+cd mobile
+flutter pub get --enforce-lockfile
+flutter build swift-package --platform ios --build-mode release --no-codesign --no-pub
+cd ios
+xcodegen generate --spec flutter.yml
+```
+
+Open `mobile/ios/Ackwrap.xcodeproj` (WebView) or `mobile/ios/AckwrapFlutter.xcodeproj`
+(Flutter, Release). Both use the same bundle IDs and replace each other on
+the device. Sign both the `Ackwrap` app and
 `AckwrapTunnel` extension with a team and provisioning profiles that enable
 Packet Tunnel and the same App Group. Set `ACKWRAP_BUNDLE_ID` and
 `ACKWRAP_APP_GROUP` if your registered identifiers differ. Build and run
-the `Ackwrap` scheme on an iPhone running iOS 15 or later. The extension
-owns the backend while connected. The app hosts it while disconnected.
+the `Ackwrap` scheme on an iPhone running iOS 15 or later.
+
+Both projects link the Go and Cronet archives into `AckwrapCore.framework`.
+Only the app embeds the framework, in `Ackwrap.app/Frameworks`. The tunnel
+loads that same binary from `@executable_path/../../Frameworks`. The two
+processes have separate memory. The extension owns the backend while
+connected. The app hosts it while disconnected.
 If proxy startup fails, the extension allows up to 20 seconds for saved
 AckTier routes to come up. It stays active only with an established tunnel.
 The app reports a mesh-only connection separately from a connected proxy.

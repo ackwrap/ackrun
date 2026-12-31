@@ -7,34 +7,52 @@ settings:
     ACKWRAP_BUNDLE_ID: org.ackwrap.mobile
     ACKWRAP_APP_GROUP: group.$(ACKWRAP_BUNDLE_ID)
     SWIFT_VERSION: "5.0"
-    SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Artifacts/ios-arm64/libackwrap.h
-    # Both targets link the Go archive and its native Cronet dependency.
-    OTHER_LDFLAGS: >-
-      $(inherited) "$(SRCROOT)/Artifacts/ios-arm64/libackwrap.a"
-      "$(SRCROOT)/Artifacts/ios-arm64/libcronet.a" -lresolv
-      -framework CoreFoundation -framework CoreGraphics -framework CoreText
-      -framework Foundation -framework Security -framework UIKit -framework CFNetwork
-      -framework Network -framework MobileCoreServices -framework SystemConfiguration
-      -framework UniformTypeIdentifiers -framework CoreTelephony -framework CryptoTokenKit
-      -framework LocalAuthentication
     SUPPORTED_PLATFORMS: iphoneos
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
+  AckwrapCore:
+    type: framework
+    platform: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(ACKWRAP_BUNDLE_ID).core
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        # Strip the archive's local symbols while keeping the exported C interface.
+        STRIP_STYLE: non-global
+        # Load the Go archive even though the Swift callers live in other targets.
+        OTHER_LDFLAGS: >-
+          $(inherited) -force_load "$(SRCROOT)/Artifacts/ios-arm64/libackwrap.a"
+          -Wl,-exported_symbol,_Ackwrap*
+          "$(SRCROOT)/Artifacts/ios-arm64/libcronet.a" -lresolv
+          -framework CoreFoundation -framework CoreGraphics -framework CoreText
+          -framework Foundation -framework Security -framework UIKit -framework CFNetwork
+          -framework Network -framework MobileCoreServices -framework SystemConfiguration
+          -framework UniformTypeIdentifiers -framework CoreTelephony -framework CryptoTokenKit
+          -framework LocalAuthentication
   Ackwrap:
     type: application
     platform: iOS
     sources:
       - path: App
         excludes: [Info.plist]
+      - path: Assets.xcassets
       - path: Shared
         excludes: [Ackwrap.entitlements]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ACKWRAP_BUNDLE_ID)
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Artifacts/ios-arm64/libackwrap.h
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks
         INFOPLIST_FILE: App/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Shared/Ackwrap.entitlements
     dependencies:
+      - target: AckwrapCore
+        embed: true
       - target: AckwrapTunnel
         embed: true
   AckwrapTunnel:
@@ -48,6 +66,11 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ACKWRAP_BUNDLE_ID).tunnel
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Artifacts/ios-arm64/libackwrap.h
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/../../Frameworks
         INFOPLIST_FILE: Tunnel/Info.plist
         CODE_SIGN_ENTITLEMENTS: Shared/Ackwrap.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
+    dependencies:
+      - target: AckwrapCore
+        embed: false
