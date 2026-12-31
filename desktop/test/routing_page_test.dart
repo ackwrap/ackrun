@@ -227,6 +227,81 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'mobile rules align short actions and open a shared action sheet',
+    (tester) async {
+      _setSize(tester, const Size(390, 720));
+      final backend = _TestBackend([
+        {..._rule(1, 'Ad block', systemKey: 'ad_block'), 'outbound': 'block'},
+        {
+          ..._rule(2, 'Sample policy', type: 'geosite', values: ['example']),
+          'outbound': 'proxy',
+        },
+        {..._rule(3, 'Skip'), 'outbound': 'bypass'},
+        {..._rule(4, 'Stop'), 'outbound': 'reject'},
+        for (var i = 5; i <= 18; i++) _rule(i, 'Sample $i'),
+      ]);
+      await tester.pumpWidget(
+        _host(backend.api, dark: true, density: AckwrapDensity.mobile),
+      );
+      await tester.pumpAndSettle();
+      Finder inTable(String text) =>
+          find.descendant(of: _key('routing-table'), matching: find.text(text));
+      for (final label in ['阻断', '策略', '绕过', '拒绝']) {
+        expect(
+          tester.getCenter(inTable(label)).dx,
+          closeTo(tester.getCenter(inTable('动作')).dx, 1),
+        );
+      }
+      expect(
+        tester.getCenter(_key('routing-toggle:2')).dx,
+        closeTo(tester.getCenter(inTable('状态')).dx, 1),
+      );
+      expect(inTable('直连'), findsWidgets);
+      for (final label in ['#2', '系统默认', 'GeoSite', 'example', '策略 proxy']) {
+        expect(inTable(label), findsNothing);
+      }
+      expect(_key('routing-order:2'), findsOneWidget);
+      expect(_key('routing-order:1'), findsNothing);
+      await _tap(tester, inTable('广告拦截'));
+      expect(find.textContaining('系统默认'), findsOneWidget);
+      expect(_key('routing-delete:1'), findsNothing);
+      await _tap(tester, find.byType(CloseButton));
+
+      final row = _key('routing-rule:2');
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      final before = tester.getRect(row);
+      await tester.tap(inTable('Sample policy'));
+      await tester.pumpAndSettle();
+      expect(_key('routing-action-sheet'), findsOneWidget);
+      expect(find.textContaining('#2 · GeoSite'), findsOneWidget);
+      expect(find.text('example'), findsOneWidget);
+      for (final action in ['edit', 'edit-strategy', 'delete', 'details']) {
+        expect(_key('routing-$action:2'), findsOneWidget);
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(row), before);
+      await _tap(
+        tester,
+        find.descendant(
+          of: row,
+          matching: find.byIcon(Icons.chevron_right_rounded),
+        ),
+      );
+      await _tap(tester, _key('routing-delete:2'));
+      expect(_key('routing-action-sheet'), findsNothing);
+      expect(find.text('确认删除'), findsOneWidget);
+      await _tap(tester, find.text('取消'));
+      expect(backend.writes, isEmpty);
+      await _tap(tester, _key('routing-toggle:2'));
+      expect(backend.writes.single.path, ['rules', '2']);
+      expect(_key('routing-action-sheet'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('filters and shows protected details in a narrow dark window', (
     tester,
   ) async {
@@ -665,9 +740,10 @@ Widget _host(
   int refreshRevision = 0,
   bool dark = false,
   double textScale = 1,
+  AckwrapDensity density = AckwrapDensity.compact,
 }) => MaterialApp(
-  theme: ackwrapTheme(Brightness.light),
-  darkTheme: ackwrapTheme(Brightness.dark),
+  theme: ackwrapTheme(Brightness.light, density: density),
+  darkTheme: ackwrapTheme(Brightness.dark, density: density),
   themeMode: dark ? ThemeMode.dark : ThemeMode.light,
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(context)

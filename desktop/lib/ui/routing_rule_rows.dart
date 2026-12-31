@@ -44,6 +44,18 @@ String _ruleActionLabel(String outbound) => switch (outbound) {
 String _ruleOutboundLabel(DesktopRouteRule rule) =>
     rule.isFinal ? rule.outbound : _ruleActionLabel(rule.outbound);
 
+String _phoneRuleAction(DesktopRouteRule rule) {
+  if (rule.isFinal) return rule.outbound;
+  return switch (rule.outbound) {
+    'direct' => strings.direct,
+    'block' => strings.ruleActionBlock,
+    'proxy' => strings.ruleActionProxy,
+    'bypass' => strings.ruleActionBypass,
+    'reject' => strings.ruleActionReject,
+    _ => _ruleActionLabel(rule.outbound),
+  };
+}
+
 String _readOnlyLabel(DesktopRouteRule rule) {
   if (rule.isProtected) return strings.systemReadOnly;
   if (rule.isDeviceRule) return strings.deviceProtectionReadOnly;
@@ -94,6 +106,7 @@ class _RoutingTable extends StatelessWidget {
     required this.rows,
     required this.message,
     required this.onDetails,
+    required this.onShowActions,
     this.sort,
     this.onEdit,
     this.onEditStrategy,
@@ -104,6 +117,7 @@ class _RoutingTable extends StatelessWidget {
   final List<(int, DesktopRouteRule)> rows;
   final String message;
   final ValueChanged<DesktopRouteRule> onDetails;
+  final void Function(int position, DesktopRouteRule rule) onShowActions;
   final ValueChanged<DesktopRouteRule>? onEdit,
       onEditStrategy,
       onToggle,
@@ -281,7 +295,7 @@ class _RoutingTable extends StatelessWidget {
 
   Widget _mobileRank(
     BuildContext context,
-    int position,
+    int? position,
     DesktopRouteRule rule,
   ) {
     final t = AckwrapTokens.of(context);
@@ -289,11 +303,12 @@ class _RoutingTable extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 1,
       children: [
-        Text(
-          '#${position + 1}',
-          maxLines: 1,
-          style: TextStyle(fontSize: 10, color: t.tertiary),
-        ),
+        if (position != null)
+          Text(
+            '#${position + 1}',
+            maxLines: 1,
+            style: TextStyle(fontSize: 10, color: t.tertiary),
+          ),
         if (rule.fixedOrder)
           TableOrderLock(
             rule.isFinal ? strings.stretchToBottom : strings.stapleInFirst,
@@ -311,23 +326,26 @@ class _RoutingTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compactTable =
-        AckwrapTokens.of(context).mobile ||
-        SystemVpnScope.maybeOf(context) != null ||
-        MediaQuery.sizeOf(context).width < 640;
-    if (compactTable) {
-      final t = AckwrapTokens.of(context);
+    final t = AckwrapTokens.of(context);
+    final phone = t.mobile || SystemVpnScope.maybeOf(context) != null;
+    if (phone || MediaQuery.sizeOf(context).width < 640) {
+      void showActions(int index) {
+        final (position, rule) = rows[index];
+        onShowActions(position, rule);
+      }
+
       return AckwrapMobileTable(
         key: const ValueKey('routing-table'),
         rowCount: rows.length,
         rowKey: _rowKey,
+        onRowTap: phone ? showActions : null,
         wrapRow: sort == null
             ? null
             : (_, index, row) => sort!.dropTarget(rows[index].$2.id, row),
         empty: _RoutingEmptyRow(message),
         columns: [
-          const AckwrapMobileColumn(
-            '#',
+          AckwrapMobileColumn(
+            phone ? '' : '#',
             width: 38,
             align: TextAlign.center,
             cellAlignment: Alignment.center,
@@ -337,34 +355,59 @@ class _RoutingTable extends StatelessWidget {
           AckwrapMobileColumn(strings.name),
           AckwrapMobileColumn(
             strings.actions,
-            width: 60,
+            width: phone ? 54 : 60,
             align: TextAlign.center,
             cellAlignment: Alignment.center,
           ),
           AckwrapMobileColumn(
             strings.status,
-            width: 76,
+            width: phone ? 60 : 76,
             align: TextAlign.center,
             cellAlignment: Alignment.center,
           ),
+          if (phone)
+            const AckwrapMobileColumn(
+              '',
+              width: 26,
+              horizontalPadding: 0,
+              scaleWidth: false,
+              cellAlignment: Alignment.center,
+            ),
         ],
         cells: (context, index, scope) {
           final (position, rule) = rows[index];
-          final ruleType = _tableRuleType(rule);
-          final match = _matchSummary(rule);
+          final status = AckwrapMobileStatusChip(
+            key: rule.canEdit ? ValueKey('routing-toggle:${rule.id}') : null,
+            label: rule.enabled ? strings.enable : strings.disable,
+            active: rule.enabled,
+            tooltip: !rule.canEdit
+                ? _readOnlyLabel(rule)
+                : (rule.enabled ? strings.disableRule : strings.enableRule),
+            onPressed: !rule.canEdit || onToggle == null
+                ? null
+                : () => onToggle!(rule),
+          );
           return [
-            _mobileRank(context, position, rule),
+            _mobileRank(context, phone ? null : position, rule),
             AckwrapMobileTitleCell(
               title: _ruleName(rule),
               dimmed: !rule.enabled,
-              badge: AckwrapMobilePill(
-                rule.isProtected ? strings.systemDefault : ruleType,
-                highlight: rule.isProtected,
-              ),
-              subtitle: rule.isProtected ? '$ruleType · $match' : match,
+              badge: phone
+                  ? null
+                  : AckwrapMobilePill(
+                      rule.isProtected
+                          ? strings.systemDefault
+                          : _tableRuleType(rule),
+                      highlight: rule.isProtected,
+                    ),
+              subtitle: phone
+                  ? null
+                  : rule.isProtected
+                  ? '${_tableRuleType(rule)} · ${_matchSummary(rule)}'
+                  : _matchSummary(rule),
             ),
             AckwrapFlagText(
-              _ruleOutboundLabel(rule),
+              phone ? _phoneRuleAction(rule) : _ruleOutboundLabel(rule),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
@@ -375,56 +418,50 @@ class _RoutingTable extends StatelessWidget {
                 color: _mobileActionColor(t, rule),
               ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: AckwrapMobileStatusChip(
-                    key: rule.canEdit
-                        ? ValueKey('routing-toggle:${rule.id}')
-                        : null,
-                    label: rule.enabled ? strings.enable : strings.disable,
-                    active: rule.enabled,
-                    tooltip: !rule.canEdit
-                        ? _readOnlyLabel(rule)
-                        : (rule.enabled
-                              ? strings.disableRule
-                              : strings.enableRule),
-                    onPressed: !rule.canEdit || onToggle == null
-                        ? null
-                        : () => onToggle!(rule),
+            if (phone) ...[
+              status,
+              AckwrapMobileIconBtn(
+                icon: Icons.chevron_right_rounded,
+                label: strings.view,
+                onPressed: () => showActions(index),
+              ),
+            ] else
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(child: status),
+                  AckwrapMobileChevron(
+                    expanded: scope.expanded,
+                    onTap: scope.toggleExpanded,
+                    label: strings.view,
                   ),
-                ),
-                AckwrapMobileChevron(
-                  expanded: scope.expanded,
-                  onTap: scope.toggleExpanded,
-                  label: strings.view,
-                ),
-              ],
-            ),
+                ],
+              ),
           ];
         },
-        expandedBuilder: (context, index) {
-          final (_, rule) = rows[index];
-          return AckwrapMobileDetailDrawer(
-            items: [
-              AckwrapMobileDetailItem(
-                strings.typeLabel,
-                Text(_tableRuleType(rule)),
-              ),
-              AckwrapMobileDetailItem(
-                strings.actions,
-                AckwrapFlagText(_ruleOutboundLabel(rule), flagSize: 14),
-              ),
-              AckwrapMobileDetailItem(
-                strings.matchValue,
-                Text(_matchSummary(rule)),
-                fullWidth: true,
-              ),
-            ],
-            actions: [_actions(rule)],
-          );
-        },
+        expandedBuilder: phone
+            ? null
+            : (context, index) {
+                final rule = rows[index].$2;
+                return AckwrapMobileDetailDrawer(
+                  items: [
+                    AckwrapMobileDetailItem(
+                      strings.typeLabel,
+                      Text(_tableRuleType(rule)),
+                    ),
+                    AckwrapMobileDetailItem(
+                      strings.actions,
+                      AckwrapFlagText(_ruleOutboundLabel(rule), flagSize: 14),
+                    ),
+                    AckwrapMobileDetailItem(
+                      strings.matchValue,
+                      Text(_matchSummary(rule)),
+                      fullWidth: true,
+                    ),
+                  ],
+                  actions: [_actions(rule)],
+                );
+              },
       );
     }
     return AckwrapTable(

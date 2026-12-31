@@ -90,12 +90,14 @@ class LibraryNode extends DesktopNode {
     required super.enabled,
     required super.preferred,
     required this.status,
+    this.traceHost = '',
     this.subscriptionId,
     this.updatedAt,
     super.latencyMs,
   });
 
   final LibraryNodeStatus status;
+  final String traceHost;
   final int? subscriptionId;
   final DateTime? updatedAt;
 }
@@ -439,6 +441,7 @@ class LibraryOptionsApi {
         },
         uid: uid,
         name: nameIsServer ? '' : libraryDisplayLabel(name, ''),
+        traceHost: nodeTraceHost(server),
         protocol: _protocol.hasMatch(protocol) ? protocol : '',
         source: libraryDisplayLabel(source, ''),
         enabled: enabled,

@@ -607,6 +607,9 @@ void main() {
       await tester.tap(find.text('HK Edge 01'));
       await tester.pumpAndSettle();
       expect(find.text(strings.routeTracking), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(strings.routeTracking), findsNothing);
 
       await tab(4);
       for (final page in [
@@ -1389,8 +1392,26 @@ void main() {
 
       final firstRow = tester.getCenter(find.text('hk-alpha'));
       await swipe('hk-alpha', -265);
+      expect(tester.getCenter(find.text('hk-alpha')), firstRow);
       expect(find.text('探测'), findsOneWidget);
       expect(find.text(strings.delete), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text(strings.delete)).style?.color,
+        Colors.white,
+      );
+      expect(
+        tester
+            .widget<Material>(
+              find
+                  .ancestor(
+                    of: find.text(strings.delete),
+                    matching: find.byType(Material),
+                  )
+                  .first,
+            )
+            .color,
+        const Color(0xffcf252e),
+      );
       expect(api.deletedNodes, isEmpty);
       await tester.dragFrom(firstRow, const Offset(165, 0));
       await tester.pumpAndSettle();
@@ -1400,6 +1421,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('探测'), findsNothing);
       expect(find.text(strings.routeTracking), findsNothing);
+      await tester.tap(find.text('TW-beta'));
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const ValueKey('node-action-sheet'));
+      expect(
+        find.descendant(of: sheet, matching: find.text('TW-beta')),
+        findsOneWidget,
+      );
+      for (final action in [
+        strings.routeTracking,
+        strings.iP,
+        strings.details,
+        strings.disableAction,
+      ]) {
+        expect(
+          find.descendant(of: sheet, matching: find.text(action)).hitTestable(),
+          findsOneWidget,
+        );
+      }
+      expect(find.textContaining('unknown'), findsNothing);
+      await tester.tap(
+        find.descendant(of: sheet, matching: find.text(strings.details)),
+      );
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(find.byKey(const ValueKey('node-detail-dialog')), findsOneWidget);
+      expect(find.text(strings.name2('TW-beta')), findsOneWidget);
+      expect(find.text(strings.status2(strings.notTested)), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.text('hk-alpha')), firstRow);
       await swipe('hk-alpha', -180);
       await swipe('TW-beta', -180);
       expect(find.text(strings.delete), findsOneWidget);
@@ -1506,6 +1557,9 @@ void main() {
       await tester.tap(find.text('HK Alpha'));
       await tester.pumpAndSettle();
       expect(find.text(strings.routeTracking), findsOneWidget);
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('node-action-sheet')), findsNothing);
 
       final nextPage = _byTooltip(desktopPaginationLabels.nextPage);
       await tester.ensureVisible(nextPage);
@@ -1936,7 +1990,7 @@ void main() {
       expect(find.textContaining('HK|香港|HongKong'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // 2. Routing Rules compact mobile table + inline expansion.
+      // 2. Routing rules open a bottom sheet and preserve the list on return.
       await tab(2);
       expect(find.byType(AckwrapMobileTable), findsWidgets);
       expect(find.byType(AckwrapTableCard), findsNothing);
@@ -1944,6 +1998,10 @@ void main() {
       await tester.tap(find.text('Direct LAN Domains'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('routing-edit:2')), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('routing-edit:2')), findsNothing);
+      expect(find.text('Direct LAN Domains'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // 3. DNS Management: Global Settings & DNS Mode collapsed by default, plus 3 compact mobile tables.

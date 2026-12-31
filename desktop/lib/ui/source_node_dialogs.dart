@@ -112,7 +112,17 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(strings.configureSummary),
-                      Text(strings.status2((_nodeStatus(node)).toString())),
+                      Text(
+                        strings.status2(
+                          t.mobile
+                              ? switch (_nodeStatus(node)) {
+                                  'available' => strings.available2,
+                                  'unavailable' => strings.notAvailable5,
+                                  _ => strings.notTested,
+                                }
+                              : _nodeStatus(node),
+                        ),
+                      ),
                       Text(
                         strings.enabledPreferred(
                           node.enabled ? strings.yes : strings.no,

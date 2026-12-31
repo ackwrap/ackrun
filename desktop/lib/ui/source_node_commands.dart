@@ -263,6 +263,7 @@ extension _NodeCommands on _SourceNodesState {
           _NodeView.trace => SourceNodeTrace(
             name: _nodeName(node),
             uid: node.uid,
+            host: node is LibraryNode ? node.traceHost : '',
             api: api,
             events: widget.realtimeEvents,
             ready: widget.realtimeReady,

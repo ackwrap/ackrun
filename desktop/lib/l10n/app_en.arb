@@ -2957,6 +2957,10 @@
       }
     }
   },
+  "ruleActionBlock": "Block",
+  "ruleActionBypass": "Bypass",
+  "ruleActionProxy": "Policy",
+  "ruleActionReject": "Reject",
   "ruleDeleteUnconfirmed": "Could not confirm that the rule was deleted. Refresh the list and try again.",
   "ruleHasBeenDiscontinuedInDraft": "Rule disabled. Changes will apply automatically.",
   "ruleImportCompletedNewUpdate": "Rule Import Completed: New {arg0}, Update {arg1}",
@@ -3585,7 +3589,6 @@
   "tabLoadingFailedResearchOrManually": "tab loading failed, please research or manually fill in.",
   "tagCanOnlyContainLettersNumbers": "Tag can only contain letters, numbers, hyphens and underlined characters.",
   "takeOverDnsmasq": "Take over dnsmasq",
-  "targetAddressHidden": "Target address hidden",
   "targetAlreadyExistsCheckNameOr": "The target already exists, check the name or confirm the overlay.",
   "targetFailed": "Target failed.",
   "targetField": "Target field",

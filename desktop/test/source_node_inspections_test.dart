@@ -5,6 +5,7 @@ import 'package:ackwrap_desktop/node_inspections_api.dart';
 import 'package:ackwrap_desktop/ui/source_node_inspections.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,6 +13,14 @@ const _uid = '0000000000000001';
 const _otherUid = '0000000000000002';
 
 void main() {
+  test('trace target accepts hostnames and IPs but never connection links', () {
+    expect(nodeTraceHost('endpoint.example.test'), 'endpoint.example.test');
+    expect(nodeTraceHost('192.0.2.1'), '192.0.2.1');
+    expect(nodeTraceHost('2001:db8::1'), '2001:db8::1');
+    expect(nodeTraceHost('socks://fixture-only@127.0.0.1:1080'), isEmpty);
+    expect(nodeTraceHost('user:secret@fixture.invalid'), isEmpty);
+  });
+
   testWidgets('batch shares resolve to the clipboard only on user request', (
     tester,
   ) async {
@@ -100,7 +109,7 @@ void main() {
       fail = false;
       await _press(tester, '重新检测');
       expect(find.text('入口 IP 与出口 IP 不一致'), findsOneWidget);
-      expect(find.text('192.0.2.1'), findsNothing);
+      expect(find.text('192.0.2.1'), findsOneWidget);
       expect(find.text('198.51.100.2'), findsOneWidget);
       await _press(tester, '出口 IP 归属详情（可选）');
       expect(checks, List.filled(2, NodeInspectionsApi.geoDisabled));
@@ -109,6 +118,154 @@ void main() {
       expect(find.text('合成归属'), findsOneWidget);
     },
   );
+
+  testWidgets('phone exit summary and Geo fields fit the available width', (
+    tester,
+  ) async {
+    _phoneSize(tester);
+    final providers = <String>[];
+    final api = NodeInspectionsApi((method, path, {query, body}) async {
+      if (method == 'GET') {
+        return {
+          'items': [
+            {'enabled': true, 'key': 'demo', 'name': '合成地理位置服务'},
+          ],
+        };
+      }
+      final provider = query!['geo_provider']!;
+      providers.add(provider);
+      return {
+        'uid': _uid,
+        'node_ip': '2001:db8:1234:5678:90ab:cdef:1234:5679',
+        'exit_ip': '2001:db8:1234:5678:90ab:cdef:1234:5678',
+        'matched': false,
+        'resolution': 'alidns_doh',
+        if (provider == 'demo')
+          'geo': {
+            'country': '合成国家',
+            'prov': '合成地区',
+            'city': '合成城市',
+            'asnumber': '64512',
+            'owner': 'Synthetic Example Network Services',
+            'source': 'Geo test',
+            'lat': 15.25,
+            'lng': 88.5,
+          },
+      };
+    });
+    await tester.pumpWidget(
+      _dialog(SourceNodeExit(name: '测试节点', uid: _uid, api: api), mobile: true),
+    );
+    await tester.pumpAndSettle();
+    expect(providers, isEmpty);
+    await _press(tester, '开始检测');
+    expect(
+      tester.getSize(find.byKey(const ValueKey('node-exit-dialog'))).width,
+      428,
+    );
+    expect(find.text('2001:db8:1234:5678:90ab:cdef:1234:5678'), findsOneWidget);
+    expect(find.text('2001:db8:1234:5678:90ab:cdef:1234:5679'), findsOneWidget);
+    await _press(tester, '出口 IP 归属详情（可选）');
+    expect(providers, [NodeInspectionsApi.geoDisabled]);
+    _expectGeoAligned(tester, '合成地理位置服务', '查询归属');
+    await _press(tester, '查询归属');
+    expect(providers.last, 'demo');
+    expect(find.text('网段 / Whois'), findsNothing);
+    expect(find.text('Geo test').hitTestable(), findsOneWidget);
+    expect(
+      tester.getTopRight(find.text('64512')).dx,
+      closeTo(tester.getTopRight(find.text('Geo test')).dx, 1),
+    );
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Geo test'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CloseButton).hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('重新检测'));
+    await tester.pumpAndSettle();
+    expect(providers.last, NodeInspectionsApi.geoDisabled);
+    expect(find.text('Geo test'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone trace prioritizes hops and still cancels on close', (
+    tester,
+  ) async {
+    _phoneSize(tester);
+    final events = StreamController<RealtimeEvent>.broadcast();
+    addTearDown(events.close);
+    late String task;
+    final canceled = <String>[];
+    final api = NodeInspectionsApi((method, path, {query, body}) async {
+      if (method == 'GET') return {'items': []};
+      if (method == 'DELETE') {
+        canceled.add(path.last);
+        return {'success': true};
+      }
+      task = body!['trace_id'] as String;
+      return {'trace_id': task, 'uid': _uid, 'status': 'started'};
+    });
+    await tester.pumpWidget(
+      _dialog(
+        SourceNodeTrace(
+          name: '测试节点',
+          uid: _uid,
+          host: 'node.example.test',
+          api: api,
+          events: events.stream,
+          ready: () => true,
+        ),
+        mobile: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ICMP · node.example.test'), findsOneWidget);
+    _expectGeoAligned(tester, '关闭 Geo 查询', '开始追踪');
+    await _press(tester, '开始追踪');
+    events.add(
+      RealtimeEvent(
+        type: 'node.traceroute',
+        trace: NodeTraceEvent.decode({
+          'trace_id': task,
+          'uid': _uid,
+          'status': 'hop',
+          'resolved_ip': '192.0.2.1',
+          'duration_ms': 432,
+          'hop': {
+            'ttl': 1,
+            'attempts': [
+              {'success': true, 'ip': '192.0.2.10', 'rtt_ms': 123.4},
+            ],
+          },
+        }),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byType(AckwrapMobileTable)).dy,
+      lessThan(220),
+    );
+    expect(find.text('ICMP · node.example.test → 192.0.2.1'), findsOneWidget);
+    expect(find.text('192.0.2.10'), findsOneWidget);
+    expect(find.text('432 ms'), findsOneWidget);
+    expect(
+      tester
+          .renderObject<RenderParagraph>(find.text('123.4 ms'))
+          .didExceedMaxLines,
+      isFalse,
+    );
+    _expectGeoAligned(tester, '关闭 Geo 查询', '停止追踪');
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    await _pressChevron(tester);
+    expect(find.text('123.40 ms'), findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    expect(canceled, [task]);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'route trace isolates UID and task, handles live hops and cancels on Escape',
@@ -142,6 +299,7 @@ void main() {
           SourceNodeTrace(
             name: '🇯🇵 合成节点',
             uid: _uid,
+            host: 'node.example.test',
             api: api,
             events: events.stream,
             ready: () => false,
@@ -233,9 +391,9 @@ void main() {
         expect(find.text('合成运营商'), findsOneWidget);
         expect(find.text('AS4812 [CHINANET-SH]'), findsOneWidget);
         expect(find.text('* [RFC1918]'), findsOneWidget);
-        expect(find.text('192.0.2.1'), findsNothing);
-        expect(find.text('target.example.test'), findsNothing);
-        expect(find.text('目标地址已隐藏'), findsOneWidget);
+        expect(find.text('node.example.test → 192.0.2.1'), findsOneWidget);
+        expect(find.text('192.0.2.1'), findsOneWidget);
+        expect(find.text('target.example.test'), findsOneWidget);
       }
 
       expect(find.text('第 1 跳'), findsNothing);
@@ -245,9 +403,8 @@ void main() {
       expect(find.byType(AckwrapMobileTable), findsOneWidget);
       expect(find.byType(AckwrapTableCard), findsNothing);
       expect(find.text('192.0.2.10'), findsOneWidget);
-      expect(find.text('192.0.2.1'), findsNothing);
-      expect(find.text('target.example.test'), findsNothing);
-      expect(find.text('目标地址已隐藏'), findsOneWidget);
+      expect(find.text('192.0.2.1'), findsOneWidget);
+      expect(find.text('目标地址已隐藏'), findsNothing);
       await _pressChevron(tester);
       expect(find.text('* [CN2-BackBone]'), findsOneWidget);
       expect(find.text('合成运营商'), findsOneWidget);
@@ -256,6 +413,8 @@ void main() {
       expect(find.text('追踪完成，已到达目标'), findsOneWidget);
       await _press(tester, '重新追踪');
       expect(begins.toSet(), hasLength(2));
+      expect(find.text('node.example.test'), findsOneWidget);
+      expect(find.textContaining('192.0.2.1'), findsNothing);
       send(
         begins.last,
         _uid,
@@ -293,6 +452,22 @@ void main() {
   );
 }
 
+void _expectGeoAligned(WidgetTester tester, String selected, String action) {
+  // Check the painted outline. The form field's hit box can extend below it.
+  final field = InputDecorator.containerOf(
+    tester.element(find.text(selected)),
+  )!;
+  final outline = field.localToGlobal(Offset.zero) & field.size;
+  final button = tester.getRect(
+    find.ancestor(
+      of: find.text(action),
+      matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+    ),
+  );
+  expect(outline.top, closeTo(button.top, 0.5));
+  expect(outline.bottom, closeTo(button.bottom, 0.5));
+}
+
 Future<void> _press(WidgetTester tester, String text) async {
   final button = find.ancestor(
     of: find.text(text),
@@ -310,8 +485,19 @@ Future<void> _pressChevron(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Widget _dialog(Widget dialog) => MaterialApp(
-  theme: ackwrapTheme(Brightness.dark),
+void _phoneSize(WidgetTester tester) {
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = const Size(428, 926);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+}
+
+Widget _dialog(Widget dialog, {bool mobile = false}) => MaterialApp(
+  theme: ackwrapTheme(
+    Brightness.dark,
+    density: mobile ? AckwrapDensity.mobile : AckwrapDensity.compact,
+  ),
   home: Scaffold(body: _OpenOnMount(dialog)),
 );
 

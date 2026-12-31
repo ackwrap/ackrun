@@ -221,6 +221,7 @@ void main() {
       final node = page.items.single as LibraryNode;
       expect(node.status, LibraryNodeStatus.available);
       expect(node.latencyMs, 21);
+      expect(node.traceHost, 'connection-host');
       expect(node.name, isEmpty);
       expect(node.source, isEmpty);
     },

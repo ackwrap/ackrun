@@ -12,7 +12,7 @@ import '../reorder_ids.dart';
 import '../routing_api.dart';
 import 'source_group_members.dart' show SourceGroupPicker;
 import 'source_group_widgets.dart' show SourceGroupChoice;
-import 'source_widgets.dart' show SourceDialogScope;
+import 'source_widgets.dart' show SourceDialogScope, mobileActionSheetRoute;
 import 'table_row_reorder.dart';
 import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
@@ -442,6 +442,91 @@ class _RoutingPageState extends State<RoutingPage> {
   Future<void> _details(DesktopRouteRule rule) =>
       _withDialog<void>((_, _) => _RuleDetails(rule: rule));
 
+  Future<void> _showRuleActions(int position, DesktopRouteRule rule) async {
+    if (_dialogOpen || _strategyDialogs.isOpen) return;
+    final revision = _connectionRevision;
+    final route = mobileActionSheetRoute<ValueChanged<DesktopRouteRule>>(
+      context,
+      sheetKey: const ValueKey('routing-action-sheet'),
+      title: _ruleName(rule),
+      subtitle: [
+        '#${position + 1}',
+        if (rule.isProtected) strings.systemDefault,
+        _tableRuleType(rule),
+        _phoneRuleAction(rule),
+      ].join(' · '),
+      builder: (context) {
+        final theme = Theme.of(context);
+        Widget action(
+          String key,
+          IconData icon,
+          String label,
+          ValueChanged<DesktopRouteRule>? select, {
+          Color? color,
+        }) => ListTile(
+          key: ValueKey('routing-$key:${rule.id}'),
+          leading: Icon(icon, size: 21, color: color),
+          title: Text(
+            label,
+            style: theme.textTheme.bodyLarge?.copyWith(color: color),
+          ),
+          enabled: select != null,
+          onTap: select == null ? null : () => Navigator.pop(context, select),
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(strings.matchValue, style: theme.textTheme.bodySmall),
+              subtitle: Text(
+                _matchSummary(rule),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (rule.canEdit)
+              action(
+                'edit',
+                Icons.edit_outlined,
+                strings.edit,
+                _canWrite ? _edit : null,
+              ),
+            if (rule.canEditStrategy)
+              action(
+                'edit-strategy',
+                Icons.tune,
+                strings.editPolicy,
+                _canWrite ? _editRuleStrategy : null,
+              ),
+            action(
+              'details',
+              Icons.visibility_outlined,
+              strings.view,
+              _details,
+            ),
+            if (rule.canDelete)
+              action(
+                'delete',
+                Icons.delete_outline,
+                strings.delete,
+                _canWrite ? _delete : null,
+                color: AckwrapTokens.of(context).error,
+              ),
+          ],
+        );
+      },
+    );
+    _strategyDialogs.track(route);
+    final selected = await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(route);
+    if (!_isCurrent(revision) || selected == null) return;
+    // A refresh may have replaced or removed the rule while the sheet was open.
+    final current = _rules?.where((item) => item.id == rule.id).firstOrNull;
+    if (current != null) selected(current);
+  }
+
   bool get _canShareOrImport => _canWrite && !_dialogOpen && !_sharing;
 
   Future<void> _shareRules() async {
@@ -697,6 +782,7 @@ class _RoutingPageState extends State<RoutingPage> {
                       ? strings.noWayOutOfIt
                       : strings.thereNoRulesThatMeetCurrent,
                   onDetails: _details,
+                  onShowActions: _showRuleActions,
                   onEdit: _canWrite ? _edit : null,
                   onEditStrategy: _canWrite ? _editRuleStrategy : null,
                   onToggle: _canWrite ? _toggle : null,

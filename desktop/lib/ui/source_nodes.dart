@@ -656,6 +656,7 @@ class _SourceNodesState extends State<SourceNodes> {
     if (mobile || MediaQuery.sizeOf(context).width < 640) {
       return _MobileNodeTable(
         key: ValueKey(('mobile-node-table', _listRevision)),
+        mobileDialogs: mobile ? _dialogs : null,
         mobileActions: mobile ? widget.optionsApi?.nodeActions : null,
         onDelete: _canChange && mobile && widget.optionsApi != null
             ? _deleteNode

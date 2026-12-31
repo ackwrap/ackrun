@@ -328,9 +328,15 @@ class _NodeRowActionState extends State<_NodeRowAction> {
 
 /// A swipe only reveals actions. Even a full-width swipe never commits a write.
 class _NodeSwipeActions extends StatefulWidget {
-  const _NodeSwipeActions({required this.child, this.onProbe, this.onDelete});
+  const _NodeSwipeActions({
+    required this.child,
+    required this.trailingWidth,
+    this.onProbe,
+    this.onDelete,
+  });
 
   final Widget child;
+  final double trailingWidth;
   final VoidCallback? onProbe, onDelete;
 
   @override
@@ -354,12 +360,10 @@ class _NodeSwipeActionsState extends State<_NodeSwipeActions>
 
   @override
   Widget build(BuildContext context) {
-    final count =
-        (widget.onProbe == null ? 0 : 1) + (widget.onDelete == null ? 0 : 1);
-    if (count == 0) return widget.child;
+    if (widget.onProbe == null && widget.onDelete == null) return widget.child;
     final t = AckwrapTokens.of(context);
-    final width =
-        math.max(72.0, MediaQuery.textScalerOf(context).scale(54)) * count;
+    // Slide over the trailing controls only, keeping the node identity visible.
+    final width = widget.trailingWidth;
     final probe = desktopLocale.languageCode == 'zh' ? '探测' : 'Probe';
     Widget action(String label, Color fill, Color text, VoidCallback run) =>
         Expanded(
@@ -409,8 +413,8 @@ class _NodeSwipeActionsState extends State<_NodeSwipeActions>
             child: ClipRect(
               child: Stack(
                 children: [
-                  Transform.translate(
-                    offset: Offset(-offset, 0),
+                  ExcludeSemantics(
+                    excluding: offset > 0,
                     child: IgnorePointer(ignoring: offset > 0, child: child),
                   ),
                   if (offset > 0)
@@ -432,8 +436,8 @@ class _NodeSwipeActionsState extends State<_NodeSwipeActions>
                           if (widget.onDelete case final callback?)
                             action(
                               strings.delete,
-                              t.error,
-                              t.dangerText,
+                              const Color(0xffcf252e),
+                              Colors.white,
                               callback,
                             ),
                         ],
@@ -452,6 +456,7 @@ class _NodeSwipeActionsState extends State<_NodeSwipeActions>
 class _MobileNodeTable extends StatefulWidget {
   const _MobileNodeTable({
     super.key,
+    required this.mobileDialogs,
     required this.mobileActions,
     required this.onDelete,
     required this.items,
@@ -468,6 +473,7 @@ class _MobileNodeTable extends StatefulWidget {
     required this.empty,
   });
 
+  final SourceDialogScope? mobileDialogs;
   final LibraryNodeActions? mobileActions;
   final ValueChanged<DesktopNode>? onDelete;
   final List<DesktopNode> items;
@@ -567,9 +573,71 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
   }
 
   void _toggleRow(DesktopNode node) {
+    if (widget.mobileDialogs case final dialogs?) {
+      unawaited(_showActions(node, dialogs));
+      return;
+    }
     setState(() {
       _expanded = _isExpanded(node) ? null : node;
     });
+  }
+
+  Future<void> _showActions(DesktopNode node, SourceDialogScope dialogs) async {
+    if (dialogs.isOpen) return;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final flag = AckwrapCountryFlag.codeForEmoji(_flags[node.name] ?? '');
+    final route = mobileActionSheetRoute<ValueChanged<DesktopNode>>(
+      context,
+      sheetKey: const ValueKey('node-action-sheet'),
+      title: _nodeName(node),
+      subtitle: '${_nodeProtocol(node)} · ${_nodeSource(node)}',
+      leading: flag == null ? null : AckwrapCountryFlag(flag, size: 25),
+      builder: (context) {
+        final theme = Theme.of(context);
+        Widget action(
+          IconData icon,
+          String label,
+          ValueChanged<DesktopNode>? select,
+        ) => ListTile(
+          leading: Icon(icon, size: 21),
+          title: Text(label, style: theme.textTheme.bodyLarge),
+          enabled: select != null,
+          onTap: select == null ? null : () => Navigator.pop(context, select),
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (kind, label, icon, _) in _NodeRow._actionLabels)
+              action(
+                icon,
+                label,
+                widget.onDetails == null
+                    ? null
+                    : (current) => widget.onDetails?.call(current, kind),
+              ),
+            action(
+              Icons.power_settings_new_rounded,
+              node.enabled ? strings.disableAction : strings.enable,
+              widget.onEnabled == null
+                  ? null
+                  : (current) {
+                      if (current.enabled == node.enabled) {
+                        widget.onEnabled?.call(current);
+                      }
+                    },
+            ),
+          ],
+        );
+      },
+    );
+    dialogs.track(route);
+    final selected = await navigator.push(route);
+    if (!mounted || selected == null || dialogs != widget.mobileDialogs) return;
+    // A refresh may have replaced this row while the sheet was open.
+    final current = widget.items
+        .where((item) => _sameNode(node, item))
+        .firstOrNull;
+    if (current != null) selected(current);
   }
 
   @override
@@ -716,6 +784,7 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _NodeSwipeActions(
+          trailingWidth: delayColWidth + actionColWidth,
           onProbe: widget.mobileActions != null && canProbe
               ? () => widget.onProbe!(node)
               : null,
@@ -874,7 +943,9 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                         ),
                         Semantics(
                           button: true,
-                          expanded: isExpanded,
+                          expanded: widget.mobileDialogs == null
+                              ? isExpanded
+                              : null,
                           label: strings.details,
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
@@ -883,7 +954,9 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                               width: 30,
                               height: 38,
                               child: Icon(
-                                isExpanded
+                                widget.mobileDialogs != null
+                                    ? Icons.chevron_right_rounded
+                                    : isExpanded
                                     ? Icons.keyboard_arrow_up_rounded
                                     : Icons.keyboard_arrow_down_rounded,
                                 size: 18,
