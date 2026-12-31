@@ -38,6 +38,10 @@ func Start(dataDir string) (*Backend, error) {
 }
 
 func StartWithVPN(dataDir string, vpn service.MobileVPN) (*Backend, error) {
+	return startWithVPN(dataDir, vpn, runtime.GOOS == "ios")
+}
+
+func startWithVPN(dataDir string, vpn service.MobileVPN, handoff bool) (*Backend, error) {
 	if filepath.Clean(dataDir) != dataDir || !filepath.IsAbs(dataDir) {
 		return nil, errors.New("the backend requires an absolute app data directory")
 	}
@@ -74,6 +78,9 @@ func StartWithVPN(dataDir string, vpn service.MobileVPN) (*Backend, error) {
 	backend.server = &http.Server{
 		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if handoff {
+		listener.enableHandoff(backend.server)
 	}
 	go func() {
 		if err := backend.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -141,8 +148,36 @@ func (backend *Backend) Close() error {
 // HTTP shutdown does not own a connection after a WebSocket upgrade.
 type localListener struct {
 	net.Listener
-	mu      sync.Mutex
-	sockets map[*localConn]struct{}
+	mu       sync.Mutex
+	sockets  map[*localConn]struct{}
+	stopping bool
+}
+
+// On iOS the extension cannot start until the app releases its data directory.
+// net/http leaves speculative StateNew sockets open for at least five seconds
+// during Shutdown. Drain active requests normally, including configuration saves.
+func (listener *localListener) enableHandoff(server *http.Server) {
+	server.ConnState = func(conn net.Conn, state http.ConnState) {
+		if state == http.StateActive {
+			listener.mu.Lock()
+			conn.(*localConn).used = true
+			listener.mu.Unlock()
+		}
+	}
+	server.RegisterOnShutdown(func() {
+		var unused []*localConn
+		listener.mu.Lock()
+		listener.stopping = true
+		for conn := range listener.sockets {
+			if !conn.used {
+				unused = append(unused, conn)
+			}
+		}
+		listener.mu.Unlock()
+		for _, conn := range unused {
+			_ = conn.Close()
+		}
+	})
 }
 
 func (listener *localListener) Accept() (net.Conn, error) {
@@ -152,6 +187,11 @@ func (listener *localListener) Accept() (net.Conn, error) {
 	}
 	conn := &localConn{Conn: raw, listener: listener}
 	listener.mu.Lock()
+	if listener.stopping {
+		listener.mu.Unlock()
+		_ = raw.Close()
+		return nil, net.ErrClosed
+	}
 	listener.sockets[conn] = struct{}{}
 	listener.mu.Unlock()
 	return conn, nil
@@ -170,6 +210,7 @@ func (listener *localListener) closeRemaining() {
 type localConn struct {
 	net.Conn
 	listener *localListener
+	used     bool // guarded by listener.mu
 }
 
 func (conn *localConn) Close() error {

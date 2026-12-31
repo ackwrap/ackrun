@@ -136,11 +136,11 @@ func (svc *NodeGroupService) setupNodeGroups(req model.NodeGroupQuickSetupReques
 		{Name: "自动选择", Type: "urltest", FilterInclude: ".*", FilterExclude: "免费|过期|流量|官网|到期|剩余|套餐|订阅", Enabled: true, Priority: 100, TestInterval: 600, Tolerance: 100},
 		{Name: "全部节点", Type: "selector", FilterInclude: ".*", FilterExclude: "", Enabled: true, Priority: 101},
 	}
-	existingGroups, err := svc.store.ListNodeGroups()
+	existingGroups, err := svc.store.ListNodeGroupDefinitions()
 	if err != nil {
 		return 0, err
 	}
-	existingByName := make(map[string]model.NodeGroupWithStats, len(existingGroups))
+	existingByName := make(map[string]model.NodeGroup, len(existingGroups))
 	for _, group := range existingGroups {
 		existingByName[group.Name] = group
 	}
@@ -152,7 +152,7 @@ func (svc *NodeGroupService) setupNodeGroups(req model.NodeGroupQuickSetupReques
 		tmpl.FilterProtocols = req.FilterProtocols
 		tmpl.FilterSubscriptions = req.FilterSubscriptions
 		if existing, ok := existingByName[tmpl.Name]; ok {
-			if manual && quickSetupTemplateIdentityMatches(existing.NodeGroup, tmpl) && (existing.FilterProtocols != tmpl.FilterProtocols || existing.FilterSubscriptions != tmpl.FilterSubscriptions) {
+			if manual && quickSetupTemplateIdentityMatches(existing, tmpl) && (existing.FilterProtocols != tmpl.FilterProtocols || existing.FilterSubscriptions != tmpl.FilterSubscriptions) {
 				if err := svc.store.UpdateNodeGroupFilters(existing.ID, tmpl.FilterProtocols, tmpl.FilterSubscriptions); err != nil {
 					return createdCount, err
 				}
@@ -162,14 +162,9 @@ func (svc *NodeGroupService) setupNodeGroups(req model.NodeGroupQuickSetupReques
 			continue
 		}
 
-		// 预览匹配节点数
-		matchedNodes, err := svc.store.PreviewNodeGroupMatches(tmpl.FilterProtocols, tmpl.FilterSubscriptions, tmpl.FilterInclude, tmpl.FilterExclude)
-		if err != nil {
-			return createdCount, err
-		}
-
+		// allNodes already contains only the requested protocols and subscriptions.
 		// 只创建有节点的地域组（特殊节点组除外，始终创建）
-		if len(matchedNodes) == 0 && tmpl.Priority < 100 {
+		if tmpl.Priority < 100 && len(store.FilterNodeGroupMatches(allNodes, "", "", tmpl.FilterInclude, tmpl.FilterExclude)) == 0 {
 			continue
 		}
 
