@@ -76,16 +76,19 @@ public final class AckwrapVpnService extends VpnService {
         final List<String> addresses;
         final List<String> dns;
         final List<String> gateways;
+        final IpPrefix nat64Prefix;
 
         ParsedLink(
                 String interfaceName,
                 List<String> addresses,
                 List<String> dns,
-                List<String> gateways) {
+                List<String> gateways,
+                IpPrefix nat64Prefix) {
             this.interfaceName = interfaceName;
             this.addresses = addresses;
             this.dns = dns;
             this.gateways = gateways;
+            this.nat64Prefix = nat64Prefix;
         }
     }
 
@@ -425,7 +428,8 @@ public final class AckwrapVpnService extends VpnService {
                 ifaceName,
                 Collections.unmodifiableList(addresses),
                 Collections.unmodifiableList(dns),
-                Collections.unmodifiableList(gateways));
+                Collections.unmodifiableList(gateways),
+                Build.VERSION.SDK_INT >= 30 ? link.getNat64Prefix() : null);
     }
 
     private static boolean isPhysicalInternet(NetworkCapabilities caps) {
@@ -955,6 +959,9 @@ public final class AckwrapVpnService extends VpnService {
                             .put("addresses", new JSONArray(parsed.addresses))
                             .put("dns", new JSONArray(parsed.dns))
                             .put("gateways", new JSONArray(parsed.gateways));
+                    if (parsed.nat64Prefix != null) {
+                        snapshot.put("nat64_prefix", parsed.nat64Prefix.toString());
+                    }
                 }
                 networks.add(snapshot);
             }

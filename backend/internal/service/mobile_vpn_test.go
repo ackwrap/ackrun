@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
@@ -71,13 +72,17 @@ type androidTestPlatform struct{ *mobilePlatform }
 func (*androidTestPlatform) UsePlatformAutoDetectInterfaceControl() bool { return true }
 
 func TestAndroidPendingLinkIsNotNetworkLoss(t *testing.T) {
-	host := &fakeMobileVPN{networks: []MobileNetwork{{Name: "wlan0", Index: 7}}}
+	host := &fakeMobileVPN{networks: []MobileNetwork{{Name: "wlan0", Index: 7, NAT64Prefix: netip.MustParsePrefix("2001:db8::/96")}}}
 	platform := newMobilePlatform(host, nil)
 	platform.network = emptyInterfaceTable{}
 	monitor := &mobileNetworkMonitor{platform: platform, logger: log.NewNOPFactory().Logger()}
 	monitor.refresh()
+	platform.needsIPv6.Store(true)
 	host.networks = []MobileNetwork{{Name: "rmnet0", Transport: "cellular"}}
 	monitor.refresh()
+	if monitor.nat64Prefix.IsValid() || platform.needsIPv6.Load() {
+		t.Fatal("unresolved replacement link kept the previous translator")
+	}
 	if iface := monitor.DefaultInterface(); iface == nil || iface.Index != 7 {
 		t.Fatal("unresolved index must not publish a false network loss or a placeholder interface")
 	}
@@ -169,6 +174,92 @@ func TestAndroidMobileNetworkHandover(t *testing.T) {
 	if denied, err := d.DialContext(ctx, "udp", addr); err == nil {
 		denied.Close()
 		t.Fatal("dial succeeded after socket protection failed")
+	}
+}
+
+func TestAndroidDNSUsesCurrentNAT64Prefix(t *testing.T) {
+	host := new(fakeMobileVPN)
+	// Same JSON as AckwrapVpnService.networkSnapshot(), in preference order.
+	if err := json.Unmarshal([]byte(`[
+		{"index":12,"name":"rmnet0","nat64_prefix":"2001:db8:1::/96"},
+		{"index":7,"name":"wlan0","nat64_prefix":"2001:db8:2::/96"}
+	]`), &host.networks); err != nil {
+		t.Fatal(err)
+	}
+	platform := newMobilePlatform(host, nil)
+	platform.network = emptyInterfaceTable{}
+	platform.CreateDefaultInterfaceMonitor(log.NewNOPFactory().Logger())
+	monitor := platform.monitor
+	monitor.refresh()
+	if platform.UsePlatformAutoDetectInterfaceControl() {
+		for _, route := range []option.RouteOptions{{}, {DefaultNetworkStrategy: new(option.NetworkStrategy)}} {
+			path := newMobilePlatform(host, nil)
+			ctx := singservice.ContextWith[adapter.PlatformInterface](t.Context(), path)
+			path.configureRoute(&option.Options{Route: &route})
+			network, err := boxroute.NewNetworkManager(ctx, log.NewNOPFactory().Logger(), route, option.DNSOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			withNetwork := singservice.ContextWith[adapter.NetworkManager](ctx, network)
+			if path.mobileDNSPath(withNetwork) != (route.DefaultNetworkStrategy == nil) {
+				t.Fatal("Android DNS must only translate on the default path")
+			}
+		}
+	}
+	server := M.ParseSocksaddr("192.0.2.53:1053")
+	var got M.Socksaddr
+	var protocol string
+	retry := func(network string, dst M.Socksaddr) (net.Conn, error) {
+		protocol, got = network, dst
+		a, b := net.Pipe()
+		b.Close()
+		return a, nil
+	}
+	d := &packetTunnelDNSDialer{unreachableIPv4{err: syscall.ENETUNREACH, retry: retry}, platform, platform.synthesizeIPv6}
+	check := func(network string, dst M.Socksaddr, want string) {
+		t.Helper()
+		got = M.Socksaddr{}
+		conn, err := d.DialContext(t.Context(), network, dst)
+		if conn != nil {
+			conn.Close()
+		}
+		if want == "" {
+			if !errors.Is(err, syscall.ENETUNREACH) || got.IsValid() {
+				t.Fatalf("unexpected DNS fallback %v: %v", got, err)
+			}
+			return
+		}
+		if err != nil || protocol != network || got != M.ParseSocksaddr(want) || !platform.needsIPv6.Load() {
+			t.Fatalf("DNS retry used %s %v: %v", protocol, got, err)
+		}
+	}
+	check("udp", server, "[2001:db8:1::c000:235]:1053")
+	check("tcp", server, "[2001:db8:1::c000:235]:1053")
+	check("udp", M.ParseSocksaddr("127.0.0.1:53"), "")
+	check("udp", M.ParseSocksaddr("192.168.1.1:53"), "")
+	node := &packetTunnelNodeResolver{nodeLookup{}, platform, "node.test", platform.synthesizeIPv6}
+	if addrs, err := node.Lookup(t.Context(), "node.test", adapter.DNSQueryOptions{}); err != nil ||
+		len(addrs) != 2 || addrs[0] != netip.MustParseAddr("2001:db8:1::c000:214") || !addrs[1].Is4() {
+		t.Fatalf("IPv4-only node did not follow DNS onto the current link: %v, %v", addrs, err)
+	}
+
+	// LinkProperties can rotate the prefix without changing any interface.
+	host.networks[0].NAT64Prefix = netip.MustParsePrefix("2001:db8:3::/96")
+	monitor.refresh()
+	if platform.needsIPv6.Load() {
+		t.Fatal("kept the previous network's preferred address family")
+	}
+	check("udp", server, "[2001:db8:3::c000:235]:1053")
+	for _, prefix := range []netip.Prefix{{}, netip.MustParsePrefix("2001:db8::/64"), netip.MustParsePrefix("::ffff:0:0/96")} {
+		host.networks[0].NAT64Prefix = prefix
+		monitor.refresh()
+		check("udp", server, "")
+	}
+	check("udp", M.ParseSocksaddr("223.5.5.5:53"), "[2400:3200::1]:53")
+	host.networks = []MobileNetwork{}
+	monitor.refresh()
+	if platform.needsIPv6.Load() || platform.synthesizeIPv6(server.Addr).IsValid() {
+		t.Fatal("offline monitor retained a stale translator")
 	}
 }
 

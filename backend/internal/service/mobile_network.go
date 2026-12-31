@@ -18,13 +18,14 @@ import (
 )
 
 type MobileNetwork struct {
-	Name      string         `json:"name"`
-	Index     int            `json:"index"`
-	Addresses []netip.Prefix `json:"addresses"`
-	DNS       []string       `json:"dns"`
-	Gateways  []netip.Addr   `json:"gateways"`
-	Transport string         `json:"transport"`
-	Metered   bool           `json:"metered"`
+	Name        string         `json:"name"`
+	Index       int            `json:"index"`
+	Addresses   []netip.Prefix `json:"addresses"`
+	DNS         []string       `json:"dns"`
+	Gateways    []netip.Addr   `json:"gateways"`
+	NAT64Prefix netip.Prefix   `json:"nat64_prefix,omitempty"`
+	Transport   string         `json:"transport"`
+	Metered     bool           `json:"metered"`
 }
 
 type mobileNetworkSource interface {
@@ -32,15 +33,16 @@ type mobileNetworkSource interface {
 }
 
 type mobileNetworkMonitor struct {
-	platform  *mobilePlatform
-	logger    logger.Logger
-	mu        sync.Mutex
-	snapshot  []adapter.NetworkInterface
-	callbacks list.List[tun.DefaultInterfaceUpdateCallback]
-	tunnel    string
-	changed   chan struct{}
-	stop      chan struct{}
-	done      chan struct{}
+	platform    *mobilePlatform
+	logger      logger.Logger
+	mu          sync.Mutex
+	snapshot    []adapter.NetworkInterface
+	nat64Prefix netip.Prefix
+	callbacks   list.List[tun.DefaultInterfaceUpdateCallback]
+	tunnel      string
+	changed     chan struct{}
+	stop        chan struct{}
+	done        chan struct{}
 }
 
 // NotifyMobileNetworkChanged wakes both the running core and any concurrent
@@ -95,7 +97,16 @@ func (m *mobileNetworkMonitor) Close() error {
 
 func (m *mobileNetworkMonitor) refresh() {
 	networks, err := m.readNetworks()
+	var prefix netip.Prefix
 	if m.platform.UsePlatformNetworkInterfaces() && !m.platform.hasPacketTunnelPath() {
+		if err == nil && len(networks) > 0 && pendingMobileNetwork(networks[0]) {
+			// Keep the interface until the kernel publishes its replacement,
+			// but stop translating addresses with the previous link's prefix.
+			m.mu.Lock()
+			m.nat64Prefix = netip.Prefix{}
+			m.platform.needsIPv6.Store(false)
+			m.mu.Unlock()
+		}
 		// Like SFA's DefaultNetworkMonitor, wait briefly for Android to
 		// publish the preferred link and its real kernel index. An empty
 		// list is a loss event and must take effect immediately.
@@ -106,6 +117,11 @@ func (m *mobileNetworkMonitor) refresh() {
 			case <-time.After(100 * time.Millisecond):
 				networks, err = m.readNetworks()
 			}
+		}
+		// Only the preferred physical link can supply the translator. A
+		// secondary network may still be usable while this one is pending.
+		if err == nil && len(networks) != 0 && !pendingMobileNetwork(networks[0]) {
+			prefix = networks[0].NAT64Prefix
 		}
 		if err == nil && slices.ContainsFunc(networks, pendingMobileNetwork) {
 			networks = slices.DeleteFunc(slices.Clone(networks), pendingMobileNetwork)
@@ -143,11 +159,12 @@ func (m *mobileNetworkMonitor) refresh() {
 		})
 	}
 	m.mu.Lock()
-	if reflect.DeepEqual(snapshot, m.snapshot) {
+	if prefix == m.nat64Prefix && reflect.DeepEqual(snapshot, m.snapshot) {
 		m.mu.Unlock()
 		return
 	}
 	m.snapshot = snapshot
+	m.nat64Prefix = prefix
 	m.platform.needsIPv6.Store(false)
 	callbacks := m.callbacks.Array()
 	m.mu.Unlock()

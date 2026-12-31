@@ -163,12 +163,13 @@ func (s *mobileVPNSession) closeTunnel(force bool) error {
 		_ = s.singboxPipe.Close()
 		s.singboxPipe = nil
 	}
+	s.singboxActive = false
+	// A retained tunnel may be reused before the next monitor has a link.
+	s.dnsServers.Store(nil)
 	if !force && s.retaining.Load() {
-		s.singboxActive = false
 		s.publishMuxSnapshotLocked()
 		return nil
 	}
-	s.singboxActive = false
 	s.singboxSettings = MobileTunnelSettings{}
 	_, err := s.reconcileTunnelLocked(false)
 	return err
@@ -180,9 +181,11 @@ func (s *mobileVPNSession) storeNetworksDNS(networks []MobileNetwork) {
 }
 
 func (s *mobileVPNSession) upstreamDNSServers() []string {
-	// Only a running core has a monitor refreshing the network snapshot.
-	// While stopped, Wi-Fi and cellular changes must be read from the host.
-	if s.open.Load() {
+	// AckTier can keep the VPN open after sing-box stops refreshing DNS.
+	// In split-only mode read the physical network directly from the host.
+	state := s.muxState.Load()
+	open := s.open.Load()
+	if open && state != nil && state.singboxActive {
 		if cached := s.dnsServers.Load(); cached != nil && len(*cached) > 0 {
 			return append([]string(nil), (*cached)...)
 		}
@@ -193,6 +196,16 @@ func (s *mobileVPNSession) upstreamDNSServers() []string {
 	}
 	networks, err := source.MobileNetworks()
 	if err != nil || len(networks) == 0 {
+		return nil
+	}
+	if open && state != nil && state.acktierConfigured && !state.singboxActive {
+		// Android orders physical links by preference. Don't round-robin
+		// queries onto the previous network while it is still connected.
+		for i, network := range networks {
+			if !pendingMobileNetwork(network) {
+				return extractMobileDNSServers(networks[i : i+1])
+			}
+		}
 		return nil
 	}
 	return extractMobileDNSServers(networks)

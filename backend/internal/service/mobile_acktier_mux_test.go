@@ -279,6 +279,64 @@ func TestPacketTunnelNativeRoutes(t *testing.T) {
 	}
 }
 
+func TestMobileAckTierOnlyDNSFollowsNetwork(t *testing.T) {
+	physical := &fakeMobileVPN{}
+	vpn := struct {
+		*fakePacketMobileVPN
+		mobileNetworkSource
+	}{newFakePacketMobileVPN(), physical}
+	session := newMobileVPNSession(vpn)
+	defer session.closeTunnel(true)
+	mesh, err := session.newAckTierPacketDevice()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mesh.Close()
+	if err := mesh.Configure(netip.MustParsePrefix("100.64.0.1/32"), netip.Prefix{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.openTunnel(MobileTunnelSettings{MTU: 1500}); err != nil {
+		t.Fatal(err)
+	}
+	wifi := MobileNetwork{Index: 7, Transport: "wifi", DNS: []string{"192.0.2.1"}}
+	cellular := MobileNetwork{Index: 12, Transport: "cellular", DNS: []string{"2001:db8::53", "192.0.2.2"}}
+	session.storeNetworksDNS([]MobileNetwork{wifi})
+	if !slices.Equal(session.upstreamDNSServers(), wifi.DNS) {
+		t.Fatal("active proxy lost the monitor's DNS snapshot")
+	}
+	if err := session.closeTunnel(false); err != nil {
+		t.Fatal(err)
+	}
+	if !session.open.Load() || !vpn.latestSettings(t).SplitOnly {
+		t.Fatal("expected AckTier to retain the split tunnel")
+	}
+	physical.networks = []MobileNetwork{cellular, wifi}
+	if !slices.Equal(session.upstreamDNSServers(), cellular.DNS) {
+		t.Fatal("AckTier-only DNS included the previous Wi-Fi network")
+	}
+	physical.networks = nil
+	if len(session.upstreamDNSServers()) != 0 {
+		t.Fatal("AckTier-only DNS retained an offline network")
+	}
+	physical.networks = []MobileNetwork{cellular}
+	if _, err := session.openTunnel(MobileTunnelSettings{MTU: 1500}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(session.upstreamDNSServers(), cellular.DNS) {
+		t.Fatal("reopening the proxy restored DNS from the previous network")
+	}
+	if err := session.closeTunnel(false); err != nil {
+		t.Fatal(err)
+	}
+	// A short-lived node probe may refresh the shared cache while only
+	// AckTier is running. It won't stay around for the next handover.
+	session.storeNetworksDNS(physical.networks)
+	physical.networks = []MobileNetwork{{Transport: "ethernet"}, wifi, cellular}
+	if !slices.Equal(session.upstreamDNSServers(), wifi.DNS) {
+		t.Fatal("AckTier-only DNS kept a temporary probe's snapshot")
+	}
+}
+
 func TestMobileAckTierMuxTransitionsAndL3Demux(t *testing.T) {
 	vpn := newFakePacketMobileVPN()
 	session := newMobileVPNSession(vpn)

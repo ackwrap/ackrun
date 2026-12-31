@@ -67,7 +67,7 @@ func decodeEmbeddedOptions(ctx context.Context, data []byte) (context.Context, o
 		inbounds = desktopTUNRegistry{inbounds}
 	}
 	dnsTransports := include.DNSTransportRegistry()
-	if packetTunnelIPv6 != nil {
+	if mobileOS() {
 		dns.RegisterTransport(dnsTransports, C.DNSTypeUDP, newPacketTunnelUDP)
 	}
 	ctx = box.Context(ctx, inbounds, outbounds, include.EndpointRegistry(),

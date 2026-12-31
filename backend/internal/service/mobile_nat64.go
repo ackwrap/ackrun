@@ -20,9 +20,50 @@ import (
 	singservice "github.com/sagernet/sing/service"
 )
 
-// Only the iOS host supplies address synthesis. Never send a hostname to the
-// system resolver or infer a NAT64 prefix from the VPN's own addresses.
+// The iOS host synthesizes addresses through Darwin. Android supplies the
+// physical link's NAT64 prefix instead. Neither path sends names to the OS.
 var packetTunnelIPv6 func(netip.Addr) netip.Addr
+
+func (p *mobilePlatform) mobileDNSPath(ctx context.Context) bool {
+	if p == nil || p.host == nil {
+		return false
+	}
+	if p.hasPacketTunnelPath() {
+		return true
+	}
+	// The observed prefix belongs to Android's preferred link. A dialer
+	// inheriting a global network policy may use a different link.
+	network := singservice.FromContext[adapter.NetworkManager](ctx)
+	if network == nil || !p.UsePlatformAutoDetectInterfaceControl() {
+		return false
+	}
+	defaults := network.DefaultOptions()
+	return defaults.BindInterface == "" && defaults.NetworkStrategy == nil &&
+		len(defaults.NetworkType) == 0 && len(defaults.FallbackNetworkType) == 0
+}
+
+func (p *mobilePlatform) synthesizeIPv6(ip netip.Addr) netip.Addr {
+	if p.hasPacketTunnelPath() {
+		if packetTunnelIPv6 == nil {
+			return netip.Addr{}
+		}
+		return packetTunnelIPv6(ip)
+	}
+	if p.monitor == nil || !ip.Is4() || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return netip.Addr{}
+	}
+	p.monitor.mu.Lock()
+	prefix := p.monitor.nat64Prefix
+	p.monitor.mu.Unlock()
+	// Android LinkProperties supplies a /96. RFC 6052 puts the IPv4
+	// address in the low 32 bits. Never guess a prefix on older devices.
+	if prefix.Bits() != 96 || !prefix.Addr().IsGlobalUnicast() || prefix.Addr().Is4In6() {
+		return netip.Addr{}
+	}
+	v6, v4 := prefix.Addr().As16(), ip.As4()
+	copy(v6[12:], v4[:])
+	return netip.AddrFrom16(v6)
+}
 
 func packetTunnelDefaultPath(d option.DialerOptions) bool {
 	return d.Detour == "" && d.BindInterface == "" && d.Inet4BindAddress == nil && d.Inet6BindAddress == nil &&
@@ -32,7 +73,7 @@ func packetTunnelDefaultPath(d option.DialerOptions) bool {
 func newPacketTunnelUDP(ctx context.Context, logger log.ContextLogger, tag string, options option.RemoteDNSServerOptions) (adapter.DNSTransport, error) {
 	platform, _ := singservice.FromContext[adapter.PlatformInterface](ctx).(*mobilePlatform)
 	server := options.DNSServerAddressOptions.Build()
-	if platform == nil || !platform.hasPacketTunnelPath() || !server.Addr.Is4() ||
+	if !platform.mobileDNSPath(ctx) || !server.Addr.Is4() ||
 		!packetTunnelDefaultPath(options.DialerOptions) {
 		return transport.NewUDP(ctx, logger, tag, options)
 	}
@@ -44,7 +85,7 @@ func newPacketTunnelUDP(ctx context.Context, logger log.ContextLogger, tag strin
 		server.Port = 53
 	}
 	return transport.NewUDPRaw(logger, dns.NewTransportAdapterWithRemoteOptions(C.DNSTypeUDP, tag, options),
-		&packetTunnelDNSDialer{dialer, platform, packetTunnelIPv6}, server), nil
+		&packetTunnelDNSDialer{dialer, platform, platform.synthesizeIPv6}, server), nil
 }
 
 type packetTunnelDNSDialer struct {
@@ -55,20 +96,28 @@ type packetTunnelDNSDialer struct {
 
 func (d *packetTunnelDNSDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	conn, err := d.Dialer.DialContext(ctx, network, destination)
-	if err == nil || ctx.Err() != nil || !destination.Addr.Is4() || d.synthesize == nil ||
-		(!errors.Is(err, syscall.ENETUNREACH) && !errors.Is(err, syscall.EHOSTUNREACH) && !errors.Is(err, syscall.EADDRNOTAVAIL)) {
+	if err == nil || ctx.Err() != nil || !destination.Addr.Is4() || d.synthesize == nil {
 		return conn, err
+	}
+	ios := d.platform.hasPacketTunnelPath()
+	noRoute := errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EADDRNOTAVAIL)
+	if !noRoute && (ios || !errors.Is(err, syscall.EAFNOSUPPORT)) {
+		return conn, err
+	}
+	label := "Android DNS"
+	if ios {
+		label = "iOS DNS"
 	}
 	mapped := d.synthesize(destination.Addr)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	if !mapped.Is6() || mapped.Is4In6() {
-		// Darwin may not advertise NAT64 even when native IPv6 works. Only
+		// A link may not advertise NAT64 even when native IPv6 works. Only
 		// the bundled AliDNS endpoint has a known equivalent IPv6 service.
 		// Never send a custom resolver's requests to a different provider.
 		if destination.Port != 53 || destination.Addr != netip.MustParseAddr("223.5.5.5") {
-			return nil, fmt.Errorf("iOS DNS: no synthesized IPv6 address: %w", err)
+			return nil, fmt.Errorf("%s: no synthesized IPv6 address: %w", label, err)
 		}
 		mapped = netip.MustParseAddr("2400:3200::1")
 	}
@@ -80,9 +129,9 @@ func (d *packetTunnelDNSDialer) DialContext(ctx context.Context, network string,
 		// configured list of secrets. Don't print the retry's remote address.
 		var errno syscall.Errno
 		if errors.As(retryErr, &errno) {
-			return nil, fmt.Errorf("iOS DNS: %w (IPv6 retry: %w)", err, errno)
+			return nil, fmt.Errorf("%s: %w (IPv6 retry: %w)", label, err, errno)
 		}
-		return nil, fmt.Errorf("iOS DNS: IPv6 retry failed: %w", err)
+		return nil, fmt.Errorf("%s: IPv6 retry failed: %w", label, err)
 	}
 	d.platform.needsIPv6.Store(true)
 	return conn, nil
@@ -104,12 +153,12 @@ func packetTunnelNodeContext(ctx context.Context, options any) context.Context {
 	}
 	platform, _ := singservice.FromContext[adapter.PlatformInterface](ctx).(*mobilePlatform)
 	router := singservice.FromContext[adapter.DNSRouter](ctx)
-	if platform == nil || !platform.hasPacketTunnelPath() || router == nil {
+	if !platform.mobileDNSPath(ctx) || router == nil {
 		return ctx
 	}
 	ctx = singservice.ContextWithRegistry(ctx, singservice.RegistryFromContext(ctx).Clone())
 	return singservice.ContextWith[adapter.DNSRouter](ctx, &packetTunnelNodeResolver{
-		router, platform, host, packetTunnelIPv6,
+		router, platform, host, platform.synthesizeIPv6,
 	})
 }
 
