@@ -78,6 +78,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Keep these first for ExtractTemporaryFile with solid compression.
 Source: "{#Backend}"; DestDir: "{app}"; DestName: "ackwrap.exe"; Flags: ignoreversion; Check: not UpgradePrepared
 Source: "{#Driver}\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: not UpgradePrepared
+Source: "{#Cronet}"; DestDir: "{app}"; Flags: ignoreversion; Check: not UpgradePrepared
 Source: "{#Driver}\Wintun-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\backend\internal\ai\gateway\AI-Gateway-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -94,6 +95,7 @@ Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Parameters: "--managed-s
 [UninstallDelete]
 Type: files; Name: "{app}\ackwrap.exe"
 Type: files; Name: "{app}\wintun.dll"
+Type: files; Name: "{app}\libcronet.dll"
 Type: filesandordirs; Name: "{app}\PanelConnections"
 
 [Code]
@@ -101,6 +103,7 @@ var
   ServiceInstallError: String;
   RemoveLocalData: Boolean;
   Upgrading, BackendSaved, DriverSaved, PanelSaved, DriverInstalled, StartedNew: Boolean;
+  CronetSaved, CronetInstalled: Boolean;
   OldState: String;
   PanelSessions: String;
   PanelGuard: THandle;

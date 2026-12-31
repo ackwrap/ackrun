@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -63,13 +64,31 @@ def prepare(work: Path) -> Path:
     return source
 
 
+def cronet_library(env: dict[str, str], tags: str, target: str, arch: str) -> Path:
+    # Use the module selected by the patched workspace for this target.
+    module = f"github.com/sagernet/cronet-go/lib/{target}_{arch}"
+    directory = subprocess.check_output(
+        ["go", "list", f"-tags={tags}", "-f", "{{.Dir}}", module], cwd=BACKEND, env=env, text=True,
+    ).strip()
+    library = Path(directory) / {"windows": "libcronet.dll", "linux": "libcronet.so", "ios": "libcronet.a"}[target]
+    if not library.is_file():
+        raise ValueError(f"{module} does not provide {library.name}")
+    return library
+
+
 def run(work: Path, command: str, args: list[str], openwrt: bool, desktop: bool = False) -> int:
     env = {**os.environ, "GOWORK": "off"}
     tags = TAGS + (",with_ai" if desktop else "")
+    target, arch = subprocess.check_output(["go", "env", "GOOS", "GOARCH"], cwd=BACKEND, env=env, text=True).splitlines()
+    dynamic_cronet = desktop and target in ("windows", "linux")
     if openwrt:
         if env.get("GOOS") != "linux" or env.get("GOARCH") not in {"amd64", "arm64"} or env.get("CGO_ENABLED") != "1":
             raise ValueError("--openwrt requires the Linux musl CGO toolchain configured by build.py")
         tags += "," + OPENWRT_TAGS
+    elif desktop or target in ("android", "ios"):
+        tags += ",with_naive_outbound"
+        if dynamic_cronet:
+            tags += ",with_purego"
     source = prepare(work)
     if command != "vet":
         backend_module = json.loads(subprocess.check_output(
@@ -97,9 +116,26 @@ def run(work: Path, command: str, args: list[str], openwrt: bool, desktop: bool 
         ["go", "work", "edit", *replacements, str(workspace)], cwd=work, env=env, check=True,
     )
     env["GOWORK"] = str(workspace)
-    return subprocess.run(
+    # Windows and Linux load Cronet at run time. An iOS c-archive leaves
+    # external libraries to the final Xcode link.
+    cronet = None
+    if (dynamic_cronet or target == "ios") and command != "vet":
+        cronet = cronet_library(env, tags, target, arch)
+        if dynamic_cronet and command in ("test", "run"):
+            # Go runs a temporary executable outside the installation tree.
+            key = "PATH" if target == "windows" else "LD_LIBRARY_PATH"
+            env[key] = os.pathsep.join(filter(None, (str(cronet.parent), env.get(key))))
+    result = subprocess.run(
         ["go", command, f"-tags={tags}", *args], cwd=BACKEND, env=env,
-    ).returncode
+    )
+    if result.returncode == 0 and cronet and (command == "build" or (command == "test" and "-c" in args)):
+        for i, arg in enumerate(args):
+            if arg == "-o" or arg.startswith("-o="):
+                output = BACKEND / (args[i + 1] if arg == "-o" else arg[3:])
+                if output.is_dir() or output.is_file():
+                    shutil.copyfile(cronet, (output if output.is_dir() else output.parent) / cronet.name)
+                break
+    return result.returncode
 
 
 def append_link_flags(args: list[str], flags: str) -> list[str]:
@@ -117,7 +153,7 @@ def append_link_flags(args: list[str], flags: str) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     target = parser.add_mutually_exclusive_group()
-    target.add_argument("--desktop", action="store_true", help="include the desktop AI gateway")
+    target.add_argument("--desktop", action="store_true", help="include the desktop AI gateway and NaiveProxy")
     target.add_argument("--openwrt", action="store_true", help="use the static OpenWrt build profile")
     parser.add_argument("command", choices=("build", "test", "vet", "run"))
     parser.add_argument("args", nargs=argparse.REMAINDER, help="arguments passed to Go (relative to backend/)")

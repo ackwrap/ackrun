@@ -48,6 +48,10 @@ begin
       if Error <> '' then
         RaiseException(Error);
     end;
+    if CronetInstalled then
+      RemoveFileChecked('libcronet.dll');
+    if CronetSaved then
+      MoveFileChecked('libcronet.dll.previous', 'libcronet.dll');
     if DriverInstalled then
       RemoveFileChecked('wintun.dll');
     if DriverSaved then
@@ -156,12 +160,13 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Error: String;
-  StagedBackend, StagedDriver: Boolean;
+  StagedBackend, StagedDriver, StagedCronet: Boolean;
 begin
   Result := '';
   if Upgrading then
     Exit;
   if FileExists(AppFile('ackwrap.exe.previous')) or FileExists(AppFile('wintun.dll.previous')) or
+      FileExists(AppFile('libcronet.dll.previous')) or
       DirExists(AppFile('Panel\{#Version}-previous')) or CheckForMutexes('Global\AckwrapUninstall') then
   begin
     Result := FmtMessage(CustomMessage('UpgradeBlocked'), [ExpandConstant('{app}')]);
@@ -179,6 +184,8 @@ begin
   BackendSaved := False;
   DriverSaved := False;
   DriverInstalled := False;
+  CronetSaved := False;
+  CronetInstalled := False;
   PanelSaved := False;
   PanelSessions := '';
   StartedNew := False;
@@ -188,6 +195,8 @@ begin
       StagedBackend := True;
       StageFile('wintun.dll', 'wintun-setup.dll');
       StagedDriver := True;
+      StageFile('libcronet.dll', 'libcronet-setup.dll');
+      StagedCronet := True;
       PanelGuard := LockPanels(0, False, 'Global\AckwrapUninstall');
       if PanelGuard = 0 then
         RaiseException(SysErrorMessage(DLLGetLastError));
@@ -209,6 +218,14 @@ begin
         MoveFileChecked('wintun.dll', 'wintun.dll.previous');
         DriverSaved := True;
       end;
+      if FileExists(AppFile('libcronet.dll')) then
+      begin
+        MoveFileChecked('libcronet.dll', 'libcronet.dll.previous');
+        CronetSaved := True;
+      end;
+      MoveFileChecked('libcronet-setup.dll', 'libcronet.dll');
+      StagedCronet := False;
+      CronetInstalled := True;
       MoveFileChecked('wintun-setup.dll', 'wintun.dll');
       StagedDriver := False;
       DriverInstalled := True;
@@ -239,6 +256,8 @@ begin
       DeleteFile(AppFile('ackwrap-setup.exe'));
     if StagedDriver then
       DeleteFile(AppFile('wintun-setup.dll'));
+    if StagedCronet then
+      DeleteFile(AppFile('libcronet-setup.dll'));
   end;
 end;
 
@@ -262,6 +281,8 @@ begin
       RemoveFileChecked('ackwrap.exe.previous');
     if DriverSaved then
       RemoveFileChecked('wintun.dll.previous');
+    if CronetSaved then
+      RemoveFileChecked('libcronet.dll.previous');
     UpdateLaunchers();
     Error := ServiceCommand('service-cleanup-panels');
   except

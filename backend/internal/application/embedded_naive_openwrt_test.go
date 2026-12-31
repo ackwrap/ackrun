@@ -1,4 +1,4 @@
-//go:build linux && cgo && with_musl && with_naive_outbound
+//go:build with_naive_outbound
 
 package application
 
@@ -30,7 +30,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/service"
 )
 
-func TestEmbeddedNaiveOpenWrt(t *testing.T) {
+func TestEmbeddedNaiveProxy(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ACKWRAP_DATA_DIR", dir)
 	t.Setenv("ACKWRAP_BINARY_DIR", filepath.Join(dir, "empty-bin"))

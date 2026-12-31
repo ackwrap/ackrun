@@ -48,6 +48,11 @@ def run_checks(env: dict[str, str], runner: list[str] = BACKEND_GO) -> None:
         run([*runner, command, "./..."], BACKEND, env)
 
 
+def desktop_environment(target: str, arch: str) -> dict[str, str]:
+    # Apple platforms link the pinned Cronet archive through the native SDK.
+    return {"GOOS": NATIVE_TARGETS[target], "GOARCH": arch, "CGO_ENABLED": "1" if target == "macos" else "0"}
+
+
 def build_binary(
     arch: str,
     version: str,
@@ -87,10 +92,10 @@ def build_native_backend(args: argparse.Namespace, output_dir: Path) -> None:
     target_env = (
         mobile_toolchain.go_environment(args.target, args.arch)
         if mobile
-        else {"GOOS": NATIVE_TARGETS[args.target], "GOARCH": args.arch, "CGO_ENABLED": "0"}
+        else desktop_environment(args.target, args.arch)
     )
     build_frontend()
-    env = {**os.environ, "CGO_ENABLED": "0"}
+    env = {**os.environ, "CGO_ENABLED": "1" if sys.platform == "darwin" else "0"}
     if args.checks:
         host_os, host_arch = subprocess.check_output(
             ["go", "env", "GOHOSTOS", "GOHOSTARCH"], env=env, text=True

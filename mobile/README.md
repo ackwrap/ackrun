@@ -30,8 +30,9 @@ the [Dart API and management pages](../desktop/lib/) with
 live in [lib/](lib/).
 
 Install the [repository build prerequisites](../DEVELOPMENT.md), JDK 17 or 21,
-Gradle 9.3.1, Android SDK platforms 35 and 36, an Android NDK and Flutter 3.50.4
-(Dart 3.14). Set `ANDROID_HOME`, `ANDROID_NDK_HOME` and `FLUTTER_ROOT`
+Gradle 9.3.1, Android SDK platforms 35 and 36, Android NDK 28.2.13676358 and Flutter 3.50.4
+(Dart 3.14). NDK 27 cannot link the pinned ARM64 Cronet archive.
+Set `ANDROID_HOME`, `ANDROID_NDK_HOME` and `FLUTTER_ROOT`
 (or `flutter.sdk` in `mobile/android/local.properties` for Flutter).
 With the pinned submodules checked out, prepare dependencies from the repository
 root on first use or after dependency changes:
