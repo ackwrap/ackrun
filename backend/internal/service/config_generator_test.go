@@ -2042,7 +2042,7 @@ func TestCacheFileConfigPersistsFakeIPMappings(t *testing.T) {
 	if _, err := db.CreateDNSServer(&model.DNSServerRequest{Tag: "dns_direct", Enabled: true, ServerType: "udp", Address: "1.1.1.1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SetExperimentalSettings(&model.ExperimentalSettings{ClashAPIPort: "9090"}); err != nil {
+	if err := db.SetExperimentalSettings(&model.ExperimentalSettings{}); err != nil {
 		t.Fatal(err)
 	}
 

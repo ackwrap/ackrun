@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -49,11 +48,6 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	clash := reserveEmbeddedTestPort(t)
 	mixedAddr, clashAddr := mixed.Addr().String(), clash.Addr().String()
 	mixedPort := mixed.Addr().(*net.TCPAddr).Port
-	if err := app.store.SetExperimentalSettings(&model.ExperimentalSettings{
-		ClashAPIEnabled: true, ClashAPIPort: strconv.Itoa(clash.Addr().(*net.TCPAddr).Port),
-	}); err != nil {
-		t.Fatal(err)
-	}
 	_ = mixed.Close()
 	_ = clash.Close()
 	coreSecret, err := service.LoadOrCreateCoreAPIToken(p)

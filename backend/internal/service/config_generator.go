@@ -431,13 +431,9 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 	logLevel := req.LogLevel
 
 	// 4. 获取实验性功能设置
-	expSettings, _ := s.store.GetExperimentalSettings()
-	if expSettings == nil {
-		expSettings = &model.ExperimentalSettingsResponse{
-			ClashAPIEnabled:  true,
-			ClashAPIPort:     "9090",
-			CacheFileEnabled: true,
-		}
+	expSettings, err := s.store.GetExperimentalSettings()
+	if err != nil {
+		return nil, err
 	}
 
 	// 5. 合并完整配置
@@ -482,33 +478,10 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 	}
 
 	// 6. 添加实验性功能配置
-	experimental := map[string]interface{}{}
-
-	// Clash API - 必须支持，强制启用
-	port := expSettings.ClashAPIPort
-	if port == "" {
-		port = "9090"
+	// The embedded tracker and policy modes need no external HTTP listener.
+	experimental := map[string]interface{}{
+		"clash_api": map[string]interface{}{"default_mode": s.proxyMode()},
 	}
-	if s.runtimeAPISecret != "" {
-		if isSingboxRuntimeAPIPort(port) {
-			return nil, fmt.Errorf("Clash API Port %d  Conflict with core running API", singboxRuntimeAPIPort)
-		}
-	}
-	// 使用 proxy.mode 作为 Clash API 的默认模式，与控制面板保持一致
-	proxyMode := s.proxyMode()
-	controller := net.JoinHostPort("127.0.0.1", port)
-	clashAPI := map[string]interface{}{
-		"external_controller": controller,
-		"default_mode":        proxyMode,
-		// 内置界面通过 Ackwrap API 访问核心，不需要开放跨域访问。
-		"access_control_allow_origin":          []string{},
-		"access_control_allow_private_network": false,
-	}
-	if expSettings.ClashAPISecret != "" {
-		clashAPI["secret"] = expSettings.ClashAPISecret
-	}
-	experimental["clash_api"] = clashAPI
-	logging.Info("config_generator.experimental", "Clash API has been enabled: %s, mode: %s", controller, proxyMode)
 
 	if cacheFile := s.cacheFileConfig(expSettings, retainFakeIPMappings(dnsGlobalSettings)); cacheFile != nil {
 		experimental["cache_file"] = cacheFile
@@ -553,11 +526,6 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 		Error:    redactAccessToken(s.redactConfigSecrets(redactConfigValuesFromMessage(errMsg, config))),
 		FilePath: tmpPath,
 	}, nil
-}
-
-func isSingboxRuntimeAPIPort(port string) bool {
-	parsed, err := strconv.Atoi(strings.TrimSpace(port))
-	return err == nil && parsed == singboxRuntimeAPIPort
 }
 
 func redactConfigAccessTokens(value interface{}) interface{} {

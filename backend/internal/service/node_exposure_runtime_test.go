@@ -181,16 +181,17 @@ func TestRuntimeAPIServiceConfigAndRedaction(t *testing.T) {
 	}
 }
 
-func TestSingboxRuntimeAPIPortRecognizesEquivalentValues(t *testing.T) {
-	for _, value := range []string{"9097", "09097", " 9097 "} {
-		if !isSingboxRuntimeAPIPort(value) {
-			t.Fatalf("port %q did not conflict", value)
-		}
+func TestNodeExposureReleasesRetiredClashPort(t *testing.T) {
+	db, err := openTestStoreErr(t)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, value := range []string{"", "9096", "invalid"} {
-		if isSingboxRuntimeAPIPort(value) {
-			t.Fatalf("port %q unexpectedly conflicted", value)
-		}
+	if _, err := db.DB().Exec(`INSERT OR REPLACE INTO app_settings(key, value, updated_at) VALUES ('experimental.clash_api.port', '19091', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	ports := reservedNodeExposurePorts(db, "127.0.0.1:8080")
+	if ports[9090] != "" || ports[19091] != "" || ports[singboxRuntimeAPIPort] == "" || ports[8080] == "" {
+		t.Fatal("only the retired listener should be released")
 	}
 }
 

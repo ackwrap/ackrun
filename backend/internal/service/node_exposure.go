@@ -369,11 +369,6 @@ func reservedNodeExposurePorts(db *store.Store, configuredListenAddr ...string) 
 	} else {
 		ports[model.DefaultMixedInboundPort] = "Default Mixed entry"
 	}
-	if settings, err := db.GetExperimentalSettings(); err == nil && settings != nil {
-		if port, err := strconv.Atoi(settings.ClashAPIPort); err == nil && port > 0 && port <= 65535 {
-			ports[port] = "Clash API"
-		}
-	}
 	listenAddr := ""
 	if len(configuredListenAddr) > 0 {
 		listenAddr = strings.TrimSpace(configuredListenAddr[0])

@@ -437,18 +437,6 @@ export interface DNSSettingsResponse {
 }
 
 export interface ExperimentalSettings {
-  clash_api_enabled: boolean;
-  clash_api_port: string;
-  clash_api_secret?: string;
-  cache_file_enabled: boolean;
-  cache_file_store_fakeip: boolean;
-  cache_file_store_dns: boolean;
-}
-
-export interface ExperimentalSettingsResponse {
-  clash_api_enabled: boolean;
-  clash_api_port: string;
-  clash_api_secret?: string;
   cache_file_enabled: boolean;
   cache_file_store_fakeip: boolean;
   cache_file_store_dns: boolean;

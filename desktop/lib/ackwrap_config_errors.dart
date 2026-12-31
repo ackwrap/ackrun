@@ -66,9 +66,6 @@ String? _generationHint(Object? cause) {
   if (text.startsWith('tun ipv6 address invalid')) {
     return strings.generationTun6;
   }
-  if (text.startsWith('clash api port ') && text.contains('conflict')) {
-    return strings.generationClashConflict;
-  }
   if ((text.startsWith('mixed port ') ||
           text.startsWith('could not generate inbounds: mixed entry port ')) &&
       text.contains('conflict')) {

@@ -35,7 +35,6 @@ import type {
   DNSSettings,
   DNSSettingsResponse,
   ExperimentalSettings,
-  ExperimentalSettingsResponse,
   NodeFilter,
   NodeFilterRequest,
   Subscription,
@@ -321,7 +320,7 @@ export const api = {
       body: JSON.stringify({ mode }),
     }),
   getExperimentalSettings: () =>
-    request<ExperimentalSettingsResponse>("/settings/experimental"),
+    request<ExperimentalSettings>("/settings/experimental"),
   setExperimentalSettings: (body: ExperimentalSettings) =>
     request<ActionResponse>("/settings/experimental", {
       method: "PUT",

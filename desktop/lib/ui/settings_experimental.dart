@@ -10,14 +10,10 @@ class _ExperimentalPane extends StatefulWidget {
 }
 
 class _ExperimentalPaneState extends State<_ExperimentalPane> {
-  final _form = GlobalKey<FormState>();
-  final _port = TextEditingController();
-  final _secret = TextEditingController();
   ExperimentalSettings? _saved;
   var _cacheEnabled = false;
   var _storeFakeIp = false;
   var _storeDns = false;
-  var _showSecret = false;
   var _reading = false;
   var _saving = false;
   var _needsRead = false;
@@ -31,21 +27,11 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
     unawaited(_load());
   }
 
-  @override
-  void dispose() {
-    _port.dispose();
-    _secret.dispose();
-    super.dispose();
-  }
-
   void _populate(ExperimentalSettings values) {
     _saved = values;
-    _port.text = values.port;
-    _secret.text = values.secret;
     _cacheEnabled = values.cacheEnabled;
     _storeFakeIp = values.storeFakeIp;
     _storeDns = values.storeDns;
-    _showSecret = false;
     _needsRead = false;
     _error = null;
   }
@@ -69,7 +55,6 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
     if (api == null || _reading || _saving) return;
     setState(() {
       _reading = true;
-      _showSecret = false;
       _error = null;
     });
     final values = await _read(api);
@@ -85,25 +70,11 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
     });
   }
 
-  void _generateSecret() {
-    if (!_canEdit) return;
-    const alphabet =
-        'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-    final random = math.Random.secure();
-    _secret.text = List.generate(
-      32,
-      (_) => alphabet[random.nextInt(64)],
-    ).join();
-  }
-
   Future<void> _save() async {
     final api = widget.api;
     final baseline = _saved;
     if (api == null || baseline == null || !_canEdit) return;
-    if (!_validateSettings(_form)) return;
-    final intended = ExperimentalSettings(
-      port: normalizedExperimentalPort(_port.text)!,
-      secret: _secret.text,
+    final intended = baseline.withCache(
       cacheEnabled: _cacheEnabled,
       storeFakeIp: _storeFakeIp,
       storeDns: _storeDns,
@@ -118,7 +89,6 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
     }
     setState(() {
       _saving = true;
-      _showSecret = false;
       _error = null;
     });
     try {
@@ -170,8 +140,6 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _ExperimentalHeading(),
-          const SizedBox(height: 20),
           if (widget.api == null)
             AckwrapNotice(message: strings.experimentalFunctionsCanBeManagedBy)
           else if (_reading && _saved == null)
@@ -201,125 +169,45 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
           if (_saved != null)
             FocusTraversalGroup(
               policy: OrderedTraversalPolicy(),
-              child: Form(
-                key: _form,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 24,
-                  children: [
-                    _ExperimentalApiFields(
-                      port: _port,
-                      secret: _secret,
-                      enabled: _canEdit,
-                      showSecret: _showSecret,
-                      onGenerate: _generateSecret,
-                      onReveal: () =>
-                          setState(() => _showSecret = !_showSecret),
-                    ),
-                    _ExperimentalCache(
-                      cacheEnabled: _cacheEnabled,
-                      storeFakeIp: _storeFakeIp,
-                      storeDns: _storeDns,
-                      onCache: _canEdit
-                          ? (value) => setState(() => _cacheEnabled = value)
-                          : null,
-                      onFakeIp: _canEdit
-                          ? (value) => setState(() => _storeFakeIp = value)
-                          : null,
-                      onDns: _canEdit
-                          ? (value) => setState(() => _storeDns = value)
-                          : null,
-                    ),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 143),
-                        child: _ExperimentalTab.save.wrap(
-                          AckwrapActionButton(
-                            key: const ValueKey('experimental-save'),
-                            label: _saving
-                                ? strings.saving
-                                : strings.saveExperimentalSettings,
-                            size: AckwrapButtonSize.toolbar,
-                            onPressed: _canEdit ? _save : null,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ExperimentalHeading extends StatelessWidget {
-  const _ExperimentalHeading();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final scale = MediaQuery.textScalerOf(context);
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      spacing: 12,
-      runSpacing: 12,
-      children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(minWidth: scale.scale(149)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 4,
-            children: [
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 24,
                 children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      strings.experimentalSettings,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.titleSmall!.copyWith(height: 20 / 13),
-                    ),
+                  _ExperimentalCache(
+                    cacheEnabled: _cacheEnabled,
+                    storeFakeIp: _storeFakeIp,
+                    storeDns: _storeDns,
+                    onCache: _canEdit
+                        ? (value) => setState(() => _cacheEnabled = value)
+                        : null,
+                    onFakeIp: _canEdit
+                        ? (value) => setState(() => _storeFakeIp = value)
+                        : null,
+                    onDns: _canEdit
+                        ? (value) => setState(() => _storeDns = value)
+                        : null,
                   ),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(t.radiusSmall),
-                      color: t.warning.withValues(alpha: .12),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      child: Text(
-                        strings.experimental,
-                        style: _settingCaption(context, color: t.warning),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 143),
+                      child: _ExperimentalTab.save.wrap(
+                        AckwrapActionButton(
+                          key: const ValueKey('experimental-save'),
+                          label: _saving
+                              ? strings.saving
+                              : strings.saveExperimentalSettings,
+                          size: AckwrapButtonSize.toolbar,
+                          onPressed: _canEdit ? _save : null,
+                        ),
                       ),
                     ),
                   ),
                 ],
               ),
-              Text(
-                strings.flashApiWithRunningCacheConfiguration,
-                style: _settingCaption(context),
-              ),
-            ],
-          ),
-        ),
-        ConstrainedBox(
-          constraints: BoxConstraints(minWidth: scale.scale(123)),
-          child: Text(
-            strings.flashApiMandatory,
-            style: _settingCaption(context, color: t.success),
-          ),
-        ),
-      ],
+            ),
+        ],
+      ),
     );
   }
 }

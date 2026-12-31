@@ -326,9 +326,6 @@ class _Api extends Fake
               : <Object?>[],
         },
         'settings/experimental' => <String, Object?>{
-          'clash_api_enabled': true,
-          'clash_api_port': '9090',
-          'clash_api_secret': '',
           'cache_file_enabled': true,
           'cache_file_store_fakeip': false,
           'cache_file_store_dns': false,

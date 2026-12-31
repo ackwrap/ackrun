@@ -691,8 +691,6 @@ func (s *Store) SetProxyMode(mode string) error {
 func (s *Store) GetExperimentalSettings() (*model.ExperimentalSettingsResponse, error) {
 	// 始终返回默认值作为后备
 	r := &model.ExperimentalSettingsResponse{
-		ClashAPIEnabled:      true,
-		ClashAPIPort:         "9090",
 		CacheFileEnabled:     true,
 		CacheFileStoreFakeIP: true,
 		CacheFileStoreDNS:    true,
@@ -701,7 +699,7 @@ func (s *Store) GetExperimentalSettings() (*model.ExperimentalSettingsResponse, 
 	legacyStoreRDRC := false
 	legacyStoreRDRCConfigured := false
 
-	rows, err := s.db.Query(`SELECT key, value FROM app_settings WHERE key LIKE 'experimental.%'`)
+	rows, err := s.db.Query(`SELECT key, value FROM app_settings WHERE key LIKE 'experimental.cache_file.%'`)
 	if err != nil {
 		return r, nil
 	}
@@ -713,12 +711,6 @@ func (s *Store) GetExperimentalSettings() (*model.ExperimentalSettingsResponse, 
 			continue
 		}
 		switch key {
-		case "experimental.clash_api.enabled":
-			r.ClashAPIEnabled = value == "true"
-		case "experimental.clash_api.port":
-			r.ClashAPIPort = value
-		case "experimental.clash_api.secret":
-			r.ClashAPISecret = value
 		case "experimental.cache_file.enabled":
 			r.CacheFileEnabled = value == "true"
 		case "experimental.cache_file.store_fakeip":
@@ -735,9 +727,6 @@ func (s *Store) GetExperimentalSettings() (*model.ExperimentalSettingsResponse, 
 		r.CacheFileStoreDNS = legacyStoreRDRC
 	}
 
-	// 确保 Clash API 始终启用（强制）
-	r.ClashAPIEnabled = true
-
 	return r, nil
 }
 
@@ -745,21 +734,11 @@ func (s *Store) GetExperimentalSettings() (*model.ExperimentalSettingsResponse, 
 func (s *Store) SetExperimentalSettings(req *model.ExperimentalSettings) error {
 	now := time.Now().Unix()
 	settings := map[string]string{
-		"experimental.clash_api.enabled":       fmt.Sprintf("%t", req.ClashAPIEnabled),
-		"experimental.clash_api.port":          req.ClashAPIPort,
-		"experimental.clash_api.secret":        req.ClashAPISecret,
 		"experimental.cache_file.enabled":      fmt.Sprintf("%t", req.CacheFileEnabled),
 		"experimental.cache_file.store_fakeip": fmt.Sprintf("%t", req.CacheFileStoreFakeIP),
 		"experimental.cache_file.store_dns":    fmt.Sprintf("%t", req.CacheFileStoreDNS),
 	}
 	for key, value := range settings {
-		if value == "" {
-			_, err := s.db.Exec(`DELETE FROM app_settings WHERE key = ?`, key)
-			if err != nil {
-				return err
-			}
-			continue
-		}
 		_, err := s.db.Exec(`
 			INSERT INTO app_settings (key, value, updated_at)
 			VALUES (?, ?, ?)

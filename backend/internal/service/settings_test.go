@@ -251,20 +251,6 @@ func TestSetMixedInboundSettingsSerializesConcurrentUpdates(t *testing.T) {
 	}
 }
 
-func TestSetExperimentalSettingsRejectsInvalidClashAPIPort(t *testing.T) {
-	db, err := openTestStoreErr(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	svc := NewSettingsService(db)
-	err = svc.SetExperimentalSettings(&model.ExperimentalSettings{ClashAPIPort: "9090@remote.example"})
-	if err == nil {
-		t.Fatal("SetExperimentalSettings() error = nil, want invalid port error")
-	}
-}
-
 func TestSetExperimentalSettingsReconcilesConfig(t *testing.T) {
 	db, err := openTestStoreErr(t)
 	if err != nil {
@@ -275,7 +261,7 @@ func TestSetExperimentalSettingsReconcilesConfig(t *testing.T) {
 	generator := &modeConfigGeneratorStub{result: &model.ConfigGenerateResponse{Valid: true}}
 	svc := NewSettingsService(db)
 	svc.SetModeDependencies(nil, generator)
-	if err := svc.SetExperimentalSettings(&model.ExperimentalSettings{ClashAPIPort: "9091", CacheFileEnabled: true}); err != nil {
+	if err := svc.SetExperimentalSettings(&model.ExperimentalSettings{CacheFileEnabled: true, CacheFileStoreDNS: true}); err != nil {
 		t.Fatal(err)
 	}
 	if generator.calls != 1 {
@@ -285,8 +271,8 @@ func TestSetExperimentalSettingsReconcilesConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.ClashAPIPort != "9091" {
-		t.Fatalf("Clash API port = %q, want 9091", settings.ClashAPIPort)
+	if !settings.CacheFileEnabled || !settings.CacheFileStoreDNS || settings.CacheFileStoreFakeIP {
+		t.Fatal("cache settings did not persist")
 	}
 }
 
@@ -296,14 +282,14 @@ func TestSetExperimentalSettingsRollsBackWhenConfigIsInvalid(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.SetExperimentalSettings(&model.ExperimentalSettings{ClashAPIEnabled: true, ClashAPIPort: "9090", CacheFileEnabled: true}); err != nil {
+	if err := db.SetExperimentalSettings(&model.ExperimentalSettings{CacheFileEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 
 	generator := &modeConfigGeneratorStub{result: &model.ConfigGenerateResponse{Valid: false, Error: "invalid experimental config"}}
 	svc := NewSettingsService(db)
 	svc.SetModeDependencies(nil, generator)
-	err = svc.SetExperimentalSettings(&model.ExperimentalSettings{ClashAPIPort: "9091", CacheFileEnabled: true})
+	err = svc.SetExperimentalSettings(&model.ExperimentalSettings{CacheFileEnabled: true, CacheFileStoreDNS: true})
 	if err == nil || !strings.Contains(err.Error(), "rolled back") {
 		t.Fatalf("error = %v, want rollback error", err)
 	}
@@ -314,8 +300,8 @@ func TestSetExperimentalSettingsRollsBackWhenConfigIsInvalid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.ClashAPIPort != "9090" {
-		t.Fatalf("Clash API port = %q, want rollback to 9090", settings.ClashAPIPort)
+	if !settings.CacheFileEnabled || settings.CacheFileStoreDNS {
+		t.Fatal("cache settings were not rolled back")
 	}
 }
 

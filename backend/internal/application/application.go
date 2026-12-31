@@ -13,7 +13,6 @@ import (
 	"github.com/ackwrap/ackrun/internal/api"
 	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/logging"
-	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
 	"github.com/ackwrap/ackrun/internal/service"
 	"github.com/ackwrap/ackrun/internal/store"
@@ -151,19 +150,6 @@ func New(options Options) (*Application, error) {
 	}
 
 	settingsSvc := service.NewSettingsService(db)
-	experimentalSettings, _ := settingsSvc.GetExperimentalSettings()
-	if experimentalSettings == nil || experimentalSettings.ClashAPIPort == "" {
-		logging.Info("application.start", "Initializing default experimental settings")
-		defaultSettings := &model.ExperimentalSettings{
-			ClashAPIEnabled:   true,
-			ClashAPIPort:      "9090",
-			CacheFileEnabled:  true,
-			CacheFileStoreDNS: true,
-		}
-		if settingsErr := settingsSvc.SetExperimentalSettings(defaultSettings); settingsErr != nil {
-			logging.Info("application.start", "Could not initialize default experimental settings: %v", settingsErr)
-		}
-	}
 
 	subscriptionSvc := service.NewSubscriptionService(db, realtimeSvc)
 	nodeSvc := service.NewNodeService(db)

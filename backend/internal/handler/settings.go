@@ -374,7 +374,13 @@ func (h *SettingsHandler) GetExperimentalSettings(c *gin.Context) {
 		})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	// Older panels require these two fields to open the cache settings.
+	// The embedded API stays enabled. The legacy port is not a listener.
+	c.JSON(http.StatusOK, struct {
+		*model.ExperimentalSettings
+		ClashAPIEnabled bool   `json:"clash_api_enabled"`
+		ClashAPIPort    string `json:"clash_api_port"`
+	}{resp, true, "9090"})
 }
 
 func (h *SettingsHandler) SetExperimentalSettings(c *gin.Context) {

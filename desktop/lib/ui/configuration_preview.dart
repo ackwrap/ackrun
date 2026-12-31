@@ -80,7 +80,7 @@ enum _PreviewModule {
     ruleSets => strings.automaticallyGeneratedFromGeoRulesSubscription,
     dns => strings.notEnabled,
     ntp => strings.notEnabled,
-    experimental => 'Clash API / Cache File',
+    experimental => '${strings.proxyMode} / ${strings.cacheFile}',
   };
 }
 

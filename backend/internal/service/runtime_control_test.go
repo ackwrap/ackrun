@@ -2,7 +2,6 @@ package service
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -32,31 +31,26 @@ func TestEmbeddedRuntimeStateIncludesUptime(t *testing.T) {
 	}
 }
 
-func TestRequestClashAPIAuthenticatesCoreCheck(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/version" {
-			t.Errorf("request = %s %s, want GET /version", r.Method, r.URL.Path)
+func TestEmbeddedControlCheckUsesCurrentHandler(t *testing.T) {
+	svc := &SingboxService{}
+	if svc.checkEmbeddedControl() == nil {
+		t.Fatal("control reported ready on a stopped core")
+	}
+	status := http.StatusOK
+	core := &embeddedLibraryInstance{clashReads: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/proxies" {
+			t.Errorf("request = %s %s, want GET /proxies", r.Method, r.URL.Path)
 		}
-		if got := r.Header.Get("Authorization"); got != "Bearer test-secret" {
-			t.Errorf("authorization = %q", got)
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
-
-	if err := requestClashAPI(http.MethodGet, server.URL+"/version", "test-secret"); err != nil {
+		w.WriteHeader(status)
+	})}
+	svc.embeddedRun = &embeddedRun{instance: core}
+	svc.coreStartedAt = time.Now()
+	if err := svc.checkEmbeddedControl(); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestRequestClashAPIRejectsFailureStatus(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-	}))
-	defer server.Close()
-
-	if err := requestClashAPI(http.MethodGet, server.URL+"/version", "bad-secret"); err == nil {
-		t.Fatal("requestClashAPI() error = nil, want HTTP status error")
+	status = http.StatusInternalServerError
+	if err := svc.checkEmbeddedControl(); err == nil {
+		t.Fatal("control check ignored embedded handler failure")
 	}
 }
 

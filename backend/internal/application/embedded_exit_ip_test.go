@@ -37,11 +37,6 @@ func TestEmbeddedExitIPLeavesRunningSelectorAndClashAPIAlone(t *testing.T) {
 	tag := "Loaded name-" + node.UID
 	clash := reserveEmbeddedTestPort(t)
 	clashAddr := clash.Addr().String()
-	if err := f.app.store.SetExperimentalSettings(&model.ExperimentalSettings{
-		ClashAPIEnabled: true, ClashAPIPort: strconv.Itoa(clash.Addr().(*net.TCPAddr).Port), ClashAPISecret: clashSecret,
-	}); err != nil {
-		t.Fatal(err)
-	}
 	f.config(map[string]any{
 		"experimental": map[string]any{"clash_api": map[string]any{
 			"external_controller": clashAddr, "secret": clashSecret,
@@ -111,11 +106,7 @@ func TestEmbeddedExitIPWithDisabledNodeAndStoppedCore(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	t.Cleanup(trap.Close)
-	if err := f.app.store.SetExperimentalSettings(&model.ExperimentalSettings{
-		ClashAPIEnabled: true, ClashAPIPort: strconv.Itoa(trap.Listener.Addr().(*net.TCPAddr).Port),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	seedLegacyClashSettings(t, f.app, strconv.Itoa(trap.Listener.Addr().(*net.TCPAddr).Port))
 	// Give only this test request trust for the synthetic upstream, without
 	// changing the system trust store or the TLS policy of external Clash.
 	ctx := singservice.ContextWith[adapter.CertificateStore](t.Context(), fixtureExitIPRoots{pool: proxy.pool})

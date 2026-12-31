@@ -108,7 +108,6 @@ const english: Record<string, string> = {
   "ACME 联系邮箱（可选）": "ACME Contact Mailbox (optional)",
   "API Token 验证失败": "API Token Authentication Failed",
   "API Token 验证失败 ({0})": "API Token authentication failed (%1){0})",
-  "API 密钥（可选）": "API Key (optional)",
   "API 认证": "API Authentication",
   "ASN / 线路": "ASN / Line",
   "AckTier 独立网卡": "Dedicated AckTier adapter",
@@ -119,8 +118,6 @@ const english: Record<string, string> = {
   "Ackwrap 管理的配置始终自动备份；未知或被修改的配置默认拒绝覆盖":
     "Ackwrap management configuration is always automatically backed up; unknown or modified configuration default refuses to overwrite",
   "CPU 使用率": "CPU Usage",
-  "Clash API 与运行缓存配置。": "Configure the Clash API and runtime cache.",
-  "Clash API 端口": "Clash API Port",
   "DNS Server 排序失败: {0}": "DNS Server sorting failed: {0}",
   "DNS 或策略路由残留时，从局域网管理入口打开「LuCI → 服务 → Ackwrap → 网络修复」。 强制修复保留常驻防泄漏；强制重置还会解除常驻阻断，设备可能恢复直连。 两者都保留节点、订阅和设备规则，修复后服务保持停止。":
     'When the DNS or the tactical route is left behind, the LAN administration portal opens "LuCI → Services → Ackwrap → Network Restoration." Mandatory repairs keep the resident anti-spills; forced replacements also remove the permanent interruptions and the equipment may be restored. Both maintain nodes, subscriptions, and equipment rules, and post-repair services will be stopped.',
@@ -378,7 +375,6 @@ const english: Record<string, string> = {
   "· 当前授权版本已更新":
     ":: The current version of the mandate has been updated",
   "· 有效至": "• Effective until",
-  "● Clash API 已强制启用": "● Clash API is mandatory",
   "」后，设备将无法再使用这条申请码提交入网申请。":
     "After that, the equipment will no longer be able to submit an application using this code.",
   "」？所有者签发并发布新授权后，成员变更才会生效。":
@@ -482,6 +478,7 @@ const english: Record<string, string> = {
   代理入口: "Proxy entry",
   "代理地址复制失败: {0}": "Could not copy the proxy address: {0}",
   代理模式: "Proxy Mode",
+  "代理模式 / 缓存文件": "Proxy Mode / Cache File",
   代理端口: "Proxy Port",
   "代理策略已保存为草稿，尚未生效":
     "Proxy strategy saved as draft, not yet in effect",
@@ -962,7 +959,6 @@ const english: Record<string, string> = {
   "实际耗时取决于远端 APT 与证书签发速度；ACME 协议需将域名解析到该服务器并放行 TCP 80。系统不会自动修改 DNS 或防火墙。":
     "The actual time-consuming depends on the speed of issuance of remote APT and certificates; the ACME protocol needs to decipher the domain name to the server and release TCP 80. The system does not automatically modify DNS or firewalls.",
   实验功能: "Experimental Functions",
-  实验性: "Experimental",
   实验性功能: "Experimental",
   实验性功能设置已保存: "Experimental feature settings saved",
   客户端接入: "Client access",
@@ -1310,7 +1306,6 @@ const english: Record<string, string> = {
   "星期/日期": "Day of week / month",
   是: "Yes",
   显示: "Show",
-  "显示 API 密钥": "Show API Keys",
   "显示 Token": "Show Token",
   显示密码: "Show password",
   显示语言: "Display language",
@@ -2370,7 +2365,6 @@ const english: Record<string, string> = {
   "阿里 DNS UDP 备用": "Ali DNS UDP Standby",
   "阿里 DoH": "Alibaba Cloud DoH",
   随机生成: "Random Generation",
-  "隐藏 API 密钥": "Hide API Keys",
   "隐藏 IP": "Hide IP",
   "隐藏 Token": "Hide Token",
   隐藏密码: "Hide Password",

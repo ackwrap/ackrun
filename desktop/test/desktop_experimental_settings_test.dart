@@ -3,35 +3,63 @@ import 'dart:async';
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/desktop_settings_api.dart';
 import 'package:ackwrap_desktop/ui/settings_page.dart';
+import 'package:ackwrap_desktop/ui/workspace_page_insets.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('inputs and options stack below 640 px without losing edits', (
+  testWidgets(
+    'phone only shows cache settings and checks for concurrent edits',
+    (tester) async {
+      final fixture = _Fixture();
+      await _open(tester, fixture, const Size(390, 844), true);
+      expect(find.textContaining('Clash API'), findsNothing);
+      expect(_key('experimental-port'), findsNothing);
+      expect(_key('experimental-secret'), findsNothing);
+      expect(_key('experimental-generate'), findsNothing);
+      expect(_key('experimental-reveal'), findsNothing);
+      expect(_key('experimental-cache-enabled'), findsOneWidget);
+      expect(_key('experimental-fake-ip'), findsOneWidget);
+      await _tap(tester, _key('experimental-dns-cache'));
+      await _tap(tester, _save);
+      expect(fixture.writes.single, {
+        ..._initial,
+        'cache_file_store_dns': true,
+      });
+
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pumpAndSettle();
+      expect(_key('experimental-port'), findsNothing);
+      expect(_key('experimental-secret'), findsNothing);
+      expect(_checked(tester, _key('experimental-dns-cache')), isTrue);
+      fixture.state['cache_file_enabled'] = false;
+      await _tap(tester, _key('experimental-fake-ip'));
+      await _tap(tester, _save);
+      expect(fixture.writes, hasLength(1));
+      expect(_enabled(tester), isFalse);
+    },
+  );
+
+  testWidgets('cache options stack below 640 px without losing edits', (
     tester,
   ) async {
     final fixture = _Fixture();
     await _open(tester, fixture, const Size(640, 790));
     final fakeIp = _key('experimental-fake-ip');
     final dns = _key('experimental-dns-cache');
-    expect(tester.getSize(_port).height, 34);
-    expect(tester.getSize(_secret).height, 34);
     expect(tester.getSize(_save), const Size(143, 28));
-    expect(tester.getTopLeft(_save).dx, tester.getTopLeft(_port).dx);
-    expect(tester.getTopLeft(_secret).dy - tester.getTopLeft(_port).dy, 2);
+    expect(tester.getTopLeft(_save).dx, tester.getTopLeft(fakeIp).dx);
     expect(tester.getTopLeft(dns).dy, tester.getTopLeft(fakeIp).dy);
     expect(tester.getTopLeft(dns).dx - tester.getTopRight(fakeIp).dx, 12);
-    await tester.enterText(_port, '19091');
+    await _tap(tester, dns);
 
     tester.view.physicalSize = const Size(637, 790);
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(_secret).dx, tester.getTopLeft(_port).dx);
-    expect(tester.getTopLeft(_secret).dy - tester.getBottomLeft(_port).dy, 40);
     expect(tester.getTopLeft(dns).dx, tester.getTopLeft(fakeIp).dx);
     expect(tester.getTopLeft(dns).dy - tester.getBottomLeft(fakeIp).dy, 12);
-    expect(tester.widget<TextField>(_port).controller!.text, '19091');
+    expect(_checked(tester, dns), isTrue);
     expect(fixture.events, ['GET']);
   });
 
@@ -41,29 +69,14 @@ void main() {
     ) async {
       final fixture = _Fixture();
       await _open(tester, fixture, Size(width, 650));
-      final secret = tester.widget<TextField>(_secret);
-      expect(secret.obscureText, isTrue);
-      expect(secret.autofillHints, isNull);
-      expect(secret.enableIMEPersonalizedLearning, isFalse);
-
-      await _tap(tester, _port);
-      await _keyPress(tester, LogicalKeyboardKey.tab);
-      expect(_focusedIn(_key('experimental-generate')), isTrue);
-      await _keyPress(tester, LogicalKeyboardKey.enter);
-      final generated = secret.controller!.text;
-      expect(RegExp(r'^[A-Za-z0-9_-]{32}$').hasMatch(generated), isTrue);
-      expect(tester.widget<TextField>(_secret).obscureText, isTrue);
-      await _keyPress(tester, LogicalKeyboardKey.tab);
-      expect(_focusedIn(_secret), isTrue);
-      await _keyPress(tester, LogicalKeyboardKey.tab);
-      expect(_focusedIn(_key('experimental-reveal')), isTrue);
-      await _keyPress(tester, LogicalKeyboardKey.enter);
-      expect(tester.widget<TextField>(_secret).obscureText, isFalse);
-      await _keyPress(tester, LogicalKeyboardKey.enter);
-      expect(tester.widget<TextField>(_secret).obscureText, isTrue);
-
-      await _keyPress(tester, LogicalKeyboardKey.tab);
-      expect(_focusedIn(_key('experimental-cache-enabled')), isTrue);
+      expect(find.textContaining('Clash API'), findsNothing);
+      expect(_key('experimental-port'), findsNothing);
+      expect(_key('experimental-secret'), findsNothing);
+      final cache = _key('experimental-cache-enabled');
+      final label = find.descendant(of: cache, matching: find.byType(Text));
+      Focus.of(tester.element(label)).requestFocus();
+      await tester.pumpAndSettle();
+      expect(_focusedIn(cache), isTrue);
       await _keyPress(tester, LogicalKeyboardKey.space);
       expect(_key('experimental-fake-ip'), findsNothing);
       expect(_key('experimental-dns-cache'), findsNothing);
@@ -92,9 +105,12 @@ void main() {
     await _open(tester, fixture);
     await _tap(tester, _save);
     expect(fixture.writes, isEmpty);
-    await tester.enterText(_port, ' 19091 ');
     await _tap(tester, _key('experimental-cache-enabled'));
-    fixture.state['clash_api_external_ui'] = 'fixtures/changed-dashboard';
+    fixture.state.addAll({
+      'clash_api_enabled': true,
+      'clash_api_port': '9090',
+      'clash_api_external_ui': 'fixtures/changed-dashboard',
+    });
     expect(fixture.events, ['GET']);
 
     final confirm = Completer<void>();
@@ -103,41 +119,31 @@ void main() {
     };
     await _tap(tester, _save);
     expect(fixture.events, ['GET', 'GET', 'PUT', 'GET']);
-    expect(fixture.writes.single, {
-      ..._initial,
-      'clash_api_port': '19091',
-      'cache_file_enabled': false,
-    });
+    expect(fixture.writes.single, {..._initial, 'cache_file_enabled': false});
     expect(_enabled(tester), isFalse);
     expect(find.text('实验性功能设置已保存'), findsNothing);
     confirm.complete();
     await tester.pumpAndSettle();
     expect(find.text('实验性功能设置已保存'), findsOneWidget);
-    expect(tester.widget<TextField>(_port).controller!.text, '19091');
-    expect(tester.widget<TextField>(_secret).obscureText, isTrue);
+    expect(_checked(tester, _key('experimental-cache-enabled')), isFalse);
     expect(find.textContaining('fixtures/changed-dashboard'), findsNothing);
     expect(find.textContaining('https://fixture.invalid'), findsNothing);
   });
 
-  testWidgets('invalid port never submits; blank uses the backend default', (
+  testWidgets('older services keep their non-default listener settings', (
     tester,
   ) async {
-    final fixture = _Fixture()
-      ..state['clash_api_port'] = '19091'
-      ..state.remove('clash_api_secret');
+    final fixture = _Fixture()..state.addAll(_legacy);
     await _open(tester, fixture);
-    for (final invalid in ['65536', '0x23', '9090@fixture.invalid', '0']) {
-      await tester.enterText(_port, invalid);
-      await _tap(tester, _save);
-      expect(find.text('请输入 1–65535 之间的端口。'), findsOneWidget);
-      expect(_focusedIn(_port), isTrue);
-      expect(fixture.events, ['GET']);
-    }
-    await tester.enterText(_port, ' ');
+    expect(find.textContaining('Clash API'), findsNothing);
+    expect(find.textContaining('fixture-only-sample'), findsNothing);
+    await _tap(tester, _key('experimental-dns-cache'));
     await _tap(tester, _save);
-    expect(fixture.writes.single['clash_api_port'], '9090');
-    expect(fixture.writes.single['clash_api_secret'], '');
-    expect(tester.widget<TextField>(_port).controller!.text, '9090');
+    expect(fixture.writes.single, {
+      ..._initial,
+      ..._legacy,
+      'cache_file_store_dns': true,
+    });
   });
 
   testWidgets('load failure or malformed values never enable save', (
@@ -162,19 +168,18 @@ void main() {
   testWidgets('concurrent secret changes block the whole-settings write', (
     tester,
   ) async {
-    final fixture = _Fixture();
+    final fixture = _Fixture()..state.addAll(_legacy);
     await _open(tester, fixture);
-    await tester.enterText(_port, '19091');
+    await _tap(tester, _key('experimental-fake-ip'));
     fixture.state['clash_api_secret'] = 'changed-outside-fixture';
     await _tap(tester, _save);
     expect(fixture.writes, isEmpty);
     expect(_enabled(tester), isFalse);
     expect(find.textContaining('后端设置已变化，未保存'), findsOneWidget);
-    expect(tester.widget<TextField>(_port).controller!.text, '19091');
+    expect(_checked(tester, _key('experimental-fake-ip')), isFalse);
     await _tap(tester, find.text('重新读取'));
     expect(_enabled(tester), isTrue);
-    expect(tester.widget<TextField>(_port).controller!.text, _initialPort);
-    expect(tester.widget<TextField>(_secret).obscureText, isTrue);
+    expect(_checked(tester, _key('experimental-fake-ip')), isTrue);
   });
 
   for (final lostReadback in [true, false]) {
@@ -192,14 +197,14 @@ void main() {
           fixture.state = {...body, 'cache_file_store_dns': true};
         };
       }
-      await tester.enterText(_port, '19091');
+      await _tap(tester, _key('experimental-fake-ip'));
       await _tap(tester, _save);
       expect(fixture.writes, hasLength(1));
       expect(find.textContaining('无法核验保存结果'), findsOneWidget);
       expect(find.text('实验性功能设置已保存'), findsNothing);
       expect(find.textContaining('private-fixture-response'), findsNothing);
       expect(_enabled(tester), isFalse);
-      expect(tester.widget<TextField>(_port).controller!.text, '19091');
+      expect(_checked(tester, _key('experimental-fake-ip')), isFalse);
       fixture.onGet = null;
       await _tap(tester, find.text('重新读取'));
       expect(_enabled(tester), isTrue);
@@ -214,11 +219,11 @@ void main() {
         ..onWrite = (_) async =>
             throw const ApiException('private-fixture-response');
       await _open(tester, fixture);
-      await tester.enterText(_port, '19091');
+      await _tap(tester, _key('experimental-fake-ip'));
       await _tap(tester, _save);
       expect(fixture.events, ['GET', 'GET', 'PUT', 'GET']);
       expect(_enabled(tester), isTrue);
-      expect(tester.widget<TextField>(_port).controller!.text, '19091');
+      expect(_checked(tester, _key('experimental-fake-ip')), isFalse);
       expect(find.textContaining('未能保存实验性功能设置'), findsOneWidget);
       expect(find.textContaining('private-fixture-response'), findsNothing);
     },
@@ -231,14 +236,14 @@ void main() {
     await _open(tester, fixture);
     final pending = Completer<void>();
     fixture.onGet = (_) => pending.future;
-    await tester.enterText(_port, '19091');
+    await _tap(tester, _key('experimental-fake-ip'));
     await _tap(tester, _save);
     final replacement = _Fixture();
     await tester.pumpWidget(_app(replacement));
     await tester.pumpAndSettle();
     pending.complete();
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(_port).controller!.text, _initialPort);
+    expect(_checked(tester, _key('experimental-fake-ip')), isTrue);
     expect(fixture.events, ['GET', 'GET']);
     expect(replacement.events, ['GET']);
   });
@@ -246,12 +251,6 @@ void main() {
 
 Finder _key(String key) => find.byKey(ValueKey(key));
 Finder get _save => _key('experimental-save');
-Finder get _secret => _key('experimental-secret');
-Finder get _port => find.descendant(
-  of: _key('experimental-port'),
-  matching: find.byType(TextField),
-);
-
 bool _enabled(WidgetTester tester) =>
     tester.widget<AckwrapActionButton>(_save).onPressed != null;
 
@@ -288,20 +287,34 @@ Future<void> _open(
   WidgetTester tester,
   _Fixture fixture, [
   Size size = const Size(1440, 860),
+  bool mobile = false,
 ]) async {
   tester.view
     ..devicePixelRatio = 1
     ..physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(_app(fixture));
+  await tester.pumpWidget(_app(fixture, mobile: mobile));
   await tester.pumpAndSettle();
   await _tap(tester, _key('settings-experimental'));
 }
 
-Widget _app(_Fixture fixture) => MaterialApp(
-  theme: ackwrapTheme(Brightness.dark),
-  builder: (_, child) => AckwrapToastHost(child: child!),
+Widget _app(_Fixture fixture, {bool mobile = false}) => MaterialApp(
+  theme: ackwrapTheme(
+    Brightness.dark,
+    density: mobile ? AckwrapDensity.mobile : AckwrapDensity.compact,
+  ),
+  builder: (_, child) => AckwrapToastHost(
+    child: mobile
+        ? SystemVpnScope(
+            connected: false,
+            pending: false,
+            label: 'VPN',
+            toggle: null,
+            child: child!,
+          )
+        : child!,
+  ),
   home: Scaffold(
     body: LayoutBuilder(
       builder: (_, constraints) => Padding(
@@ -309,18 +322,19 @@ Widget _app(_Fixture fixture) => MaterialApp(
         child: SettingsPage(
           api: fixture.api,
           endpoint: Uri.parse('http://127.0.0.1:18080'),
-          onConnection: () {},
+          onConnection: mobile ? null : () {},
         ),
       ),
     ),
   ),
 );
 
-const _initialPort = '9090';
-const _initial = <String, Object?>{
+const _legacy = <String, Object?>{
   'clash_api_enabled': true,
-  'clash_api_port': _initialPort,
+  'clash_api_port': '19091',
   'clash_api_secret': 'fixture-only-sample',
+};
+const _initial = <String, Object?>{
   'cache_file_enabled': true,
   'cache_file_store_fakeip': true,
   'cache_file_store_dns': false,
