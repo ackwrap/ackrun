@@ -84,7 +84,8 @@ class _SshHostsPageState extends State<SshHostsPage> {
     }
     return (
       hideAddress: hideAddress,
-      hosts: hosts,
+      // Keep a page-owned list so a test can replace a row without reloading.
+      hosts: hosts.toList(growable: false),
       credentials: await widget.api.listCredentials(),
     );
   }
@@ -267,14 +268,40 @@ class _SshHostsPageState extends State<SshHostsPage> {
 
   Future<void> _testHost(SshHost host) async {
     if (_busy || _dialogs.isOpen || !host.enabled) return;
+    final workspace = _workspace;
     setState(() => _busy = true);
     try {
-      final latency = await widget.api.testHost(host.id);
-      if (mounted) {
-        _feedback(strings.sshSuccessfullyConnectedTimedMs(latency.toString()));
+      final success = await _runHostTest(host);
+      if (!mounted || workspace != _workspace) return;
+      final updated = await widget.api.getHost(host.id);
+      final data = await workspace;
+      if (!mounted || workspace != _workspace) return;
+      if (updated.addressHidden != data.hideAddress) {
+        _reload();
+        return;
       }
+      final index = data.hosts.indexOf(host);
+      if (index < 0) return;
+      data.hosts[index] = updated;
+      if (success != null) _feedback(success);
+    } catch (error) {
+      if (mounted && workspace == _workspace) {
+        _feedback(
+          strings.failedToReadSshList(advancedToolError(error)),
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<String?> _runHostTest(SshHost host) async {
+    try {
+      final latency = await widget.api.testHost(host.id);
+      return strings.sshSuccessfullyConnectedTimedMs(latency.toString());
     } on SshHostKeyChallenge catch (challenge) {
-      if (!mounted) return;
+      if (!mounted) return null;
       final trusted = await _dialogs.show<bool>(
         context,
         (_) => SshTrustDialog(
@@ -284,13 +311,10 @@ class _SshHostsPageState extends State<SshHostsPage> {
           submit: () => widget.api.trustHostKey(host.id, challenge),
         ),
       );
-      if (mounted && trusted == true) {
-        _feedback(
-          challenge.rotate
-              ? strings.hostFingerprintsHaveBeenRotatedRetest
-              : strings.hostPrintsTrustedRetestThem,
-        );
-      }
+      if (trusted != true) return null;
+      return challenge.rotate
+          ? strings.hostFingerprintsHaveBeenRotatedRetest
+          : strings.hostPrintsTrustedRetestThem;
     } catch (error) {
       if (mounted) {
         _feedback(
@@ -298,11 +322,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
           error: true,
         );
       }
-    } finally {
-      if (mounted) {
-        _busy = false;
-        _reload();
-      }
+      return null;
     }
   }
 
