@@ -805,6 +805,151 @@ void main() {
   );
 
   testWidgets(
+    'iOS resume keeps the settings page and scroll offset across a new local listener',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      var state = _ready;
+      messenger.setMockMethodCallHandler(channel, (_) async => state);
+      final api = _Api();
+      await tester.pumpWidget(
+        AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-3')));
+      await tester.pumpAndSettle();
+      final settings = find.byType(SettingsPage);
+      final page = tester.state(settings);
+      final scroll = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: settings,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first,
+      );
+      scroll.position.jumpTo(100);
+      await tester.pumpAndSettle();
+      final offset = scroll.position.pixels;
+      expect(offset, greaterThan(0));
+
+      final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.paused);
+      state = {'pending': true, 'connected': false};
+      await publish(state);
+      await tester.pump(const Duration(seconds: 30));
+      expect(page.mounted, isTrue);
+      expect(api.closed, isFalse);
+      final reads = api.reads;
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(api.reads, reads);
+      state = {
+        ..._ready,
+        'endpoint': 'http://127.0.0.1:43211',
+        'token': 'new-fixture',
+      };
+      await publish(state);
+      await tester.pumpAndSettle();
+      expect(tester.state(settings), same(page));
+      expect(scroll.position.pixels, closeTo(offset, 0.1));
+      expect(api.reads, greaterThan(reads));
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(api.closed, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'iOS resume uses the replacement listener and rejects malformed updates',
+    (tester) async {
+      final overrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = overrides);
+      Future<HttpServer> listen(String id) async {
+        final server = (await tester.runAsync(
+          () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+        ))!;
+        addTearDown(() => tester.runAsync(() => server.close(force: true)));
+        server.listen((request) async {
+          final response = request.response;
+          response.headers.contentType = ContentType.json;
+          if (request.uri.path == '/api/v1/runtime' &&
+              request.headers.value(HttpHeaders.authorizationHeader) ==
+                  'Bearer $id') {
+            response.write(
+              jsonEncode({
+                'status': 'stopped',
+                'core_mode': 'embedded',
+                'platform': 'ios',
+                'version': id,
+              }),
+            );
+          } else {
+            response.statusCode = HttpStatus.notFound;
+            response.write('{}');
+          }
+          await response.close();
+        });
+        return server;
+      }
+
+      final first = await listen('first');
+      final second = await listen('second');
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+          ..._ready,
+          'endpoint': 'http://127.0.0.1:${first.port}',
+          'token': 'first',
+        },
+      );
+      final vpn = VpnController()..attach();
+      addTearDown(vpn.dispose);
+      Future<void> waitForVersion(String id) async {
+        for (var i = 0; i < 100; i++) {
+          await tester.pump(const Duration(milliseconds: 10));
+          if (vpn.session?.runtime?.version == id) return;
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+        }
+        fail('No runtime response from the $id test listener');
+      }
+
+      await waitForVersion('first');
+      final original = vpn.session!;
+      vpn.setVisible(false);
+      await publish({'pending': true});
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+          ..._ready,
+          'endpoint': 'http://127.0.0.1:${second.port}',
+          'token': 'second',
+        },
+      );
+      vpn.setVisible(true);
+      await waitForVersion('second');
+      expect(vpn.session, same(original));
+      expect(vpn.session?.endpoint?.port, second.port);
+      await publish({'pending': true});
+      await publish({..._ready, 'endpoint': 'http://example.invalid:43211'});
+      expect(vpn.session, isNull);
+      expect(vpn.unavailable, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
     'startup with a bound service but no endpoint times out and can retry',
     (tester) async {
       final api = _Api();

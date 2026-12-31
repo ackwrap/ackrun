@@ -110,6 +110,7 @@ class DesktopSession extends ChangeNotifier {
   _Connection? _connection;
   String Function()? _setupError;
   final _windowVisible = ValueNotifier(true);
+  int _iosSuspensions = 0;
   int _viewRevision = 0;
   int _groupWorkbenches = 0;
   DesktopPage _page = DesktopPage.overview;
@@ -233,6 +234,8 @@ class DesktopSession extends ChangeNotifier {
       _connection?.status ?? ConnectionStatus.offline;
   bool get isOnline => status == ConnectionStatus.online;
   bool get windowVisible => _windowVisible.value;
+  bool get _iosSuspended =>
+      !windowVisible && defaultTargetPlatform == TargetPlatform.iOS;
   ValueListenable<bool> get windowVisibility => _windowVisible;
   DashboardApi? get dashboardApi => _capability<DashboardApi>();
   LibraryApi? get libraryApi => _capability<LibraryApi>();
@@ -330,6 +333,7 @@ class DesktopSession extends ChangeNotifier {
       _connection = connection;
       connection.fallback = Timer.periodic(_fallbackInterval, (_) {
         if (!_current(connection) || connection.realtimeLive) return;
+        if (_iosSuspended) return;
         unawaited(_readReconcile(connection));
         _requestVisible(connection, includeUsage: false);
       });
@@ -364,6 +368,12 @@ class DesktopSession extends ChangeNotifier {
     final connection = _connection;
     if (connection != null) {
       if (!visible) {
+        // The iOS host can replace its loopback listener while suspended.
+        // Discard in-flight runtime results and reconnect events on refresh.
+        if (defaultTargetPlatform == TargetPlatform.iOS) {
+          _iosSuspensions++;
+          _dropEvents(connection);
+        }
         connection.logUpdate?.cancel();
         connection.logUpdate = null;
         connection.usagePoll?.cancel();
@@ -898,10 +908,13 @@ class DesktopSession extends ChangeNotifier {
             .firstOrNull;
         if (read == null) break;
         connection.pending.remove(read);
-        // Keep runtime, tray actions and explicit write readbacks live. Only
-        // coalesce page snapshots until the window can display them again.
-        if (!windowVisible &&
-            (read == _Read.groups || read == _Read.logs || read == _Read.modes)) {
+        // On iOS the local service itself may be stopped. Other platforms
+        // keep runtime and explicit write readbacks live while hidden.
+        if (_iosSuspended ||
+            (!windowVisible &&
+                (read == _Read.groups ||
+                    read == _Read.logs ||
+                    read == _Read.modes))) {
           connection.deferredReads.add(read);
           continue;
         }
@@ -932,9 +945,10 @@ class DesktopSession extends ChangeNotifier {
   }
 
   Future<void> _readRuntime(_Connection connection) async {
+    final suspension = _iosSuspensions;
     try {
       final runtime = await connection.api.getRuntime();
-      if (!_current(connection)) return;
+      if (!_current(connection) || suspension != _iosSuspensions) return;
       final wasOnline = isOnline;
       final coreChanged = connection.runtime?.status != runtime.status;
       final previousUptime = connection.runtime?.coreUptimeSeconds;
@@ -964,7 +978,7 @@ class DesktopSession extends ChangeNotifier {
       }
       _ensureEvents(connection);
     } catch (error) {
-      if (!_current(connection)) return;
+      if (!_current(connection) || suspension != _iosSuspensions) return;
       connection.status = ConnectionStatus.offline;
       connection.error = _errorMessage(
         error,

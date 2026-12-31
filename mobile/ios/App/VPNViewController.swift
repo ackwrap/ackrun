@@ -8,8 +8,9 @@ final class VPNViewController: UIViewController, WKNavigationDelegate {
         configuration.websiteDataStore = .nonPersistent()
         return WKWebView(frame: .zero, configuration: configuration)
     }()
-    private var displayedURL: URL?
-    private var displayedToken: String?
+    private var origin: ManagementOrigin?
+    private var binding: LocalSession?
+    private var needsPage = true
 
     override func loadView() {
         view = web
@@ -34,13 +35,21 @@ final class VPNViewController: UIViewController, WKNavigationDelegate {
     }
 
     private func render(_ state: VPNController.State) {
-        if let session = state.session, session.endpoint != displayedURL || session.token != displayedToken {
+        if let session = state.session {
             showManagement(session)
-        } else if displayedURL != nil {
-            publishState()
+        } else {
+            unbind()
+            if !needsPage { publishState() }
+            if let error = state.error { showFailure(error) }
         }
-        if let error = state.error, state.session == nil {
-            showFailure(error)
+    }
+
+    private func unbind() {
+        binding = nil
+        origin?.disconnect()
+        if web.isLoading && web.backForwardList.currentItem == nil {
+            web.stopLoading()
+            needsPage = true
         }
     }
 
@@ -49,7 +58,7 @@ final class VPNViewController: UIViewController, WKNavigationDelegate {
         let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
         let alert = UIAlertController(title: "Ackwrap", message: error, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: zh ? "重试" : "Retry", style: .default) { [weak self] _ in
-            self?.displayedURL = nil
+            self?.unbind()
             self?.vpn.retry()
         })
         if vpn.state.connected {
@@ -95,7 +104,7 @@ final class VPNViewController: UIViewController, WKNavigationDelegate {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             let origin = message.frameInfo.securityOrigin
             guard let owner, message.frameInfo.isMainFrame, origin.protocol == "http",
-                  origin.host == "127.0.0.1", origin.port == owner.displayedURL?.port,
+                  origin.host == "127.0.0.1", origin.port == owner.origin?.url?.port,
                   let command = message.body as? String else { return }
             switch command {
             case "dark", "light": owner.applyTheme(command)
@@ -112,36 +121,75 @@ final class VPNViewController: UIViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        guard (error as NSError).code != NSURLErrorCancelled, !vpn.state.pending else { return }
-        showFailure(error.localizedDescription)
+        guard (error as NSError).code != NSURLErrorCancelled else { return }
+        needsPage = true
+        if !vpn.state.pending { showFailure(error.localizedDescription) }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        displayedURL = nil
+        needsPage = true
+        unbind()
         vpn.retry()
     }
 
     private func showManagement(_ session: LocalSession) {
-        guard session.endpoint != displayedURL || session.token != displayedToken,
-              session.endpoint.scheme == "http", session.endpoint.host == "127.0.0.1" else { return }
+        if origin == nil {
+            do {
+                origin = try ManagementOrigin(onReady: { [weak self] in
+                    guard let self else { return }
+                    self.render(self.vpn.state)
+                }, onFailure: { [weak self] error in
+                    self?.origin = nil
+                    self?.needsPage = true
+                    self?.showFailure(error.localizedDescription)
+                })
+            } catch {
+                showFailure(error.localizedDescription)
+            }
+            return
+        }
+        guard let url = origin?.url else { return }
+        if binding?.endpoint == session.endpoint, binding?.token == session.token {
+            if origin?.isConnected == true && !needsPage { publishState() }
+            return
+        }
+        unbind()
         let properties: [HTTPCookiePropertyKey: Any] = [
             .name: "ackwrap_api_token", .value: session.token, .domain: "127.0.0.1",
             .path: "/api", HTTPCookiePropertyKey("HttpOnly"): "TRUE"
         ]
-        guard let cookie = HTTPCookie(properties: properties) else { return }
-        displayedURL = session.endpoint
-        displayedToken = session.token
-        installBridge()
-        web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) {
-            guard self.displayedURL == session.endpoint, self.displayedToken == session.token else { return }
-            self.web.load(URLRequest(url: session.endpoint))
+        guard let cookie = HTTPCookie(properties: properties) else {
+            showFailure("Invalid local management session.")
+            return
         }
+        binding = session
+        // Never let requests reach a new backend with the previous HTTP-only cookie.
+        web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { [weak self] in
+            guard let self, self.binding?.endpoint == session.endpoint,
+                  self.binding?.token == session.token, self.origin?.url == url else { return }
+            guard self.origin?.connect(to: session.endpoint) == true else {
+                self.showFailure("Invalid local management address.")
+                return
+            }
+            if self.needsPage {
+                self.needsPage = false
+                self.installBridge()
+                let previous = self.web.backForwardList.currentItem?.url
+                let page = previous.flatMap { self.isLocal($0) ? $0 : nil } ?? url
+                self.web.load(URLRequest(url: page))
+            } else {
+                self.publishState()
+            }
+        }
+    }
+
+    private func isLocal(_ url: URL) -> Bool {
+        guard let port = origin?.url?.port else { return false }
+        return url.scheme == "http" && url.host == "127.0.0.1" && url.port == port
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        let url = action.request.url
-        let local = url?.scheme == "http" && url?.host == "127.0.0.1" && url?.port == displayedURL?.port
-        decisionHandler(local ? .allow : .cancel)
+        decisionHandler(action.request.url.map(isLocal) == true ? .allow : .cancel)
     }
 }
