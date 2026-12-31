@@ -112,10 +112,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		}
 		platform = newMobilePlatform(lib.mobileVPN, lib.mobileSession)
 		ctx = singservice.ContextWith[adapter.PlatformInterface](ctx, platform)
-		if options.Route == nil {
-			options.Route = new(option.RouteOptions)
-		}
-		platform.configureRoute(options.Route)
+		platform.configureRoute(&options)
 	}
 	if options.Route != nil {
 		legacy := hasLegacyManagedRuleSets(options.Route)

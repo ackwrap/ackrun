@@ -84,10 +84,7 @@ func (svc *SingboxService) ProbeNodeExitIP(ctx context.Context, node model.Node,
 func (svc *SingboxService) configureMobileProbeOptions(ctx context.Context, options option.Options) (context.Context, option.Options) {
 	platform := newMobilePlatform(svc.mobileVPN, svc.mobileSession)
 	ctx = singservice.ContextWith[adapter.PlatformInterface](ctx, platform)
-	if options.Route == nil {
-		options.Route = new(option.RouteOptions)
-	}
-	platform.configureRoute(options.Route)
+	platform.configureRoute(&options)
 	return ctx, options
 }
 

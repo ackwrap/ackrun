@@ -6,12 +6,14 @@ import os
 struct TunnelSettings: Decodable {
     let addresses: [String]
     let routes: [String]
+    let excludeRoutes: [String]?
     let dns: [String]?
     let mtu: Int
     let splitOnly: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case addresses, routes, dns, mtu
+        case excludeRoutes = "exclude_routes"
         case splitOnly = "split_only"
     }
 
@@ -22,6 +24,12 @@ struct TunnelSettings: Decodable {
         var mask: String {
             let value = bits == 0 ? 0 : UInt32.max << (32 - bits)
             return [24, 16, 8, 0].map { String((value >> $0) & 255) }.joined(separator: ".")
+        }
+        var route4: NEIPv4Route {
+            bits == 0 ? NEIPv4Route.default() : NEIPv4Route(destinationAddress: address, subnetMask: mask)
+        }
+        var route6: NEIPv6Route {
+            bits == 0 ? NEIPv6Route.default() : NEIPv6Route(destinationAddress: address, networkPrefixLength: NSNumber(value: bits))
         }
 
         init(_ value: String) throws {
@@ -42,25 +50,29 @@ struct TunnelSettings: Decodable {
         settings.mtu = NSNumber(value: mtu)
         let addresses = try addresses.map(Prefix.init)
         let routes = try routes.map(Prefix.init)
+        let excluded = try (excludeRoutes ?? []).map(Prefix.init)
         let v4 = addresses.filter { !$0.isIPv6 }
         if !v4.isEmpty {
             let ipv4 = NEIPv4Settings(addresses: v4.map(\.address), subnetMasks: v4.map(\.mask))
-            ipv4.includedRoutes = routes.filter { !$0.isIPv6 }.map {
-                NEIPv4Route(destinationAddress: $0.address, subnetMask: $0.mask)
-            }
+            ipv4.includedRoutes = routes.filter { !$0.isIPv6 }.map(\.route4)
+            ipv4.excludedRoutes = excluded.filter { !$0.isIPv6 }.map(\.route4)
             settings.ipv4Settings = ipv4
         }
         let v6 = addresses.filter(\.isIPv6)
         if !v6.isEmpty {
             let ipv6 = NEIPv6Settings(addresses: v6.map(\.address), networkPrefixLengths: v6.map { NSNumber(value: $0.bits) })
-            ipv6.includedRoutes = routes.filter(\.isIPv6).map {
-                NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.bits))
-            }
+            ipv6.includedRoutes = routes.filter(\.isIPv6).map(\.route6)
+            ipv6.excludedRoutes = excluded.filter(\.isIPv6).map(\.route6)
             settings.ipv6Settings = ipv6
         }
         if let dns, !dns.isEmpty {
             let resolver = NEDNSSettings(servers: dns)
-            resolver.matchDomains = [""]
+            // Match sing-box for Apple: a default IPv4 route already makes
+            // this the default resolver. Only split routes need a catch-all.
+            if settings.ipv4Settings?.includedRoutes?.contains(where: { $0.destinationSubnetMask == "0.0.0.0" }) != true {
+                resolver.matchDomains = [""]
+                resolver.matchDomainsNoSearch = true
+            }
             settings.dnsSettings = resolver
         }
         return settings

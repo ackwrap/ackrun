@@ -135,6 +135,10 @@ JNIEXPORT jstring JNICALL Java_org_ackwrap_mobile_AckwrapVpnService_startBackend
     return take_string(env, result);
 }
 
+JNIEXPORT void JNICALL Java_org_ackwrap_mobile_AckwrapVpnService_networkChanged(JNIEnv *env, jobject self) {
+    AckwrapNetworkChanged();
+}
+
 JNIEXPORT jstring JNICALL Java_org_ackwrap_mobile_AckwrapVpnService_connectVPN(JNIEnv *env, jobject self) {
     return take_string(env, AckwrapConnectVPN());
 }

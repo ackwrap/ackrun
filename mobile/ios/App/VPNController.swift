@@ -31,7 +31,7 @@ final class VPNController: NSObject {
     private let offline = OfflineBackend()
     private var manager: NETunnelProviderManager?
     private var configuring = false
-    private var starting = false
+    private var starting: String?
     private var revision = 0
     private let providerID = Bundle.main.object(forInfoDictionaryKey: "AckwrapTunnelIdentifier") as? String
 
@@ -93,8 +93,9 @@ final class VPNController: NSObject {
                 }
                 state = State(pending: true)
                 try await offline.stop()
-                try tunnel.startTunnel(options: nil)
-                starting = true
+                let attempt = UUID().uuidString
+                try tunnel.startTunnel(options: ["attempt": attempt as NSString])
+                starting = attempt
                 configuring = false
                 // The status can remain disconnected until the first notification.
                 if tunnel.status == .connected { refresh() }
@@ -123,15 +124,14 @@ final class VPNController: NSObject {
         revision += 1
         switch manager.connection.status {
         case .connected:
-            starting = false
+            starting = nil
             readTunnelSession(manager.connection)
         case .connecting, .reasserting, .disconnecting:
             state = State(connected: manager.connection.status == .disconnecting, pending: true)
         case .disconnected, .invalid:
-            let failed = starting
-            starting = false
-            restoreOffline(error: failed ? (Locale.preferredLanguages.first?.hasPrefix("zh") == true
-                ? "VPN 未能启动，请检查配置和应用日志。" : "VPN failed to start. Check the configuration and app log.") : nil)
+            let failure = starting.map { TunnelStartFailure.message(for: $0) }
+            starting = nil
+            restoreOffline(error: failure)
         @unknown default:
             state = State(error: "VPN status is unavailable.")
         }

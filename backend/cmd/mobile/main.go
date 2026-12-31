@@ -180,6 +180,11 @@ func (vpn nativeVPN) Close() error {
 	return nil
 }
 
+//export AckwrapNetworkChanged
+func AckwrapNetworkChanged() {
+	service.NotifyMobileNetworkChanged()
+}
+
 //export AckwrapConnectVPN
 func AckwrapConnectVPN() *C.char {
 	host.Lock()

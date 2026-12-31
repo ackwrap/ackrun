@@ -16,11 +16,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     // Hand the extension's underlying Wi-Fi/cellular path to the existing
     // mobile network monitor. The Go host owns and frees the returned string.
     private func currentNetwork() -> UnsafeMutablePointer<CChar>? {
-        guard let path = monitor?.currentPath, path.status == .satisfied,
+        // Like sing-box for Apple, use the path's preference order. A cellular
+        // path can require a connection before usesInterfaceType becomes true.
+        guard let path = monitor?.currentPath, path.status != .unsatisfied,
               let link = path.availableInterfaces.first(where: {
-                  path.usesInterfaceType($0.type) && ($0.type == .wifi || $0.type == .cellular || $0.type == .wiredEthernet)
+                  $0.index > 0 && $0.type != .loopback && !$0.name.hasPrefix("utun")
               }) else { return strdup("[]") }
-        let transport = link.type == .cellular ? "cellular" : (link.type == .wifi ? "wifi" : "ethernet")
+        let transport: String
+        switch link.type {
+        case .cellular: transport = "cellular"
+        case .wifi: transport = "wifi"
+        case .wiredEthernet: transport = "ethernet"
+        default: transport = "other"
+        }
         let network: [String: Any] = ["name": link.name, "index": link.index,
                                       "transport": transport, "metered": path.isExpensive]
         guard let data = try? JSONSerialization.data(withJSONObject: [network]) else { return nil }
@@ -38,10 +46,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             do {
                 let monitor = NWPathMonitor()
                 self.monitor = monitor
-                let firstPath = DispatchSemaphore(value: 0)
                 monitor.pathUpdateHandler = { [log = self.log] path in
                     log.info("VPN underlying path ready=\(path.status == .satisfied) IPv4=\(path.supportsIPv4) IPv6=\(path.supportsIPv6)")
-                    firstPath.signal()
+                    // Wake the core on late paths and handovers. It reads currentPath
+                    // during initialization even if the first callback arrived early.
+                    AckwrapNetworkChanged()
                 }
                 monitor.start(queue: DispatchQueue(label: "org.ackwrap.network-path"))
                 self.session = try NativeBackend.start(
@@ -61,8 +70,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         return Unmanaged<PacketTunnelProvider>.fromOpaque(pointer).takeUnretainedValue().currentNetwork()
                     }
                 )
-                // Path discovery runs concurrently with starting the management backend.
-                _ = firstPath.wait(timeout: .now() + 1)
+                // Until NWPath is available, the provider uses Darwin's default route.
                 do {
                     try NativeBackend.check(AckwrapConnectVPN())
                 } catch {
@@ -71,6 +79,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
                 completionHandler(nil)
             } catch {
+                TunnelStartFailure.record(error, attempt: options?["attempt"] as? String, backendReady: self.session != nil)
                 self.shutdown()
                 completionHandler(error)
             }

@@ -38,13 +38,34 @@ type mobileNetworkMonitor struct {
 	snapshot  []adapter.NetworkInterface
 	callbacks list.List[tun.DefaultInterfaceUpdateCallback]
 	tunnel    string
+	changed   chan struct{}
 	stop      chan struct{}
 	done      chan struct{}
 }
 
+// NotifyMobileNetworkChanged wakes both the running core and any concurrent
+// probes. Never read a snapshot or reset connections on a native callback.
+func NotifyMobileNetworkChanged() {
+	session := activeMobileVPNSession.Load()
+	if session == nil {
+		return
+	}
+	session.networkMonitors.Range(func(key, _ any) bool {
+		select {
+		case key.(*mobileNetworkMonitor).changed <- struct{}{}:
+		default:
+		}
+		return true
+	})
+}
+
 func (m *mobileNetworkMonitor) Start() error {
-	m.refresh()
 	m.stop, m.done = make(chan struct{}), make(chan struct{})
+	if m.platform.session != nil && m.platform.host != nil {
+		m.changed = make(chan struct{}, 1)
+		m.platform.session.networkMonitors.Store(m, struct{}{})
+	}
+	m.refresh()
 	go func() {
 		defer close(m.done)
 		timer := time.NewTicker(3 * time.Second)
@@ -53,6 +74,8 @@ func (m *mobileNetworkMonitor) Start() error {
 			select {
 			case <-m.stop:
 				return
+			case <-m.changed:
+				m.refresh()
 			case <-timer.C:
 				m.refresh()
 			}
@@ -62,6 +85,9 @@ func (m *mobileNetworkMonitor) Start() error {
 }
 
 func (m *mobileNetworkMonitor) Close() error {
+	if m.changed != nil {
+		m.platform.session.networkMonitors.Delete(m)
+	}
 	close(m.stop)
 	<-m.done
 	return nil
@@ -69,6 +95,27 @@ func (m *mobileNetworkMonitor) Close() error {
 
 func (m *mobileNetworkMonitor) refresh() {
 	networks, err := m.readNetworks()
+	if m.platform.UsePlatformNetworkInterfaces() && !m.platform.hasPacketTunnelPath() {
+		// Like SFA's DefaultNetworkMonitor, wait briefly for Android to
+		// publish the preferred link and its real kernel index. An empty
+		// list is a loss event and must take effect immediately.
+		for attempt := 1; attempt < 10 && err == nil && len(networks) != 0 && pendingMobileNetwork(networks[0]); attempt++ {
+			select {
+			case <-m.stop:
+				return
+			case <-time.After(100 * time.Millisecond):
+				networks, err = m.readNetworks()
+			}
+		}
+		if err == nil && slices.ContainsFunc(networks, pendingMobileNetwork) {
+			networks = slices.DeleteFunc(slices.Clone(networks), pendingMobileNetwork)
+			if len(networks) == 0 {
+				// A still-present network with no index is not a loss event.
+				// Keep the last good path until the next callback or poll.
+				return
+			}
+		}
+	}
 	if err != nil {
 		m.logger.Warn("read mobile network: ", err)
 		return
@@ -101,7 +148,7 @@ func (m *mobileNetworkMonitor) refresh() {
 		return
 	}
 	m.snapshot = snapshot
-	m.platform.nat64.Store(false)
+	m.platform.needsIPv6.Store(false)
 	callbacks := m.callbacks.Array()
 	m.mu.Unlock()
 	if err := m.platform.network.UpdateInterfaces(); err != nil {
@@ -112,6 +159,8 @@ func (m *mobileNetworkMonitor) refresh() {
 		callback(current, 0)
 	}
 }
+
+func pendingMobileNetwork(network MobileNetwork) bool { return network.Index <= 0 }
 
 func (m *mobileNetworkMonitor) readNetworks() ([]MobileNetwork, error) {
 	if source, ok := m.platform.host.(mobileNetworkSource); ok {
@@ -157,6 +206,12 @@ func (m *mobileNetworkMonitor) DefaultInterface() *control.Interface {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.snapshot) == 0 {
+		if m.platform != nil && m.platform.hasPacketTunnelPath() {
+			// NWPath can briefly report no physical interface, including when
+			// the provider installs its own routes. nil pauses sing-box and
+			// rejects every dial before Darwin can use the provider's default path.
+			return &control.Interface{Index: 0}
+		}
 		return nil
 	}
 	iface := m.snapshot[0].Interface
