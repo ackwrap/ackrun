@@ -29,6 +29,12 @@ func (s *Store) EnsureDefaultGeoAssets() error {
 	return nil
 }
 
+// A download cannot survive a process exit, including an iOS app/extension handoff.
+func (s *Store) ResetInterruptedGeoAssetSyncs() error {
+	_, err := s.db.Exec(`UPDATE geo_assets SET sync_status = 'failed', sync_error = 'Sync interrupted by a service restart' WHERE sync_status = 'syncing'`)
+	return err
+}
+
 func (s *Store) ListGeoAssets() ([]model.GeoAsset, error) {
 	if err := s.EnsureDefaultGeoAssets(); err != nil {
 		return nil, err

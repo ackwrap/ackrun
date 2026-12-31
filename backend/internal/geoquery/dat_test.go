@@ -90,6 +90,9 @@ func TestGeoIPDATOverlappingCategories(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(codes, []string{"au", "cloudflare", "other", "private"}) {
 		t.Fatalf("Codes = %v, %v", codes, err)
 	}
+	if got, err := ValidatedGeoIPCodes(data); err != nil || !reflect.DeepEqual(got, codes) {
+		t.Fatalf("validated categories = %v, %v", got, err)
+	}
 	prefixes, err := reader.Prefixes("CLOUDFLARE")
 	if err != nil || !reflect.DeepEqual(prefixes, []netip.Prefix{netip.MustParsePrefix("1.1.1.0/24"), netip.MustParsePrefix("2001:db8::/32")}) {
 		t.Fatalf("Prefixes = %v, %v", prefixes, err)
@@ -202,6 +205,9 @@ func TestDATRejectsMalformedOrUnsupportedSemantics(t *testing.T) {
 		datCategory(strings.Repeat("x", 256), datCIDR("1.1.1.0/24")),
 	}
 	for i, data := range badIPs {
+		if _, err := ValidatedGeoIPCodes(data); err == nil {
+			t.Errorf("GeoIP validation accepted bad case %d", i)
+		}
 		if _, err := parseGeoIPDAT(data); err == nil {
 			t.Errorf("bad GeoIP case %d succeeded", i)
 		}
@@ -308,6 +314,9 @@ func legacyGeoIPFixture(databaseType string) []byte {
 }
 
 func TestLegacyGeoIPDatabaseCompatibility(t *testing.T) {
+	if got, err := ValidatedGeoIPCodes(legacyGeoIPFixture("sing-geoip")); err != nil || !reflect.DeepEqual(got, []string{"cn", "us"}) {
+		t.Fatalf("validated categories = %v, %v", got, err)
+	}
 	reader, err := OpenGeoIP(writeFixture(t, "geoip.dat", legacyGeoIPFixture("sing-geoip")))
 	if err != nil {
 		t.Fatal(err)

@@ -91,7 +91,57 @@ func (svc *RouteRuleService) PrepareGeoSource(source string) ([]model.GeoAsset, 
 	return assets, nil
 }
 
+// ScheduleGeoRules coalesces edits. Only the long-lived service runs a worker.
+// Rechecking on startup picks up unfinished downloads after an iOS handoff.
+func (svc *RouteRuleService) ScheduleGeoRules() {
+	select {
+	case svc.geoChanges <- struct{}{}:
+	default:
+	}
+}
+
+func (svc *RouteRuleService) prefetchGeoRules() {
+	defer svc.geoJobs.Done()
+	for {
+		select {
+		case <-svc.geoCtx.Done():
+			return
+		case <-svc.geoChanges:
+		}
+		// Don't contact a mirror solely for factory rules on an empty install.
+		wanted, err := svc.generatedGeoCategories(false)
+		if err != nil {
+			logging.Error("route_rule_geo.prefetch", "read enabled rules failed: %v", err)
+			continue
+		}
+		if len(wanted) == 0 {
+			continue
+		}
+		settings, err := svc.store.GetGeneralSettings()
+		if err != nil {
+			logging.Error("route_rule_geo.prefetch", "read Geo source failed: %v", err)
+			continue
+		}
+		for tag := range wanted {
+			if svc.geoCtx.Err() != nil {
+				return
+			}
+			if len(svc.geoChanges) > 0 {
+				break // Re-read the saved selection before fetching another category.
+			}
+			// Share the core loader's cache, validation and per-file lock.
+			if _, _, err := svc.GeneratedGeoRuleSetContentForSource(svc.geoCtx, tag, settings.GeoSource, "", "binary"); err != nil && svc.geoCtx.Err() == nil {
+				logging.Error("route_rule_geo.prefetch", "could not prepare %s: %v", tag, err)
+			}
+		}
+	}
+}
+
 func (svc *RouteRuleService) requiredGeneratedGeoCategories() (map[string]bool, error) {
+	return svc.generatedGeoCategories(true)
+}
+
+func (svc *RouteRuleService) generatedGeoCategories(includeSystem bool) (map[string]bool, error) {
 	wanted := map[string]bool{}
 	rules, err := svc.store.ListRouteRules()
 	if err != nil {
@@ -105,7 +155,7 @@ func (svc *RouteRuleService) requiredGeneratedGeoCategories() (map[string]bool, 
 		}
 	}
 	for _, rule := range rules {
-		if !rule.Enabled {
+		if !rule.Enabled || (!includeSystem && rule.SystemKey != "") {
 			continue
 		}
 		add(rule.RuleType, rule.Values)
@@ -174,12 +224,7 @@ func geoAssetCodes(kind, path string) ([]string, error) {
 
 func validateGeoAsset(kind string, data []byte) ([]string, error) {
 	if kind == "geoip" {
-		reader, err := geoquery.NewGeoIPReader(data)
-		if err != nil {
-			return nil, err
-		}
-		defer reader.Close()
-		return reader.Codes()
+		return geoquery.ValidatedGeoIPCodes(data)
 	}
 	return geoquery.ValidatedGeositeCodes(data)
 }

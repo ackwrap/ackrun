@@ -117,6 +117,7 @@ func New(options Options) (*Application, error) {
 	singboxSvc.SetBeforeStopHook(runtimeSvc.SampleTraffic)
 	configSvc := service.NewConfigService(options.Paths, db, realtimeSvc)
 	dnsSvc := service.NewDNSService(db, options.Paths)
+	dnsSvc.SetRuleSetContentService(routeRuleSvc)
 	if migrated, migrateErr := configSvc.MigrateCompatibility(""); migrateErr != nil {
 		logging.Error("config.migrate", "Configuration compatibility migration failed on startup: %v", migrateErr)
 	} else if migrated {

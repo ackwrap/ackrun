@@ -128,6 +128,10 @@ func normalizeCode(code string) (string, error) {
 }
 
 func parseGeoIPDAT(data []byte) (map[string][]netip.Prefix, error) {
+	return scanGeoIPDAT(data, false)
+}
+
+func scanGeoIPDAT(data []byte, codesOnly bool) (map[string][]netip.Prefix, error) {
 	result := make(map[string][]netip.Prefix)
 	err := walkDAT(data, func(field datField) error {
 		if field.number != 1 {
@@ -153,7 +157,7 @@ func parseGeoIPDAT(data []byte) (map[string][]netip.Prefix, error) {
 				if err != nil {
 					return err
 				}
-				if !seenPrefixes[prefix] {
+				if !codesOnly && !seenPrefixes[prefix] {
 					prefixes = append(prefixes, prefix)
 					seenPrefixes[prefix] = true
 				}

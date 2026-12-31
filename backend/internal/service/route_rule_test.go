@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -843,6 +844,150 @@ func TestBuildGitHubDownloadAttemptsDoesNotRewriteNonGitHubURL(t *testing.T) {
 	}
 }
 
+func TestGeoDefaultDownloadAcceleration(t *testing.T) {
+	db, err := openTestStoreErr(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	settings, err := db.GetUpdateSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{model.GeoSourceSagerNet, model.GeoSourceLoyalsoldier} {
+		for _, kind := range []string{"geoip", "geosite"} {
+			upstream := model.GeoSourceAssetURL(source, kind)
+			attempts, err := geoAssetDownloadAttempts(settings, upstream)
+			if err != nil || len(attempts) != 4 || attempts[0].name != "ghproxy" ||
+				attempts[1].name != "ghfast" || attempts[2].name != "ghproxy_vip" || attempts[3].url != upstream {
+				t.Fatalf("%s %s: expected accelerators before official URL: %v, %v", source, kind, attempts, err)
+			}
+			direct, err := geoAssetDownloadAttempts(&model.UpdateSettingsResponse{}, upstream)
+			if err != nil || len(direct) != 1 || direct[0].url != upstream {
+				t.Fatal("explicit direct download was overridden")
+			}
+		}
+	}
+	for _, upstream := range []string{generatedGeoRuleSetURL("geoip-cn"), generatedGeoRuleSetURL("geosite-geolocation-!cn"), "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/srs/cn.srs"} {
+		if !publicGeoRuleURL(upstream) || publicGeoRuleURL(upstream+"?private=1") || publicGeoRuleURL("https://example.org/"+upstream) {
+			t.Fatal("accelerate only public Geo subscriptions")
+		}
+		attempts := buildGitHubDownloadAttempts(settings, upstream)
+		if len(attempts) != 4 || attempts[0].name != "ghproxy" || attempts[1].name != "ghfast" ||
+			attempts[2].name != "ghproxy_vip" || attempts[3].url != upstream {
+			t.Fatal("expected Geo rules to use the same accelerators as the databases")
+		}
+		for _, attempt := range attempts {
+			proxied := geoDownloadClient(attempt.client, true).Transport.(*http.Transport)
+			if proxied.Proxy == nil || proxied.DialContext == nil || attempt.client.Transport.(*http.Transport).Proxy != nil {
+				t.Fatal("Geo proxy selection must retain the platform dialer and leave direct requests alone")
+			}
+		}
+	}
+}
+
+func TestGeoRuleBackgroundDownload(t *testing.T) {
+	svc, db := geoSourceTestService(t)
+	payload := testBinaryRuleSet(t, 1)
+	requests := make(chan string, 12)
+	release := make(chan struct{})
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- filepath.Base(r.URL.Path)
+		select {
+		case <-release:
+			_, _ = w.Write(payload)
+		case <-r.Context().Done():
+		}
+	}))
+	defer mirror.Close()
+	if err := db.SetUpdateSettings(&model.UpdateSettings{Acceleration: "custom", CustomMirrorURL: mirror.URL}); err != nil {
+		t.Fatal(err)
+	}
+	svc.StartScheduler()
+	defer svc.StopScheduler()
+	wait := func(want string) {
+		t.Helper()
+		select {
+		case got := <-requests:
+			if got != want+".srs" {
+				t.Fatalf("downloaded %s, want %s.srs", got, want)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("no background request for %s", want)
+		}
+	}
+	req := &model.RouteRuleRequest{Name: "fixture", Enabled: true, RuleType: "geosite", Values: []string{"example"}, Outbound: "direct"}
+	rule, err := svc.Create(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait("geosite-example") // No core or preview requested it.
+	close(release)
+	if got, _, err := svc.GeneratedGeoRuleSetContent("geosite-example"); err != nil || !bytes.Equal(got, payload) {
+		t.Fatal("core could not reuse the background download", err)
+	}
+	req.RuleType, req.Values = "mixed", []string{"geosite:example", "geoip:cn"}
+	if _, err := svc.Update(rule.ID, req); err != nil {
+		t.Fatal(err)
+	}
+	wait("geoip-cn")
+	if _, _, err := svc.GeneratedGeoRuleSetContent("geoip-cn"); err != nil || len(requests) != 0 {
+		t.Fatal("duplicate rule download", err)
+	}
+}
+
+func TestGeoSyncUnexpectedExit(t *testing.T) {
+	const key = "ACKWRAP_TEST_GEO_EXIT_DIR"
+	if dir := os.Getenv(key); dir != "" {
+		db, err := store.OpenApplication(paths.ForDataDir(dir).DBPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assets, err := db.ListGeoAssets()
+		if err != nil || len(assets) == 0 {
+			t.Fatal(err)
+		}
+		mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			os.Exit(42) // Simulate process loss during an actual download, without Close.
+		}))
+		id := assets[0].ID
+		if _, err := db.UpdateGeoAsset(id, &model.GeoAssetRequest{URL: mirror.URL, SyncMode: "off"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.UpdateGeoAssetSyncResult(id, filepath.Join(dir, "previous.db")); err != nil {
+			t.Fatal(err)
+		}
+		NewRouteRuleService(db, paths.ForDataDir(dir), nil).runGeoAssetSync(id)
+		t.Fatal("expected child process to exit")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "previous.db")
+	if err := os.WriteFile(path, geoTestIPDAT(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGeoSyncUnexpectedExit$")
+	child.Env = append(os.Environ(), key+"="+dir)
+	if err := child.Run(); err == nil || child.ProcessState == nil || child.ProcessState.ExitCode() != 42 {
+		t.Fatal("child did not exit during download", err)
+	}
+	db, err := store.OpenApplication(paths.ForDataDir(dir).DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	assets, err := db.ListGeoAssets()
+	if err != nil || len(assets) == 0 || assets[0].SyncStatus != "syncing" {
+		t.Fatal("expected an interrupted download", err)
+	}
+	svc := NewRouteRuleService(db, paths.ForDataDir(dir), nil)
+	svc.StartScheduler()
+	defer svc.StopScheduler()
+	got, err := db.GetGeoAsset(assets[0].ID)
+	if err != nil || got.SyncStatus != "failed" || !got.Available || got.LocalPath != path {
+		t.Fatal("did not recover interrupted update with previous cache", err)
+	}
+}
+
 func TestGeneratedGeoRuleSetContentUsesConfiguredMirror(t *testing.T) {
 	payload := testBinaryRuleSet(t, 1)
 	requests := 0
@@ -870,6 +1015,104 @@ func TestGeneratedGeoRuleSetContentUsesConfiguredMirror(t *testing.T) {
 	}
 	if !bytes.Equal(data, payload) || requests != 1 {
 		t.Fatalf("unexpected mirror result: data=%q requests=%d", data, requests)
+	}
+	item := &model.RouteRuleSubscription{Tag: "imported", Format: "binary", URL: generatedGeoRuleSetURL("geosite-test")}
+	data, _, _, err = svc.fetchAndCacheRouteRuleSubscription(t.Context(), item)
+	if err != nil || !bytes.Equal(data, payload) || requests != 2 {
+		t.Fatalf("public Geo subscription skipped configured mirror: requests=%d err=%v", requests, err)
+	}
+	item.UseProxy = true
+	data, _, _, err = svc.fetchAndCacheRouteRuleSubscription(t.Context(), item)
+	if err != nil || !bytes.Equal(data, payload) || requests != 3 {
+		t.Fatalf("proxied Geo subscription skipped configured mirror: requests=%d err=%v", requests, err)
+	}
+}
+
+func TestGeoAssetStalledMirror(t *testing.T) {
+	svc, db := geoSourceTestService(t)
+	assets, err := db.ListGeoAssets()
+	if err != nil || len(assets) < 1 {
+		t.Fatal("missing Geo assets", err)
+	}
+	attempts, err := geoAssetDownloadAttempts(&model.UpdateSettingsResponse{Acceleration: "ghproxy"}, assets[0].URL)
+	if err != nil || len(attempts) < 2 {
+		t.Fatal("missing mirror fallback", err)
+	}
+	transport := attempts[0].client.Transport.(*http.Transport)
+	if transport.ResponseHeaderTimeout != 5*time.Second || attempts[0].client.Timeout != 30*time.Second {
+		t.Fatal("header timeout must be shorter than the database transfer budget")
+	}
+	transport.ResponseHeaderTimeout = 150 * time.Millisecond
+	stalled := make(chan struct{}, 1)
+	payload := geoTestIPDAT()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stall" {
+			stalled <- struct{}{}
+			<-r.Context().Done()
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		time.Sleep(200 * time.Millisecond)
+		_, _ = w.Write(payload)
+	}))
+	defer server.Close()
+	attempts[0].url, attempts[1].url = server.URL+"/stall", server.URL+"/good"
+	start := time.Now()
+	path, err := svc.downloadGeoAsset(&assets[0], attempts[:2], nil)
+	if err != nil || len(stalled) != 1 || time.Since(start) > 2*time.Second {
+		t.Fatal("a stalled mirror must not block the next mirror", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, payload) {
+		t.Fatal("slow body was truncated", err)
+	}
+}
+
+func TestGeoSyncBackendHandoff(t *testing.T) {
+	svc, db := geoSourceTestService(t)
+	assets, err := db.ListGeoAssets()
+	if err != nil || len(assets) < 2 {
+		t.Fatal("missing Geo assets", err)
+	}
+	started := make(chan struct{}, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(4 * time.Second):
+		}
+	}))
+	defer server.Close()
+	for _, item := range assets {
+		if _, err := db.UpdateGeoAsset(item.ID, &model.GeoAssetRequest{URL: server.URL, SyncMode: "off"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.SyncAllGeoAssets(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("download never started")
+	}
+	start := time.Now()
+	svc.StopScheduler()
+	if time.Since(start) > time.Second {
+		t.Fatal("shutdown waited for the remote server")
+	}
+	if first, err := db.GetGeoAsset(assets[0].ID); err != nil || first.SyncStatus != "failed" || len(started) != 0 {
+		t.Fatal("old backend did not finish the interrupted download cleanly", err)
+	}
+	// Simulate an extension killed before it could record a terminal state.
+	if err := db.SetGeoAssetSyncState(assets[1].ID, "syncing", ""); err != nil {
+		t.Fatal(err)
+	}
+	reopened := newTestRouteRuleService(t, db)
+	reopened.StartScheduler()
+	defer reopened.StopScheduler()
+	if second, err := db.GetGeoAsset(assets[1].ID); err != nil || second.SyncStatus != "failed" {
+		t.Fatal("stale Geo update still blocks retry", err)
 	}
 }
 

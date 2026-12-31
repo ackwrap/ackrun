@@ -141,6 +141,7 @@ func (svc *RouteRuleService) ImportShare(req *model.RouteRuleImportRequest) (*mo
 		return nil, normalizeRouteRuleNameConflict(err)
 	}
 	logging.Info("route_rule.import", "imported route rule share code: rules=%d created=%d updated=%d", len(requests), created, updated)
+	svc.ScheduleGeoRules()
 	return &model.RouteRuleImportResponse{
 		Success: true, Message: "Rule sharing code imported",
 		Created: created, Updated: updated, RuleCount: len(requests),

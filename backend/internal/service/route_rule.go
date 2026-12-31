@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -81,6 +82,10 @@ type RouteRuleService struct {
 	cron               *cron.Cron
 	ruleEntries        map[int64]cron.EntryID
 	geoEntries         map[int64]cron.EntryID
+	geoCtx             context.Context
+	cancelGeo          context.CancelFunc
+	geoJobs            sync.WaitGroup
+	geoChanges         chan struct{}
 	mu                 sync.Mutex
 	cacheMu            sync.Mutex
 	cacheLocks         map[string]*geoCacheLock
@@ -91,7 +96,11 @@ type RouteRuleService struct {
 }
 
 func NewRouteRuleService(s *store.Store, p *paths.Paths, rt *RealtimeService) *RouteRuleService {
+	geoCtx, cancelGeo := context.WithCancel(context.Background())
 	return &RouteRuleService{
+		geoCtx:      geoCtx,
+		cancelGeo:   cancelGeo,
+		geoChanges:  make(chan struct{}, 1),
 		store:       s,
 		paths:       p,
 		realtime:    rt,
@@ -107,6 +116,9 @@ func (svc *RouteRuleService) SetConfigReconciler(reconciler *ConfigReconcileServ
 }
 
 func (svc *RouteRuleService) StartScheduler() {
+	if err := svc.store.ResetInterruptedGeoAssetSyncs(); err != nil {
+		logging.Error("geo.scheduler", "reset interrupted syncs failed: %v", err)
+	}
 	if err := svc.store.ResetInterruptedRouteRuleSubscriptionSyncs(); err != nil {
 		logging.Error("route_rule_subscription.scheduler", "reset interrupted syncs failed: %v", err)
 	}
@@ -125,11 +137,19 @@ func (svc *RouteRuleService) StartScheduler() {
 		svc.scheduleGeoAssetJob(&geoItems[i])
 	}
 	svc.cron.Start()
+	svc.geoJobs.Add(1)
+	go svc.prefetchGeoRules()
+	svc.ScheduleGeoRules()
 	logging.Info("route_rule.scheduler", "started with %d rule jobs and %d geo jobs", len(items), len(geoItems))
 }
 
 func (svc *RouteRuleService) StopScheduler() {
 	svc.cron.Stop()
+	// The next iOS process may open the same database immediately after Close.
+	svc.mu.Lock()
+	svc.cancelGeo()
+	svc.mu.Unlock()
+	svc.geoJobs.Wait()
 	logging.Info("route_rule.scheduler", "stopped")
 }
 
@@ -340,6 +360,7 @@ func (svc *RouteRuleService) Create(req *model.RouteRuleRequest) (*model.RouteRu
 		svc.proxyCollectionSvc.refreshHealthCheckJob(collection.ID)
 		logging.Info("route_rule.strategy.create", "Rules %d  With proxy policy %d  Saved together", item.ID, collection.ID)
 	}
+	svc.ScheduleGeoRules()
 	return item, nil
 }
 
@@ -388,6 +409,7 @@ func (svc *RouteRuleService) Update(id int64, req *model.RouteRuleRequest) (*mod
 	if item == nil {
 		return nil, ErrRouteRuleNotFound
 	}
+	svc.ScheduleGeoRules()
 	return item, nil
 }
 
@@ -644,7 +666,6 @@ func (svc *RouteRuleService) SyncAllSubscriptions() (*model.ActionResponse, erro
 }
 
 func (svc *RouteRuleService) ListGeoAssets() ([]model.GeoAsset, error) {
-	logging.Info("geo.list", "listing geo assets")
 	return svc.store.ListGeoAssets()
 }
 
@@ -706,6 +727,9 @@ func (svc *RouteRuleService) SyncAllGeoAssets() (*model.ActionResponse, error) {
 		failed := 0
 		for _, item := range items {
 			svc.runGeoAssetSync(item.ID)
+			if svc.geoCtx.Err() != nil {
+				return
+			}
 			updated, getErr := svc.store.GetGeoAsset(item.ID)
 			if getErr != nil || updated == nil || updated.SyncStatus != "updated" {
 				failed++
@@ -1196,8 +1220,19 @@ func appendLookupMessage(current string, next string) string {
 }
 
 func (svc *RouteRuleService) runGeoAssetSync(id int64) {
+	svc.mu.Lock()
+	if svc.geoCtx.Err() != nil {
+		svc.mu.Unlock()
+		return
+	}
+	svc.geoJobs.Add(1)
+	svc.mu.Unlock()
+	defer svc.geoJobs.Done()
 	unlock := svc.lockGeneratedGeoRuleSet(fmt.Sprintf("asset/%d", id))
 	defer unlock()
+	if svc.geoCtx.Err() != nil {
+		return
+	}
 	item, err := svc.store.GetGeoAsset(id)
 	if err != nil || item == nil {
 		logging.Error("geo.sync", "get geo asset %d failed: %v", id, err)
@@ -1211,6 +1246,10 @@ func (svc *RouteRuleService) runGeoAssetSync(id int64) {
 	localPath, err := svc.fetchAndCacheGeoAsset(item, func(progress float64) {
 		svc.broadcastGeoSync(id, "syncing", progress, "")
 	})
+	if svc.geoCtx.Err() != nil {
+		_, _ = svc.store.SetGeoAssetSyncStateIfCurrent(item, "failed", "Sync interrupted by a service restart")
+		return
+	}
 	if err == nil && item.Source == model.GeoSourceLoyalsoldier {
 		var assets []model.GeoAsset
 		assets, err = svc.store.ListGeoAssets()
@@ -1265,32 +1304,27 @@ func (svc *RouteRuleService) fetchAndCacheGeoAsset(item *model.GeoAsset, reportP
 	if err != nil {
 		return "", fmt.Errorf("Reading download acceleration settings failed: %w", err)
 	}
-	if !isGitHubFileURL(item.URL) {
-		settings = nil
-	}
-	attempts, err := buildUpdateRequestAttempts(settings, item.URL)
+	attempts, err := geoAssetDownloadAttempts(settings, item.URL)
 	if err != nil {
 		return "", err
 	}
+	return svc.downloadGeoAsset(item, attempts, reportProgress)
+}
+
+func (svc *RouteRuleService) downloadGeoAsset(item *model.GeoAsset, attempts []updateRequestAttempt, reportProgress func(float64)) (string, error) {
 	var body []byte
-	var lastErr error
+	var err error
 	lastProgress := -1
 	for index, attempt := range attempts {
-		client := attempt.client
-		if item.UseProxy {
-			clientCopy := *client
-			if transport, ok := client.Transport.(*http.Transport); ok {
-				transportCopy := transport.Clone()
-				transportCopy.Proxy = http.ProxyFromEnvironment
-				clientCopy.Transport = transportCopy
-			}
-			client = &clientCopy
+		if err := svc.geoCtx.Err(); err != nil {
+			return "", err
 		}
+		client := geoDownloadClient(attempt.client, item.UseProxy)
 		logging.Info("geo.sync", "download attempt: %s", attempt.name)
 		if reportProgress != nil {
 			reportProgress(float64(5 + index*5))
 		}
-		body, _, err = fetchRouteRuleContentWithLimit(context.Background(), client, attempt.url, func(read, total int64) {
+		body, _, err = fetchRouteRuleContentWithLimit(svc.geoCtx, client, attempt.url, func(read, total int64) {
 			progress := 20
 			if total > 0 {
 				progress = 10 + int(float64(read)*75/float64(total))
@@ -1306,11 +1340,13 @@ func (svc *RouteRuleService) fetchAndCacheGeoAsset(item *model.GeoAsset, reportP
 		if err == nil {
 			break
 		}
-		lastErr = err
+		if svc.geoCtx.Err() != nil {
+			return "", svc.geoCtx.Err()
+		}
 		logging.Info("geo.sync", "download attempt failed: %s: %v", attempt.name, err)
 	}
 	if err != nil {
-		return "", lastErr
+		return "", err
 	}
 	if reportProgress != nil {
 		reportProgress(90)
@@ -1323,6 +1359,50 @@ func (svc *RouteRuleService) fetchAndCacheGeoAsset(item *model.GeoAsset, reportP
 		reportProgress(95)
 	}
 	return localPath, nil
+}
+
+// A mirror selects the download URL. The proxy preference applies to every
+// attempt, including the official fallback, without replacing Android's dialer.
+func geoDownloadClient(client *http.Client, useProxy bool) *http.Client {
+	if !useProxy {
+		return client
+	}
+	clientCopy := *client
+	if transport, ok := client.Transport.(*http.Transport); ok {
+		proxied := transport.Clone()
+		proxied.Proxy = http.ProxyFromEnvironment
+		clientCopy.Transport = proxied
+	}
+	return &clientCopy
+}
+
+func geoAssetDownloadAttempts(settings *model.UpdateSettingsResponse, upstream string) ([]updateRequestAttempt, error) {
+	// Only the built-in public databases may be sent to additional mirrors.
+	// Preserve an explicit direct selection and private/custom download URLs.
+	if !isGitHubFileURL(upstream) {
+		return buildUpdateRequestAttempts(nil, upstream)
+	}
+	if settings == nil || settings.Acceleration == "" {
+		return buildUpdateRequestAttempts(settings, upstream)
+	}
+	for _, source := range []string{model.GeoSourceSagerNet, model.GeoSourceLoyalsoldier} {
+		if upstream != model.GeoSourceAssetURL(source, "geoip") && upstream != model.GeoSourceAssetURL(source, "geosite") {
+			continue
+		}
+		attempts := buildGitHubDownloadAttempts(settings, upstream)
+		// Allow large bodies to finish, but don't spend the entire transfer
+		// budget waiting for a stalled mirror to send its first headers.
+		for _, attempt := range attempts {
+			attempt.client.Timeout = 30 * time.Second
+			transport := attempt.client.Transport.(*http.Transport)
+			transport.ResponseHeaderTimeout = 5 * time.Second
+			transport.TLSHandshakeTimeout = 5 * time.Second
+			dialer := controlPlaneDialer(5 * time.Second)
+			transport.DialContext = dialer.DialContext
+		}
+		return attempts, nil
+	}
+	return buildUpdateRequestAttempts(settings, upstream)
 }
 
 func (svc *RouteRuleService) SubscriptionContent(ctx context.Context, id int64) ([]byte, string, error) {
@@ -1456,11 +1536,33 @@ func (svc *RouteRuleService) broadcastRuleSubscriptionSync(id int64, status stri
 	})
 }
 
+// Match public upstream rule files, never an arbitrary subscription just
+// because its user-selected tag starts with "geoip-" or "geosite-".
+func publicGeoRuleURL(raw string) bool {
+	name, ok := strings.CutSuffix(path.Base(raw), ".srs")
+	if !ok {
+		return false
+	}
+	if isGeneratedGeoRuleSetTag(name) && raw == generatedGeoRuleSetURL(name) {
+		return true
+	}
+	return geoIPCodePattern.MatchString(name) && raw == "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/srs/"+name+".srs"
+}
+
 func (svc *RouteRuleService) fetchAndCacheRouteRuleSubscription(ctx context.Context, item *model.RouteRuleSubscription) ([]byte, string, string, error) {
 	if svc.paths == nil || svc.paths.RulesDir == "" {
 		return nil, "", "", fmt.Errorf("rules directory is not configured")
 	}
-	body, err := fetchRouteRuleSubscriptionContent(ctx, item.URL, item.UseProxy)
+	var body []byte
+	var err error
+	if item.Format == "binary" && publicGeoRuleURL(item.URL) {
+		body, err = svc.fetchGeneratedGeoRuleSetContent(ctx, item.URL, item.UseProxy)
+		if err == nil {
+			err = validateGeneratedGeoRuleSet(body)
+		}
+	} else {
+		body, err = fetchRouteRuleSubscriptionContent(ctx, item.URL, item.UseProxy)
+	}
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -1575,7 +1677,7 @@ func (svc *RouteRuleService) cachedGeneratedGeoRuleSetContentContext(ctx context
 		logging.Info("route_rule_geo.cache", "Geo Cache has expired and is about to be refreshed: %s", tag)
 	}
 
-	data, err := svc.fetchGeneratedGeoRuleSetContent(ctx, upstreamURL)
+	data, err := svc.fetchGeneratedGeoRuleSetContent(ctx, upstreamURL, false)
 	if err != nil {
 		return useCachedOnRefreshError("Failed to download Geo ruleset"+tag, err)
 	}
@@ -1650,7 +1752,7 @@ func (svc *RouteRuleService) acquireGeoLock(tag string, read bool) func() {
 	}
 }
 
-func (svc *RouteRuleService) fetchGeneratedGeoRuleSetContent(ctx context.Context, upstreamURL string) ([]byte, error) {
+func (svc *RouteRuleService) fetchGeneratedGeoRuleSetContent(ctx context.Context, upstreamURL string, useProxy bool) ([]byte, error) {
 	settings, err := svc.store.GetUpdateSettings()
 	if err != nil {
 		return nil, fmt.Errorf("read update acceleration settings: %w", err)
@@ -1661,7 +1763,8 @@ func (svc *RouteRuleService) fetchGeneratedGeoRuleSetContent(ctx context.Context
 	var lastErr error
 	for _, attempt := range attempts {
 		logging.Info("route_rule_geo.download", "download attempt: %s", attempt.name)
-		data, err := fetchRouteRuleSubscriptionContentWithClientContext(downloadCtx, attempt.client, attempt.url)
+		client := geoDownloadClient(attempt.client, useProxy)
+		data, err := fetchRouteRuleSubscriptionContentWithClientContext(downloadCtx, client, attempt.url)
 		if err == nil {
 			return data, nil
 		}

@@ -33,6 +33,21 @@ func OpenGeoIP(path string) (*GeoIPReader, error) {
 
 // NewGeoIPReader uses the supplied immutable database bytes until Close.
 func NewGeoIPReader(data []byte) (*GeoIPReader, error) {
+	return newGeoIPReader(data, false)
+}
+
+// ValidatedGeoIPCodes validates every network but retains only the categories
+// during a database update. The packet tunnel does not need a full CIDR index.
+func ValidatedGeoIPCodes(data []byte) ([]string, error) {
+	reader, err := newGeoIPReader(data, true)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	return reader.Codes()
+}
+
+func newGeoIPReader(data []byte, codesOnly bool) (*GeoIPReader, error) {
 	if len(data) == 0 || int64(len(data)) > MaxDatabaseSize {
 		return nil, fmt.Errorf("invalid geo database size: %d", len(data))
 	}
@@ -42,9 +57,13 @@ func NewGeoIPReader(data []byte) (*GeoIPReader, error) {
 			database.Close()
 			return nil, fmt.Errorf("incorrect database type, expected sing-geoip, got %s", database.Metadata.DatabaseType)
 		}
-		return &GeoIPReader{reader: database}, nil
+		reader := &GeoIPReader{reader: database}
+		if codesOnly {
+			reader.prefixOnce.Do(func() { reader.scanPrefixes(true) })
+		}
+		return reader, nil
 	}
-	prefixes, err := parseGeoIPDAT(data)
+	prefixes, err := scanGeoIPDAT(data, codesOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +113,10 @@ func (r *GeoIPReader) LookupCodes(addr netip.Addr) []string {
 }
 
 func (r *GeoIPReader) loadPrefixes() {
+	r.scanPrefixes(false)
+}
+
+func (r *GeoIPReader) scanPrefixes(codesOnly bool) {
 	if r.reader == nil {
 		return
 	}
@@ -113,7 +136,11 @@ func (r *GeoIPReader) loadPrefixes() {
 			return
 		}
 		code = strings.ToLower(code)
-		r.prefixes[code] = append(r.prefixes[code], netip.PrefixFrom(addr.Unmap(), bits).Masked())
+		if codesOnly {
+			r.prefixes[code] = nil
+		} else {
+			r.prefixes[code] = append(r.prefixes[code], netip.PrefixFrom(addr.Unmap(), bits).Masked())
+		}
 	}
 	r.prefixErr = networks.Err()
 }
