@@ -35,7 +35,7 @@ def main() -> int:
     parser.add_argument("version", nargs="?")
     parser.add_argument(
         "--android", action=argparse.BooleanOptionalAction, default=True,
-        help="Include signed Android beta APKs (default: enabled)",
+        help="Include signed Flutter APKs for Android arm64-v8a and x86_64 (default: enabled)",
     )
     args = parser.parse_args()
     version = read_version(args.version)

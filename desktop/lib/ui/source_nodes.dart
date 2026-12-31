@@ -650,11 +650,16 @@ class _SourceNodesState extends State<SourceNodes> {
         ),
       ),
     );
-    if (AckwrapTokens.of(context).mobile ||
-        SystemVpnScope.maybeOf(context) != null ||
-        MediaQuery.sizeOf(context).width < 640) {
+    final mobile =
+        AckwrapTokens.of(context).mobile ||
+        SystemVpnScope.maybeOf(context) != null;
+    if (mobile || MediaQuery.sizeOf(context).width < 640) {
       return _MobileNodeTable(
         key: ValueKey(('mobile-node-table', _listRevision)),
+        mobileActions: mobile ? widget.optionsApi?.nodeActions : null,
+        onDelete: _canChange && mobile && widget.optionsApi != null
+            ? _deleteNode
+            : null,
         items: items,
         offset: _offset,
         selected: _selected,

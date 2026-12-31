@@ -63,19 +63,17 @@ func AckwrapStart(dataDir *C.char) *C.char {
 
 //export AckwrapStartVPNBackend
 func AckwrapStartVPNBackend(dataDir *C.char, context C.uintptr_t, open C.AckwrapOpenTunnelFn, protect C.AckwrapProtectSocketFn, close C.AckwrapCloseTunnelFn, networks C.AckwrapNetworksFn) *C.char {
-	return AckwrapStartVPNBackendWithUpdater(dataDir, context, open, protect, close, networks, nil, nil)
+	return AckwrapStartVPNBackendWithUpdater(dataDir, context, open, protect, close, networks, nil)
 }
 
 //export AckwrapStartVPNBackendWithUpdater
-func AckwrapStartVPNBackendWithUpdater(dataDir *C.char, context C.uintptr_t, open C.AckwrapOpenTunnelFn, protect C.AckwrapProtectSocketFn, close C.AckwrapCloseTunnelFn, networks C.AckwrapNetworksFn, shell *C.char, install C.AckwrapInstallPackageFn) *C.char {
+func AckwrapStartVPNBackendWithUpdater(dataDir *C.char, context C.uintptr_t, open C.AckwrapOpenTunnelFn, protect C.AckwrapProtectSocketFn, close C.AckwrapCloseTunnelFn, networks C.AckwrapNetworksFn, install C.AckwrapInstallPackageFn) *C.char {
 	if open == nil || close == nil {
 		return C.CString(`{"error":"VPN callbacks are required"}`)
 	}
 	base := nativeVPN{context: context, open: open, protect: protect, close: close, networks: networks}
-	if shell != nil && install != nil {
-		if shellName := C.GoString(shell); shellName != "" {
-			return start(dataDir, nativeMobileVPNUpdater{nativeVPN: base, shell: shellName, install: install})
-		}
+	if install != nil {
+		return start(dataDir, nativeMobileVPNUpdater{nativeVPN: base, install: install})
 	}
 	return start(dataDir, base)
 }
@@ -109,12 +107,7 @@ type nativeVPN struct {
 
 type nativeMobileVPNUpdater struct {
 	nativeVPN
-	shell   string
 	install C.AckwrapInstallPackageFn
-}
-
-func (vpn nativeMobileVPNUpdater) MobileAppShell() string {
-	return vpn.shell
 }
 
 func (vpn nativeMobileVPNUpdater) InstallMobilePackage(path string) error {

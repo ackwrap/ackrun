@@ -94,7 +94,10 @@ def build_native_backend(args: argparse.Namespace, output_dir: Path) -> None:
         if mobile
         else desktop_environment(args.target, args.arch)
     )
-    build_frontend()
+    # Mobile serves the management API only. Host-side checks still exercise
+    # the browser UI on the build machine.
+    if not mobile or args.checks:
+        build_frontend()
     env = {**os.environ, "CGO_ENABLED": "1" if sys.platform == "darwin" else "0"}
     if args.checks:
         host_os, host_arch = subprocess.check_output(

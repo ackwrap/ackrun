@@ -7,7 +7,6 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Modal from "@/components/ui/Modal.vue";
 import { useNarrowViewport } from "@/composables/useNarrowViewport";
 import { api } from "@/services/api";
-import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type {
   TrafficBypassRule,
   TrafficBypassRuleType,
@@ -16,14 +15,10 @@ import type {
 const emit = defineEmits<{
   notify: [message: string, type?: "success" | "error" | "info"];
 }>();
-const isNativeMobile = hasNativeMobileShell();
 const isNarrowViewport = useNarrowViewport();
 const runtimePlatform = ref("");
 const isMobilePlatform = computed(
-  () =>
-    isNativeMobile ||
-    runtimePlatform.value === "android" ||
-    runtimePlatform.value === "ios",
+  () => runtimePlatform.value === "android" || runtimePlatform.value === "ios",
 );
 const rules = ref<TrafficBypassRule[]>([]);
 const loading = ref(true);
@@ -34,7 +29,7 @@ const canEdit = computed(
 );
 const addOpen = ref(false);
 const draft = ref<TrafficBypassRule>({
-  type: isNativeMobile ? "ip_cidr" : "process_name",
+  type: "process_name",
   value: "",
   remark: "",
 });

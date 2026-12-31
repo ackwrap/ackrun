@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       android:
-        description: "Include Android beta APKs (WebView and Flutter, arm64 and x86_64)"
+        description: "Include Android beta APKs (Flutter, arm64-v8a and x86_64)"
         type: boolean
         default: true
 
@@ -399,31 +399,23 @@ jobs:
           echo 'b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06  gradle.zip' | sha256sum -c -
           unzip -q gradle.zip
           echo "$RUNNER_TEMP/gradle-9.3.1/bin" >> "$GITHUB_PATH"
-      - name: Build and check both apps and ABIs
+      - name: Build and check Flutter APKs for both ABIs
         run: |
           set -euo pipefail
-          gradle -p mobile/android --no-daemon --build-cache --console=plain assembleRelease \
+          gradle -p mobile/android --no-daemon --build-cache --console=plain :app:assembleRelease \
             "-PackwrapVersion=$VERSION" "-PackwrapVersionCode=$GITHUB_RUN_NUMBER"
           mkdir unsigned
-          for app in WebView Flutter; do
-            root=mobile/android/build
-            package=org.ackwrap.mobile
-            if [[ "$app" == Flutter ]]; then
-              root=mobile/build/app
-              package+=.flutter
-            fi
-            for abi in arm64-v8a x86_64; do
-              apk="$root/outputs/apk/release/Ackwrap-$app-$abi-release-unsigned.apk"
-              badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")"
-              grep -Fq "package: name='$package'" <<< "$badging"
-              grep -Fq "versionName='$VERSION'" <<< "$badging"
-              grep -Fxq "application-label:'Ackwrap'" <<< "$badging"
-              grep -Fxq "native-code: '$abi'" <<< "$badging"
-              manifest="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
-              grep -Eq 'android:extractNativeLibs.*=true' <<< "$manifest"
-              unzip -tq "$apk" "lib/$abi/libackwrap.so"
-              cp "$apk" "unsigned/ackwrap_${VERSION}_android_${app,,}_${abi}_beta.apk"
-            done
+          for abi in arm64-v8a x86_64; do
+            apk="mobile/build/app/outputs/apk/release/Ackwrap-Flutter-$abi-release-unsigned.apk"
+            badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")"
+            grep -Fq "package: name='org.ackwrap.mobile.flutter'" <<< "$badging"
+            grep -Fq "versionName='$VERSION'" <<< "$badging"
+            grep -Fxq "application-label:'Ackwrap'" <<< "$badging"
+            grep -Fxq "native-code: '$abi'" <<< "$badging"
+            manifest="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
+            grep -Eq 'android:extractNativeLibs.*=true' <<< "$manifest"
+            unzip -tq "$apk" "lib/$abi/libackwrap.so" "lib/$abi/libflutter.so" "lib/$abi/libapp.so"
+            cp "$apk" "unsigned/ackwrap_${VERSION}_android_flutter_${abi}_beta.apk"
           done
       - name: Check native library compression
         shell: python
@@ -431,7 +423,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZIP_DEFLATED, ZipFile
 
-          for path in Path("unsigned").glob("*.apk"):
+          for path in Path("unsigned").glob("ackwrap_*_android_flutter_*_beta.apk"):
               with ZipFile(path) as apk:
                   for entry in apk.infolist():
                       if entry.filename.endswith(".so") and entry.compress_type != ZIP_DEFLATED:
@@ -442,7 +434,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: android-${{ inputs.publish && 'unsigned' || 'test' }}-${{ inputs.version }}
-          path: ${{ inputs.publish && 'unsigned' || 'dist' }}/*.apk
+          path: ${{ inputs.publish && 'unsigned' || 'dist' }}/ackwrap_${{ inputs.version }}_android_flutter_*_beta.apk
           if-no-files-found: error
           retention-days: 1
 
@@ -483,7 +475,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ackwrap-${{ inputs.version }}-android
-          path: dist/*.apk
+          path: dist/ackwrap_${{ inputs.version }}_android_flutter_*_beta.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -534,7 +526,7 @@ jobs:
             "dist/ackwrap_${VERSION}_linux_amd64.rpm"
           )
           if [[ "$ANDROID" == true ]]; then
-            assets+=("dist/ackwrap_${VERSION}_android_"{webview,flutter}_{arm64-v8a,x86_64}_beta.apk)
+            assets+=("dist/ackwrap_${VERSION}_android_flutter_"{arm64-v8a,x86_64}_beta.apk)
           fi
           for asset in "${assets[@]}"; do
             [[ -s "$asset" ]] || { echo "Missing release asset: $asset" >&2; exit 1; }

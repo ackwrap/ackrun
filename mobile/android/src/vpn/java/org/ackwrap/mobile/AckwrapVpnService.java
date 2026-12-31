@@ -447,10 +447,6 @@ public final class AckwrapVpnService extends VpnService {
         if (listener == observer) listener = null;
     }
 
-    private String appShell() {
-        return getPackageName().endsWith(".flutter") ? "flutter" : "webview";
-    }
-
     private boolean installApk(String path) {
         if (path == null || path.isEmpty()) return false;
         final File target;

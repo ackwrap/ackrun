@@ -27,12 +27,12 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
   List<NodeGeoOption> _providers = const [];
   String _provider = NodeInspectionsApi.geoDisabled;
   String? _trace, _failure;
+  NodeTracePhase? _terminal;
   String _target = '';
   int _duration = 0;
   bool _connected = false,
       _starting = false,
       _canceling = false,
-      _done = false,
       _reached = false;
 
   bool get _supported =>
@@ -64,7 +64,10 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
   void _disconnect() {
     if (!mounted) return;
     if (_trace case final id?) {
-      _end(strings.realTimeConnectionsHaveBeenDisconnected);
+      _end(
+        NodeTracePhase.failed,
+        strings.realTimeConnectionsHaveBeenDisconnected,
+      );
       unawaited(_cancelQuietly(id));
     }
     setState(() => _connected = false);
@@ -84,7 +87,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
     _idle = Timer(_maxSilence, () {
       if (!mounted || id != _trace) return;
       unawaited(_cancelQuietly(id));
-      _end(strings.backEndDoesNotReturnResults);
+      _end(NodeTracePhase.failed, strings.backEndDoesNotReturnResults);
     });
   }
 
@@ -100,7 +103,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
       _hops.clear();
       _target = '';
       _duration = 0;
-      _done = false;
+      _terminal = null;
       _reached = false;
       _failure = null;
       _starting = true;
@@ -110,7 +113,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
       await widget.api!.startTrace(widget.uid, id, _provider);
       if (!mounted ||
           ModalRoute.of(context)?.isCurrent != true ||
-          (_trace != id && !_done)) {
+          (_trace != id && _terminal != NodeTracePhase.completed)) {
         // A close/disconnect can beat the start response. Cancel again once the
         // backend has acknowledged starting, even if the view is gone.
         await _cancelQuietly(id);
@@ -120,7 +123,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
     } catch (_) {
       if (mounted && _trace == id) {
         unawaited(_cancelQuietly(id));
-        _end(strings.unableToStartRouteTrackingCheck);
+        _end(NodeTracePhase.failed, strings.traceStartFailed);
       }
     }
   }
@@ -150,11 +153,11 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
     }
   }
 
-  void _end(String? message, {bool done = false}) {
+  void _end(NodeTracePhase phase, [String? message]) {
     _idle?.cancel();
     setState(() {
       _trace = null;
-      _done = done;
+      _terminal = phase;
       _starting = false;
       _canceling = false;
       _failure = message;
@@ -180,11 +183,14 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
         case NodeTracePhase.hop:
           _watch(trace.id);
         case NodeTracePhase.completed:
-          _end(null, done: true);
-        case NodeTracePhase.failed:
-          _end(strings.backendTrackingFailedCheckNodeAddress);
         case NodeTracePhase.canceled:
-          _end(strings.trackCancelled);
+          _end(trace.phase);
+        case NodeTracePhase.failed:
+          _end(trace.phase, switch (trace.failure) {
+            NodeTraceFailure.icmpPermission => strings.traceIcmpPermission,
+            NodeTraceFailure.resolution => strings.traceResolutionFailed,
+            NodeTraceFailure.other || null => strings.traceUnknownFailure,
+          });
       }
     }
   }
@@ -195,16 +201,18 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
       ? strings.startingRouteTracking
       : _trace != null
       ? strings.gotItJumpsFollowing(_hops.length.toString())
-      : _done
+      : _terminal == NodeTracePhase.completed
       ? _reached
             ? strings.trackCompleteTargetReached
             : strings.trackCompleteTargetNotReached
+      : _terminal == NodeTracePhase.canceled
+      ? strings.trackCancelled
       : !_supported
       ? strings.currentConnectionNotAvailable
       : !_connected
       ? strings.connectingToRealTimeChannel
-      : _failure != null
-      ? strings.trackStopped
+      : _terminal == NodeTracePhase.failed
+      ? strings.traceFailed
       : strings.prepareToStartTracking;
 
   @override
@@ -258,11 +266,12 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
             (strings.agreement, 'ICMP'),
             (
               strings.status,
-              _trace != null
-                  ? strings.tracking
-                  : _done
-                  ? strings.completed
-                  : '—',
+              switch (_terminal) {
+                NodeTracePhase.completed => strings.completed,
+                NodeTracePhase.failed => strings.toastFailure,
+                NodeTracePhase.canceled => strings.traceCanceledLabel,
+                _ => _trace != null ? strings.tracking : '—',
+              },
             ),
             (strings.time2, _duration > 0 ? '$_duration ms' : '--'),
           ], columns: 4),
@@ -317,7 +326,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                       )
                     else
                       _InspectionButton(
-                        _done || _failure != null
+                        _terminal != null
                             ? strings.retrace
                             : strings.startTracking,
                         icon: Icons.refresh,

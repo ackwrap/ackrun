@@ -14,7 +14,6 @@ import {
   installSnapshot,
   observeInstall,
 } from "./appUpdateTask";
-import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type { AppUpdateInstallStatus, AppUpdateStatus } from "@/services/types";
 import Button from "@/components/ui/Button.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
@@ -79,9 +78,7 @@ const statusLabel = computed(() => {
 const busy = computed(() => installing.value || !!status.value?.updating);
 const isMobileTarget = computed(
   () =>
-    hasNativeMobileShell() ||
-    status.value?.platform === "android" ||
-    status.value?.platform === "ios",
+    status.value?.platform === "android" || status.value?.platform === "ios",
 );
 const updateSubtitle = computed(() => {
   if (isMobileTarget.value)

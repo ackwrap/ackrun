@@ -264,15 +264,22 @@ class _NodeRenameDialogState extends State<_NodeRenameDialog> {
 }
 
 class _NodeDeleteDialog extends StatelessWidget {
-  const _NodeDeleteDialog({required this.count});
+  const _NodeDeleteDialog({required this.count, this.singleName});
   final int count;
+  final String? singleName;
 
   @override
   Widget build(BuildContext context) => AckwrapDialog(
     size: AckwrapDialogSize.small,
     closable: false,
-    title: Text(strings.batchRemoveNode),
-    content: Text(strings.determinesToDeleteSelectedNodesAll(count.toString())),
+    title: Text(
+      singleName == null ? strings.batchRemoveNode : strings.confirmDelete,
+    ),
+    content: Text(
+      singleName == null
+          ? strings.determinesToDeleteSelectedNodesAll(count.toString())
+          : strings.confirmDeleteNamedItem(singleName!),
+    ),
     actions: [
       OutlinedButton(
         autofocus: true,

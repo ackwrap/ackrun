@@ -59,10 +59,70 @@ Future<void> showDesktopProxyWorkbenchDialog(
     final workbenchKey = GlobalKey();
     await showDialog<void>(
       context: context,
+      useSafeArea: !t.mobile,
       barrierColor: glass
           ? Colors.black.withValues(alpha: t.dark ? .5 : .24)
           : null,
       builder: (dialogContext) {
+        final tokens = AckwrapTokens.of(dialogContext);
+        final title = Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8,
+          children: [
+            Icon(Icons.layers_outlined, size: 18, color: tokens.accent),
+            Flexible(
+              child: Text(
+                strings.proxyGroups,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (session.groups case final list?)
+              AckwrapStatusPill(label: '${list.length}'),
+          ],
+        );
+        final workbench = ListenableBuilder(
+          listenable: session,
+          builder: (context, _) => ProxyGroupsWorkbench(
+            key: workbenchKey,
+            session: session,
+            initialExpandedGroup: initialGroup,
+            inDialog: true,
+          ),
+        );
+        if (tokens.mobile) {
+          return Dialog.fullscreen(
+            backgroundColor: tokens.elevated,
+            child: SafeArea(
+              minimum: const EdgeInsets.symmetric(horizontal: 10),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Semantics(
+                          namesRoute: true,
+                          header: true,
+                          child: DefaultTextStyle(
+                            style: Theme.of(dialogContext)
+                                .textTheme
+                                .titleMedium!,
+                            child: title,
+                          ),
+                        ),
+                      ),
+                      const SizedBox.square(
+                        dimension: 44,
+                        child: CloseButton(),
+                      ),
+                    ],
+                  ),
+                  Expanded(child: workbench),
+                ],
+              ),
+            ),
+          );
+        }
         final viewportHeight = MediaQuery.sizeOf(dialogContext).height;
         final contentHeight = math.max(
           340.0,
@@ -72,32 +132,8 @@ Future<void> showDesktopProxyWorkbenchDialog(
           size: AckwrapDialogSize.wide,
           glassPanel: true,
           autoFocusInput: false,
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 8,
-            children: [
-              Icon(
-                Icons.layers_outlined,
-                size: 18,
-                color: AckwrapTokens.of(dialogContext).accent,
-              ),
-              Text(strings.proxyGroups),
-              if (session.groups case final list?)
-                AckwrapStatusPill(label: '${list.length}'),
-            ],
-          ),
-          content: SizedBox(
-            height: contentHeight,
-            child: ListenableBuilder(
-              listenable: session,
-              builder: (context, _) => ProxyGroupsWorkbench(
-                key: workbenchKey,
-                session: session,
-                initialExpandedGroup: initialGroup,
-                inDialog: true,
-              ),
-            ),
-          ),
+          title: title,
+          content: SizedBox(height: contentHeight, child: workbench),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
@@ -285,6 +321,7 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
       ),
     );
 
+    final gap = t.mobile ? 6.0 : 10.0;
     final body = filtered.isEmpty
         ? AckwrapEmptyState(
             message: groups.isEmpty
@@ -321,7 +358,7 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
 
               Widget buildColumn(List<ProxyGroup> items) => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 10,
+                spacing: gap,
                 children: [for (final group in items) buildCard(group)],
               );
 
@@ -336,7 +373,7 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
                 return ListView.separated(
                   itemCount: filtered.length,
                   padding: const EdgeInsets.only(bottom: 12),
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  separatorBuilder: (_, _) => SizedBox(height: gap),
                   itemBuilder: (_, index) => buildCard(filtered[index]),
                 );
               }
@@ -369,11 +406,24 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         toolbar,
-        const SizedBox(height: 10),
+        SizedBox(height: gap),
         Expanded(child: body),
       ],
     );
 
+    if (t.mobile) {
+      // Keep the search field mounted when a landscape keyboard leaves less
+      // space than the toolbar needs. Normally only the list scrolls.
+      return LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          primary: false,
+          child: SizedBox(
+            height: math.max(200.0, constraints.maxHeight),
+            child: content,
+          ),
+        ),
+      );
+    }
     if (widget.inDialog) {
       return content;
     }
@@ -440,6 +490,111 @@ class _WorkbenchToolbar extends StatelessWidget {
         ),
     ];
 
+    final categories = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: t.glass
+          ? AckwrapTabStrip(selected: category.index, children: chips)
+          : Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: t.inset,
+                borderRadius: BorderRadius.circular(t.radiusMedium),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: chips,
+              ),
+            ),
+    );
+    final field = TextField(
+      controller: search,
+      onChanged: (_) => onSearchChanged(),
+      decoration: InputDecoration(
+        hintText: strings.searchProxyGroupOrMember,
+        fillColor: t.glass ? t.panelInset(context, strong: true) : null,
+        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+        isDense: true,
+      ),
+    );
+    final sortLabel = sortByDelay
+        ? strings.sortByLatency
+        : strings.defaultOrder;
+    final expandLabel = allExpanded ? strings.collapseAll : strings.expandAll;
+    final expandIcon = allExpanded
+        ? Icons.unfold_less_rounded
+        : Icons.unfold_more_rounded;
+    final testIcon = testingAll
+        ? SizedBox.square(
+            dimension: 13,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: t.buttonText,
+            ),
+          )
+        : Icon(Icons.bolt_rounded, size: t.mobile ? 18 : 15);
+    final testLabel = testingAll ? strings.testingLatency : strings.testAll;
+    final test = hasVisibleGroups && !testingAll ? onTestAll : null;
+    if (t.mobile) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: [
+          categories,
+          Row(
+            children: [
+              Expanded(child: field),
+              SizedBox.square(
+                dimension: 44,
+                child: IconButton(
+                  tooltip: sortLabel,
+                  onPressed: onToggleSort,
+                  icon: Icon(
+                    Icons.swap_vert_rounded,
+                    size: 20,
+                    color: sortByDelay ? t.accent : null,
+                  ),
+                ),
+              ),
+              SizedBox.square(
+                dimension: 44,
+                child: IconButton(
+                  tooltip: expandLabel,
+                  onPressed: hasVisibleGroups ? onToggleExpandAll : null,
+                  icon: Icon(expandIcon, size: 20),
+                ),
+              ),
+              Tooltip(
+                message: testLabel,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.square(40),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: test,
+                  child:
+                      MediaQuery.sizeOf(context).width >= 360 &&
+                          MediaQuery.textScalerOf(context).scale(14) <= 16
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 4,
+                          children: [
+                            SizedBox.square(
+                              dimension: 18,
+                              child: Center(child: testIcon),
+                            ),
+                            Text(strings.testAll),
+                          ],
+                        )
+                      : testIcon,
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -451,42 +606,8 @@ class _WorkbenchToolbar extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (t.glass)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: AckwrapTabStrip(
-                  selected: category.index,
-                  children: chips,
-                ),
-              )
-            else
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: t.inset,
-                  borderRadius: BorderRadius.circular(t.radiusMedium),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
-                  children: chips,
-                ),
-              ),
-            SizedBox(
-              width: 240,
-              child: TextField(
-                controller: search,
-                onChanged: (_) => onSearchChanged(),
-                decoration: InputDecoration(
-                  hintText: strings.searchProxyGroupOrMember,
-                  fillColor: t.glass
-                      ? t.panelInset(context, strong: true)
-                      : null,
-                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                  isDense: true,
-                ),
-              ),
-            ),
+            categories,
+            SizedBox(width: 240, child: field),
           ],
         ),
         Wrap(
@@ -497,9 +618,7 @@ class _WorkbenchToolbar extends StatelessWidget {
             OutlinedButton.icon(
               onPressed: onToggleSort,
               icon: const Icon(Icons.swap_vert_rounded, size: 15),
-              label: Text(
-                sortByDelay ? strings.sortByLatency : strings.defaultOrder,
-              ),
+              label: Text(sortLabel),
               style: ackwrapButtonStyle(
                 context,
                 variant: sortByDelay
@@ -509,34 +628,17 @@ class _WorkbenchToolbar extends StatelessWidget {
             ),
             OutlinedButton.icon(
               onPressed: hasVisibleGroups ? onToggleExpandAll : null,
-              icon: Icon(
-                allExpanded
-                    ? Icons.unfold_less_rounded
-                    : Icons.unfold_more_rounded,
-                size: 15,
-              ),
-              label: Text(
-                allExpanded ? strings.collapseAll : strings.expandAll,
-              ),
+              icon: Icon(expandIcon, size: 15),
+              label: Text(expandLabel),
               style: ackwrapButtonStyle(
                 context,
                 variant: AckwrapButtonVariant.secondary,
               ),
             ),
             FilledButton.icon(
-              onPressed: hasVisibleGroups && !testingAll ? onTestAll : null,
-              icon: testingAll
-                  ? SizedBox.square(
-                      dimension: 13,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: t.buttonText,
-                      ),
-                    )
-                  : const Icon(Icons.bolt_rounded, size: 15),
-              label: Text(
-                testingAll ? strings.testingLatency : strings.testAll,
-              ),
+              onPressed: test,
+              icon: testIcon,
+              label: Text(testLabel),
             ),
           ],
         ),
@@ -673,13 +775,17 @@ class _WorkbenchGroupCard extends StatelessWidget {
         boxShadow: glass ? null : t.cardShadows,
       ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: t.mobile
+            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+            : const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 10,
+              crossAxisAlignment: t.mobile
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.start,
+              spacing: t.mobile ? 4 : 10,
               children: [
                 Expanded(
                   child: InkWell(
@@ -689,7 +795,7 @@ class _WorkbenchGroupCard extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 10,
+                        spacing: t.mobile ? 7 : 10,
                         children: [
                           SizedBox(
                             width: 26,
@@ -710,7 +816,7 @@ class _WorkbenchGroupCard extends StatelessWidget {
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 3,
+                              spacing: t.mobile ? 1 : 3,
                               children: [
                                 Wrap(
                                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -780,9 +886,9 @@ class _WorkbenchGroupCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(999),
                         onTap: testingGroup ? null : onTestGroup,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: t.mobile ? 7 : 9,
+                            vertical: t.mobile ? 7 : 4,
                           ),
                           decoration: BoxDecoration(
                             color: badgeBg,
@@ -826,9 +932,9 @@ class _WorkbenchGroupCard extends StatelessWidget {
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 28,
-                        height: 28,
+                      constraints: BoxConstraints.tightFor(
+                        width: t.mobile ? 34 : 28,
+                        height: t.mobile ? 40 : 28,
                       ),
                       icon: Icon(
                         expanded
@@ -843,7 +949,7 @@ class _WorkbenchGroupCard extends StatelessWidget {
               ],
             ),
             if (!expanded && group.members.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              SizedBox(height: t.mobile ? 4 : 10),
               InkWell(
                 borderRadius: BorderRadius.circular(6),
                 onTap: onToggle,
@@ -851,9 +957,9 @@ class _WorkbenchGroupCard extends StatelessWidget {
               ),
             ],
             if (expanded) ...[
-              const SizedBox(height: 10),
+              SizedBox(height: t.mobile ? 5 : 10),
               Divider(height: 1, color: t.line),
-              const SizedBox(height: 10),
+              SizedBox(height: t.mobile ? 6 : 10),
               if (!group.isSelectable)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -879,10 +985,12 @@ class _WorkbenchGroupCard extends StatelessWidget {
               else
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    const spacing = 8.0;
+                    final spacing = t.mobile ? 6.0 : 8.0;
+                    final minWidth = t.mobile ? 144.0 : 160.0;
                     final columns = math.max(
                       1,
-                      ((constraints.maxWidth + spacing) / 168).floor(),
+                      ((constraints.maxWidth + spacing) / (minWidth + spacing))
+                          .floor(),
                     );
                     final tileWidth =
                         (constraints.maxWidth - spacing * (columns - 1)) /
@@ -936,8 +1044,8 @@ class _HealthStrip extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     if (group.members.length <= 36) {
       return Wrap(
-        spacing: 4,
-        runSpacing: 4,
+        spacing: t.mobile ? 2 : 4,
+        runSpacing: t.mobile ? 2 : 4,
         children: [
           for (final member in group.members)
             Builder(
@@ -954,8 +1062,8 @@ class _HealthStrip extends StatelessWidget {
                 return Tooltip(
                   message: delay != null ? '$member: $delay ms' : member,
                   child: Container(
-                    width: 8,
-                    height: 8,
+                    width: t.mobile ? 7 : 8,
+                    height: t.mobile ? 7 : 8,
                     decoration: BoxDecoration(
                       color: color,
                       borderRadius: BorderRadius.circular(2.5),

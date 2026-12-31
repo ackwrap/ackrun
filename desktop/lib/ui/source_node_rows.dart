@@ -326,9 +326,134 @@ class _NodeRowActionState extends State<_NodeRowAction> {
   }
 }
 
+/// A swipe only reveals actions. Even a full-width swipe never commits a write.
+class _NodeSwipeActions extends StatefulWidget {
+  const _NodeSwipeActions({required this.child, this.onProbe, this.onDelete});
+
+  final Widget child;
+  final VoidCallback? onProbe, onDelete;
+
+  @override
+  State<_NodeSwipeActions> createState() => _NodeSwipeActionsState();
+}
+
+class _NodeSwipeActionsState extends State<_NodeSwipeActions>
+    with SingleTickerProviderStateMixin {
+  late final _slide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 170),
+  );
+
+  @override
+  void dispose() {
+    _slide.dispose();
+    super.dispose();
+  }
+
+  void _close() => _slide.reverse();
+
+  @override
+  Widget build(BuildContext context) {
+    final count =
+        (widget.onProbe == null ? 0 : 1) + (widget.onDelete == null ? 0 : 1);
+    if (count == 0) return widget.child;
+    final t = AckwrapTokens.of(context);
+    final width =
+        math.max(72.0, MediaQuery.textScalerOf(context).scale(54)) * count;
+    final probe = desktopLocale.languageCode == 'zh' ? '探测' : 'Probe';
+    Widget action(String label, Color fill, Color text, VoidCallback run) =>
+        Expanded(
+          child: Material(
+            color: fill,
+            child: InkWell(
+              onTap: () {
+                _close();
+                run();
+              },
+              child: Center(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: text,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+    return AnimatedBuilder(
+      animation: _slide,
+      child: widget.child,
+      builder: (context, child) {
+        final offset = width * _slide.value;
+        return TapRegion(
+          enabled: offset > 0,
+          onTapOutside: (_) => _close(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: offset > 0 ? _close : null,
+            onHorizontalDragStart: (_) => _slide.stop(),
+            onHorizontalDragUpdate: (event) =>
+                _slide.value -= event.delta.dx / width,
+            onHorizontalDragCancel: _close,
+            onHorizontalDragEnd: (event) {
+              final speed = event.velocity.pixelsPerSecond.dx;
+              if (speed < -350 || (speed.abs() <= 350 && _slide.value >= .45)) {
+                _slide.forward();
+              } else {
+                _close();
+              }
+            },
+            child: ClipRect(
+              child: Stack(
+                children: [
+                  Transform.translate(
+                    offset: Offset(-offset, 0),
+                    child: IgnorePointer(ignoring: offset > 0, child: child),
+                  ),
+                  if (offset > 0)
+                    Positioned(
+                      right: offset - width,
+                      top: 0,
+                      bottom: 0,
+                      width: width,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (widget.onProbe case final callback?)
+                            action(
+                              probe,
+                              t.buttonPrimary,
+                              t.buttonText,
+                              callback,
+                            ),
+                          if (widget.onDelete case final callback?)
+                            action(
+                              strings.delete,
+                              t.error,
+                              t.dangerText,
+                              callback,
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _MobileNodeTable extends StatefulWidget {
   const _MobileNodeTable({
     super.key,
+    required this.mobileActions,
+    required this.onDelete,
     required this.items,
     this.offset = 0,
     required this.selected,
@@ -343,6 +468,8 @@ class _MobileNodeTable extends StatefulWidget {
     required this.empty,
   });
 
+  final LibraryNodeActions? mobileActions;
+  final ValueChanged<DesktopNode>? onDelete;
   final List<DesktopNode> items;
   final int offset;
   final Set<String> selected;
@@ -366,6 +493,39 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
   static const _actionColWidth = 64.0;
 
   DesktopNode? _expanded;
+  Map<String, String> _flags = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFlags();
+  }
+
+  Future<void> _loadFlags() async {
+    final api = widget.mobileActions;
+    if (api == null) return;
+    final items = widget.items;
+    final names = {
+      for (final node in items)
+        if (node.name.isNotEmpty &&
+            AckwrapCountryFlag.firstCodeInText(node.name) == null)
+          node.name,
+    };
+    final missing = names.where((name) => !_flags.containsKey(name)).toList();
+    if (missing.isEmpty) return;
+    try {
+      final flags = await api.inferFlags(missing);
+      if (!mounted || widget.items != items || widget.mobileActions != api) {
+        return;
+      }
+      setState(() {
+        _flags = {..._flags, ...flags}
+          ..removeWhere((name, _) => !names.contains(name));
+      });
+    } catch (_) {
+      // A failed flag lookup must not block the node list or its actions.
+    }
+  }
 
   static bool _sameNode(DesktopNode a, DesktopNode b) {
     if (identical(a, b)) return true;
@@ -389,6 +549,11 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
   @override
   void didUpdateWidget(_MobileNodeTable oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.mobileActions != oldWidget.mobileActions) _flags = const {};
+    if (widget.items != oldWidget.items ||
+        widget.mobileActions != oldWidget.mobileActions) {
+      _loadFlags();
+    }
     if (oldWidget.offset != widget.offset) {
       _expanded = null;
       return;
@@ -525,6 +690,7 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
     final status = _nodeStatus(node);
     final unavailable = status == 'unavailable';
     final name = _nodeName(node);
+    final flag = AckwrapCountryFlag.codeForEmoji(_flags[node.name] ?? '');
     final latencyText = isTesting
         ? strings.speeding
         : node.latencyMs != null && node.latencyMs! > 0
@@ -549,164 +715,188 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ColoredBox(
-          color: isSelected
-              ? t.amberSoft.withValues(alpha: t.dark ? .14 : .28)
-              : Colors.transparent,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: _checkColWidth,
-                  child: Center(
-                    child: _NodeCheckbox(
-                      caption: strings.selection2(name),
-                      checked: isSelected,
-                      onChanged: widget.onToggleNode == null
-                          ? null
-                          : (_) => widget.onToggleNode!(node),
+        _NodeSwipeActions(
+          onProbe: widget.mobileActions != null && canProbe
+              ? () => widget.onProbe!(node)
+              : null,
+          onDelete:
+              widget.onDelete != null &&
+                  (node.id != null || LibraryNodeActions.supportsUid(node.uid))
+              ? () => widget.onDelete!(node)
+              : null,
+          child: ColoredBox(
+            color: isSelected
+                ? t.amberSoft.withValues(alpha: t.dark ? .14 : .28)
+                : Colors.transparent,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: widget.mobileActions == null ? 44 : 48,
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: _checkColWidth,
+                    child: Center(
+                      child: _NodeCheckbox(
+                        caption: strings.selection2(name),
+                        checked: isSelected,
+                        onChanged: widget.onToggleNode == null
+                            ? null
+                            : (_) => widget.onToggleNode!(node),
+                      ),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _toggleRow(node),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 5,
-                        horizontal: 4,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 1.5,
-                        children: [
-                          AckwrapFlagText(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: node.enabled ? t.text : t.tertiary,
-                              height: 1.25,
-                            ),
-                          ),
-                          Text.rich(
-                            TextSpan(
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _toggleRow(node),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 5,
+                          horizontal: 4,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 1.5,
+                          children: [
+                            Row(
                               children: [
-                                if (!node.enabled)
-                                  TextSpan(
-                                    text: '${strings.disableAction} · ',
-                                    style: TextStyle(color: t.error),
+                                if (flag != null) ...[
+                                  AckwrapCountryFlag(flag, size: 18),
+                                  const SizedBox(width: 5),
+                                ],
+                                Expanded(
+                                  child: AckwrapFlagText(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: node.enabled ? t.text : t.tertiary,
+                                      height: 1.25,
+                                    ),
                                   ),
-                                TextSpan(
-                                  text:
-                                      '${_nodeProtocol(node)} · ${_nodeSource(node)}',
                                 ),
                               ],
                             ),
+                            Text.rich(
+                              TextSpan(
+                                children: [
+                                  if (!node.enabled)
+                                    TextSpan(
+                                      text: '${strings.disableAction} · ',
+                                      style: TextStyle(color: t.error),
+                                    ),
+                                  TextSpan(
+                                    text:
+                                        '${_nodeProtocol(node)} · ${_nodeSource(node)}',
+                                  ),
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 11,
+                                color: t.secondary,
+                                height: 1.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: delayColWidth,
+                    child: Semantics(
+                      button: true,
+                      enabled: canProbe,
+                      label: '${_SourceNodesState._probeLabel} $name',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: canProbe ? () => widget.onProbe!(node) : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                            horizontal: 2,
+                          ),
+                          child: Text(
+                            latencyText,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 11,
-                              color: t.secondary,
-                              height: 1.2,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: latencyColor,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: delayColWidth,
-                  child: Semantics(
-                    button: true,
-                    enabled: canProbe,
-                    label: '${_SourceNodesState._probeLabel} $name',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: canProbe ? () => widget.onProbe!(node) : null,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 10,
-                          horizontal: 2,
-                        ),
-                        child: Text(
-                          latencyText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: latencyColor,
-                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: actionColWidth,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Semantics(
-                        button: true,
-                        enabled: canPreferred,
-                        toggled: node.preferred,
-                        label: node.preferred
-                            ? strings.undoPriority
-                            : strings.setPriority,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: canPreferred
-                              ? () => widget.onPreferred!(node)
-                              : null,
-                          child: SizedBox(
-                            width: 30,
-                            height: 38,
-                            child: Icon(
-                              node.preferred
-                                  ? Icons.star_rounded
-                                  : Icons.star_border_rounded,
-                              size: 17,
-                              color: !canPreferred
-                                  ? t.disabled
-                                  : (node.preferred ? t.accent : t.tertiary),
+                  SizedBox(
+                    width: actionColWidth,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Semantics(
+                          button: true,
+                          enabled: canPreferred,
+                          toggled: node.preferred,
+                          label: node.preferred
+                              ? strings.undoPriority
+                              : strings.setPriority,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: canPreferred
+                                ? () => widget.onPreferred!(node)
+                                : null,
+                            child: SizedBox(
+                              width: 30,
+                              height: 38,
+                              child: Icon(
+                                node.preferred
+                                    ? Icons.star_rounded
+                                    : Icons.star_border_rounded,
+                                size: 17,
+                                color: !canPreferred
+                                    ? t.disabled
+                                    : (node.preferred ? t.accent : t.tertiary),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Semantics(
-                        button: true,
-                        expanded: isExpanded,
-                        label: strings.details,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _toggleRow(node),
-                          child: SizedBox(
-                            width: 30,
-                            height: 38,
-                            child: Icon(
-                              isExpanded
-                                  ? Icons.keyboard_arrow_up_rounded
-                                  : Icons.keyboard_arrow_down_rounded,
-                              size: 18,
-                              color: isExpanded ? t.text : t.secondary,
+                        Semantics(
+                          button: true,
+                          expanded: isExpanded,
+                          label: strings.details,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _toggleRow(node),
+                            child: SizedBox(
+                              width: 30,
+                              height: 38,
+                              child: Icon(
+                                isExpanded
+                                    ? Icons.keyboard_arrow_up_rounded
+                                    : Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: isExpanded ? t.text : t.secondary,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

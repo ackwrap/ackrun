@@ -1,7 +1,7 @@
 import NetworkExtension
 import UIKit
 
-/// Both shells use the same saved tunnel and hand the Go service over to its extension.
+/// Hands the local Go service over to the saved VPN extension while connected.
 @MainActor
 final class VPNController: NSObject {
     struct State {
@@ -9,19 +9,6 @@ final class VPNController: NSObject {
         var pending = false
         var session: LocalSession?
         var error: String?
-
-        // The WebView only receives public status. Its API cookie stays HTTP-only.
-        var status: [String: Any] {
-            var value: [String: Any] = [
-                "connected": connected, "connecting": pending, "ready": session != nil,
-                "error": error ?? ""
-            ]
-            if session?.meshOnly == true {
-                value["errorZh"] = "仅 AckTier 组网已连接，代理未连接。"
-                value["errorEn"] = "AckTier mesh only. Proxy disconnected."
-            }
-            return value
-        }
     }
 
     var onChange: ((State) -> Void)?

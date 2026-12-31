@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import CompactRow from "@/components/ui/CompactRow.vue";
 import { displayLocale, translate } from "@/services/i18n";
-import { mobilePickerLabel } from "@/components/ui/mobilePickers";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
@@ -801,7 +800,7 @@ const pretty = (s: string) => {
           placeholder="https://..."
         /><select
           v-model="userAgentPreset"
-          :aria-label="mobilePickerLabel('User-Agent')"
+          :aria-label="translate('User-Agent')"
           class="aw-input w-full"
           @change="
             userAgentPreset !== '__custom__' && (userAgent = userAgentPreset)

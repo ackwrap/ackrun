@@ -53,6 +53,9 @@ class _Api extends Fake
   List<Map<String, Object?>>? customNodesPage1;
   List<Map<String, Object?>>? customNodesPage2;
   int? customNodesTotal;
+  final flagRequests = <List<String>>[];
+  final deletedNodes = <Object?>[];
+  final probedNodes = <String>[];
   bool populateTables = false;
   List<ProxyGroup> groups = const [];
   String updateMessage =
@@ -129,6 +132,12 @@ class _Api extends Fake
   Future<List<DesktopSubscription>> listSubscriptions() async => const [];
 
   @override
+  Future<int?> testNode(String uid) async {
+    probedNodes.add(uid);
+    return 37;
+  }
+
+  @override
   Future<DesktopNodePage> listNodes({
     String keyword = '',
     int offset = 0,
@@ -153,6 +162,27 @@ class _Api extends Fake
   @override
   WorkspaceRequest get workspaceRequest =>
       (method, path, {query, body}) async => switch (path.join('/')) {
+        'nodes/flags' => () {
+          final items = ((body as Map)['items'] as List).cast<Map>();
+          flagRequests.add([for (final item in items) item['name'] as String]);
+          return {
+            'items': [
+              for (final item in items.reversed)
+                {
+                  'key': item['key'],
+                  'flag': (item['name'] as String).startsWith('TW')
+                      ? '🇹🇼'
+                      : '🇭🇰',
+                },
+            ],
+          };
+        }(),
+        'nodes/batch-delete' => () {
+          deletedNodes.add(body);
+          final ids = (body as Map)['ids'] as List;
+          customNodesPage1!.removeWhere((node) => ids.contains(node['id']));
+          return {'success': ids.length, 'failed': 0};
+        }(),
         'nodes' => () {
           final offset = int.tryParse(query?['offset'] ?? '0') ?? 0;
           if (customNodesPage1 != null) {
@@ -1311,6 +1341,105 @@ void main() {
   );
 
   testWidgets(
+    'phone node flags and swipe actions target one row even with shared UIDs',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      initializeDesktopLanguage([const Locale('zh')]);
+      final api = _Api()
+        ..customNodesPage1 = [
+          for (final (i, label) in [
+            'hk-alpha',
+            'TW-beta',
+            '🇯🇵 Tokyo',
+          ].indexed)
+            {
+              'id': i + 11,
+              'uid': i == 2 ? '1111111111111111' : '0123456789abcdef',
+              'name': label,
+              'type': 'vless',
+              'subscription_id': i + 1,
+              'subscription_name': 'Fixture $i',
+              'latency_ms': 0,
+              'status': 'unknown',
+              'enabled': true,
+              'preferred': false,
+            },
+        ];
+      messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+      await tester.pumpWidget(
+        AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-1')));
+      await tester.pumpAndSettle();
+      expect(api.flagRequests, [
+        ['hk-alpha', 'TW-beta'],
+      ]);
+      expect(
+        tester
+            .widgetList<AckwrapCountryFlag>(find.byType(AckwrapCountryFlag))
+            .map((flag) => flag.countryCode),
+        ['HK', 'TW', 'JP'],
+      );
+
+      Future<void> swipe(String name, double dx) async {
+        await tester.drag(find.text(name), Offset(dx, 0));
+        await tester.pumpAndSettle();
+      }
+
+      final firstRow = tester.getCenter(find.text('hk-alpha'));
+      await swipe('hk-alpha', -265);
+      expect(find.text('探测'), findsOneWidget);
+      expect(find.text(strings.delete), findsOneWidget);
+      expect(api.deletedNodes, isEmpty);
+      await tester.dragFrom(firstRow, const Offset(165, 0));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.delete), findsNothing);
+      await swipe('hk-alpha', -180);
+      await tester.tapAt(firstRow);
+      await tester.pumpAndSettle();
+      expect(find.text('探测'), findsNothing);
+      expect(find.text(strings.routeTracking), findsNothing);
+      await swipe('hk-alpha', -180);
+      await swipe('TW-beta', -180);
+      expect(find.text(strings.delete), findsOneWidget);
+      await tester.tap(find.text(strings.delete));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(strings.confirmDeleteNamedItem('TW-beta')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(strings.cancel));
+      await tester.pumpAndSettle();
+      expect(api.deletedNodes, isEmpty);
+      expect(find.text(strings.delete), findsNothing);
+      await swipe('hk-alpha', -180);
+      await tester.tap(find.text('探测'));
+      await tester.pumpAndSettle();
+      expect(api.probedNodes, ['0123456789abcdef']);
+      expect(find.text('探测'), findsNothing);
+      expect(api.flagRequests, hasLength(1));
+      await swipe('TW-beta', -180);
+      await tester.tap(find.text(strings.delete));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.delete));
+      await tester.pumpAndSettle();
+      expect(api.deletedNodes, [
+        {
+          'ids': [12],
+        },
+      ]);
+      expect(find.text('TW-beta'), findsNothing);
+      expect(find.text('hk-alpha'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'mobile node table isolates duplicate uids, resets on page offset, scales at 1.3x, and separates 5 filter selects',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -1756,7 +1885,8 @@ void main() {
     await tester.ensureVisible(find.text('策略面板'));
     await tester.tap(find.text('策略面板'));
     await tester.pumpAndSettle();
-    expect(find.text('全部测速'), findsOneWidget);
+    // At 1.25x text scale the toolbar keeps a full-size, labelled icon button.
+    expect(find.byTooltip(strings.testAll).hitTestable(), findsOneWidget);
     expect(find.text('Pool'), findsOneWidget);
     expect(find.byType(Dialog), findsNothing);
     await tester.tap(find.text('Pool'));

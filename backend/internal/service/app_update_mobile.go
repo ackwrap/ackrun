@@ -23,7 +23,6 @@ var apkZipMagic = []byte{'P', 'K', 0x03, 0x04}
 // MobileAppUpdater is optionally implemented by a MobileVPN host on platforms
 // (such as Android) that can hand a verified update package to the system installer.
 type MobileAppUpdater interface {
-	MobileAppShell() string
 	InstallMobilePackage(path string) error
 }
 
@@ -46,26 +45,14 @@ func androidPackageABI(goarch string) string {
 	}
 }
 
-func normalizeAndroidShell(shell string) string {
-	switch strings.ToLower(strings.TrimSpace(shell)) {
-	case "flutter":
-		return "flutter"
-	case "webview":
-		return "webview"
-	default:
-		return ""
-	}
-}
-
-func androidPackageCandidates(version, shell, goarch string) []string {
-	normalizedShell := normalizeAndroidShell(shell)
+func androidPackageCandidates(version, goarch string) []string {
 	abi := androidPackageABI(goarch)
-	if version == "" || normalizedShell == "" || abi == "" {
+	if version == "" || abi == "" {
 		return nil
 	}
 	return []string{
-		fmt.Sprintf("ackwrap_%s_android_%s_%s.apk", version, normalizedShell, abi),
-		fmt.Sprintf("ackwrap_%s_android_%s_%s_beta.apk", version, normalizedShell, abi),
+		fmt.Sprintf("ackwrap_%s_android_flutter_%s.apk", version, abi),
+		fmt.Sprintf("ackwrap_%s_android_flutter_%s_beta.apk", version, abi),
 	}
 }
 
@@ -83,7 +70,7 @@ func (svc *AppUpdateService) addMobilePackage(status *model.AppUpdateStatus, rel
 		status.Message = mobileManualUpdateGuidance
 		return
 	}
-	candidates := androidPackageCandidates(release.Version, svc.mobileUpdater.MobileAppShell(), svc.goarch)
+	candidates := androidPackageCandidates(release.Version, svc.goarch)
 	if len(candidates) == 0 {
 		status.Message = "No update package is available for this platform or architecture"
 		return
@@ -168,11 +155,7 @@ func (svc *AppUpdateService) prepareAndroidUpdate(ctx context.Context, attempts 
 		return
 	}
 	svc.broadcast("installing", 100, "")
-	shell := ""
-	if svc.mobileUpdater != nil {
-		shell = svc.mobileUpdater.MobileAppShell()
-	}
-	logging.Info("app_update.install", "android system installer opened: shell=%s version=%s", shell, version)
+	logging.Info("app_update.install", "android system installer opened: version=%s", version)
 }
 
 func (svc *AppUpdateService) stageAndroidUpdate(ctx context.Context, attempts []updateRequestAttempt, asset appReleaseAsset) (err error) {

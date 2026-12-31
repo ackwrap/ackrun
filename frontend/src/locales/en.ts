@@ -191,8 +191,10 @@ const english: Record<string, string> = {
   "Hosts 映射已更新": "Hosts Map updated",
   "Hosts 映射已添加": "Hosts Map added",
   "Hosts 静态映射": "Hosts Static Map",
-  "ICMP 原始套接字在 Windows 上通常需要以管理员权限运行 Ackwrap。":
-    "ICMP original patches usually require administrator privileges to run on Windows Ackwrap.",
+  "系统拒绝了 ICMP 请求，无法进行路由追踪。": "The system denied the ICMP request. Traceroute is unavailable.",
+  "Windows 拒绝了 ICMP 请求。请以管理员身份运行 Ackwrap 服务后重试。": "Windows denied the ICMP request. Run the Ackwrap service as administrator and try again.",
+  "无法解析节点地址，路由追踪失败。": "Traceroute failed because the node address could not be resolved.",
+  没有追踪结果: "No traceroute results",
   "IP 地址": "IP Address",
   "IP 地址族不匹配": "IP Address Group Unmatched",
   "IP 复制失败: {0}": "IP copying failed: {0}",
@@ -317,7 +319,6 @@ const english: Record<string, string> = {
   "sing-box 规则预览": "Send-box rule preview",
   "{0}\n{1}\n点击复制 IP": "{0}\n{1}\nClick Copy IP",
   "{0} / {1} 可用": "{0} / {1} Available",
-  "{0} / 解析中": "{0} / Parsing",
   "{0} {1} 重启": "{0} {1}  Restart",
   "{0} · {1} · 剩余 {2} 天": "{0} · {1} • Remaining {2} Oh, God.",
   "{0} · 共 {1} 条": "{0} Total {1}",
@@ -825,7 +826,7 @@ const english: Record<string, string> = {
   启用此节点组: "Enable this node group",
   启用状态: "Enabled status",
   "启用第三方 Geo API 会把逐跳 IP（可能包含节点服务器地址）发送给所选服务；关闭 Geo 查询时仍保留 IP、反向 DNS 和 RTT。":
-    "Enable a third party Geo API to send the out-of-country IP (possibly containing node server addresses) to the selected service; keep IP, reverse DNS and RRTT when closing the Geo query",
+    "A third-party Geo API receives each hop’s IP address, which may include the node server’s address. IP addresses, reverse DNS and RTT are still shown when Geo lookup is off.",
   启用缓存文件: "Enable cache file",
   启用规则: "Enable Rule",
   "周{0}": "Week {0}",
@@ -1036,7 +1037,7 @@ const english: Record<string, string> = {
   已授权: "Authorized",
   已授权网段: "_Other Organiser",
   已撤权: "Dismissed",
-  "已收到 {0} 跳，正在继续追踪": "Got it. {0} jumps. Following.",
+  "已收到 {0} 跳，正在继续追踪": "Received {0} hops. Tracing…",
   已更新: "Updated",
   "已生成简短随机账户和密码，请保存后使用":
     "Short random accounts and passwords generated, save and then use",
@@ -1210,8 +1211,6 @@ const english: Record<string, string> = {
   控制面板: "Dashboard",
   提示: "Notice",
   搜索: "Search",
-  搜索选项: "Search options",
-  没有可选项: "No options available",
   每页条数: "Items per page",
   节点状态: "Node status",
   重命名方式: "Rename method",
@@ -1304,7 +1303,6 @@ const english: Record<string, string> = {
     "Old version FakeIP does not participate in sorting",
   "时区：{0}": "Time zone: {0}",
   时间: "Time",
-  选择时间: "Select time",
   小时: "Hours",
   分钟: "Minutes",
   秒: "Seconds",
@@ -1646,7 +1644,7 @@ const english: Record<string, string> = {
   "每行一项，例如 tag:server:22,443 或 [fd00::1]:443":
     "For each line, e.g. tag:server: 22,443 or [fd00: 1]: 443",
   "每跳发送 3 次 ICMP 探测，并使用首个成功响应确定该跳；结果表示 Ackwrap 主机到节点服务器的路径。":
-    "3 ICMP detections per jump and use the first successful response to determine the jump; the result is the path of the Ackwrap host to the node server.",
+    "Ackwrap sends three ICMP probes per hop and shows the first reply. The trace runs from the Ackwrap host to the node server.",
   没有匹配到节点: "No matching nodes",
   "没有匹配的 emoji，可在下方自定义输入":
     "No emoji matches, can be entered by custom below",
@@ -1842,7 +1840,7 @@ const english: Record<string, string> = {
   等待检查: "Waiting for check",
   等待检测: "Waiting for test",
   "等待确认 Host Key": "Wait for confirmation Host Key",
-  "等待第一跳结果...": "Waiting for the first jump...",
+  "等待第一跳结果...": "Waiting for the first hop...",
   "等待远端环境检测完成。":
     "Waiting for remote environmental tests to be completed.",
   "策略 proxy": "Policy",
@@ -2562,17 +2560,8 @@ const english: Record<string, string> = {
     "Call ackrun_diagnose to inspect core runtime, TUN/DNS leak protection, and recent errors, then summarize findings.",
   "查看当前策略组与可用节点延迟，帮我把主要代理组切换到延迟最低的可用节点。":
     "Inspect active strategy groups and node latencies, then switch the primary proxy group to the lowest-latency available node.",
-  "连接 VPN": "Connect VPN",
-  "系统 VPN 服务不可用": "System VPN service is unavailable",
-  "VPN 操作失败": "VPN operation failed",
-  "VPN 操作超时": "VPN operation timed out",
-  "VPN 已连接": "VPN Connected",
-  "点击断开 VPN": "Tap to disconnect VPN",
-  "点击连接 VPN": "Tap to connect VPN",
   "删除 DNS 服务器": "Delete DNS Server",
   "删除 DNS 规则": "Delete DNS Rule",
-  "移动端系统 VPN 需要 TUN 或 TUN + Mixed 模式":
-    "Mobile system VPN requires TUN or TUN + Mixed mode",
   "已恢复为当前已发布的 ACL 规则": "Restored to currently published ACL rules",
   "已加入全网互通规则草稿，请点击「签名并发布策略」生效。":
     'Added allow-all rule to draft. Click "Sign & Publish Policy" to apply.',

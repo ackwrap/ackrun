@@ -33,6 +33,8 @@ const (
 )
 
 type Options struct {
+	// ProtectSocket keeps Android probes on the physical network while a VPN is active.
+	ProtectSocket   func(int) error
 	Queries         int
 	MaxHops         int
 	Timeout         time.Duration
@@ -92,8 +94,9 @@ var echoIDCounter atomic.Uint32
 
 type icmpProber struct {
 	conn          net.PacketConn
-	ipv4Conn      *ipv4.PacketConn
-	ipv6Conn      *ipv6.PacketConn
+	peer          net.Addr
+	setTTL        func(int) error
+	readReply     func([]byte) (receivedProbe, bool, error)
 	dstIP         net.IP
 	ipv4          bool
 	protocol      int
@@ -150,7 +153,7 @@ func TraceWithProgress(ctx context.Context, target string, options Options, prog
 		}
 	}
 	defer metadata.Close()
-	prober, err := newICMPProber(dstIP, options.Timeout, options.ProbeInterval)
+	prober, err := newICMPProber(dstIP, options)
 	if err != nil {
 		return nil, fmt.Errorf("open ICMP socket: %w", err)
 	}
@@ -329,33 +332,25 @@ func (h hopResult) Reached() bool {
 	return false
 }
 
-func newICMPProber(dstIP net.IP, timeout, probeInterval time.Duration) (*icmpProber, error) {
+func newICMPProber(dstIP net.IP, options Options) (*icmpProber, error) {
 	p := &icmpProber{
 		dstIP:         append(net.IP(nil), dstIP...),
 		echoID:        nextEchoID(),
-		timeout:       timeout,
-		probeInterval: probeInterval,
+		timeout:       options.Timeout,
+		probeInterval: options.ProbeInterval,
 	}
-	network, listenAddr := "ip6:ipv6-icmp", "::"
 	p.protocol = 58
 	p.echoType = ipv6.ICMPTypeEchoRequest
 	p.echoReplyType = ipv6.ICMPTypeEchoReply
 	if dstIP.To4() != nil {
 		p.ipv4 = true
-		network, listenAddr = "ip4:icmp", "0.0.0.0"
 		p.protocol = 1
 		p.echoType = ipv4.ICMPTypeEcho
 		p.echoReplyType = ipv4.ICMPTypeEchoReply
 	}
-	conn, err := listenICMPPacket(network, listenAddr)
-	if err != nil {
+	p.readReply = p.readICMP
+	if err := p.openSocket(options.ProtectSocket); err != nil {
 		return nil, err
-	}
-	p.conn = conn
-	if p.ipv4 {
-		p.ipv4Conn = ipv4.NewPacketConn(conn)
-	} else {
-		p.ipv6Conn = ipv6.NewPacketConn(conn)
 	}
 	return p, nil
 }
@@ -403,7 +398,7 @@ func (p *icmpProber) ProbeTTL(ctx context.Context, ttl, queries int) (hopResult,
 		}
 		started[i] = time.Now()
 		pending[seq] = i
-		if _, err := p.conn.WriteTo(packet, &net.IPAddr{IP: p.dstIP}); err != nil {
+		if _, err := p.conn.WriteTo(packet, p.peer); err != nil {
 			p.stopReader(readDone)
 			return result, err
 		}
@@ -462,7 +457,7 @@ func (p *icmpProber) ProbeTTL(ctx context.Context, ttl, queries int) (hopResult,
 func (p *icmpProber) readReplies(replies chan<- receivedProbe, done chan<- error) {
 	buf := make([]byte, 1500)
 	for {
-		n, peer, err := p.conn.ReadFrom(buf)
+		reply, ok, err := p.readReply(buf)
 		if err != nil {
 			var netErr net.Error
 			if errors.As(err, &netErr) && netErr.Timeout() {
@@ -472,14 +467,11 @@ func (p *icmpProber) readReplies(replies chan<- receivedProbe, done chan<- error
 			done <- err
 			return
 		}
-		finish := time.Now()
-		seq, reached, ok := p.matchReply(buf[:n])
-		ip := addressIP(peer)
-		if !ok || ip == nil {
+		if !ok {
 			continue
 		}
 		select {
-		case replies <- receivedProbe{seq: seq, ip: append(net.IP(nil), ip...), finish: finish, reached: reached}:
+		case replies <- reply:
 		default:
 		}
 	}
@@ -491,11 +483,21 @@ func (p *icmpProber) stopReader(done <-chan error) {
 	_ = p.conn.SetReadDeadline(time.Time{})
 }
 
-func (p *icmpProber) setTTL(ttl int) error {
-	if p.ipv4 {
-		return p.ipv4Conn.SetTTL(ttl)
+func (p *icmpProber) readICMP(buf []byte) (receivedProbe, bool, error) {
+	n, peer, err := p.conn.ReadFrom(buf)
+	if err != nil {
+		return receivedProbe{}, false, err
 	}
-	return p.ipv6Conn.SetHopLimit(ttl)
+	return p.decodeReply(buf[:n], addressIP(peer))
+}
+
+func (p *icmpProber) decodeReply(packet []byte, ip net.IP) (receivedProbe, bool, error) {
+	finish := time.Now()
+	seq, reached, ok := p.matchReply(packet)
+	if !ok || ip == nil || (reached && !ip.Equal(p.dstIP)) {
+		return receivedProbe{}, false, nil
+	}
+	return receivedProbe{seq: seq, ip: append(net.IP(nil), ip...), finish: finish, reached: reached}, true, nil
 }
 
 func (p *icmpProber) sequence() int {

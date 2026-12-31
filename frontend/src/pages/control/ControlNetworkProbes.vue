@@ -11,7 +11,6 @@ import {
   Wifi,
 } from "lucide-vue-next";
 import { writeClipboardText } from "@/utils/clipboard";
-import { hasNativeMobileShell } from "@/services/mobileBridge";
 import { vSpotlight } from "@/directives/spotlight";
 import CardTexture from "@/components/ui/CardTexture.vue";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
@@ -33,7 +32,6 @@ import jerryWithCheese from "../../../../packages/ackwrap_ui/assets/dashboard/ac
 const props = defineProps<{
   isRunning?: boolean;
   proxyMode?: string;
-  vpnConnected?: boolean;
 }>();
 const emit = defineEmits<{
   message: [message: string, type: "success" | "error" | "info"];
@@ -269,12 +267,12 @@ async function copyIP(item: { label: string; value: string }) {
   }
 }
 watch(
-  () => [props.isRunning, props.vpnConnected, props.proxyMode] as const,
+  () => [props.isRunning, props.proxyMode] as const,
   (next, prev) => {
     if (cancelled || !hasStartedProbe) return;
-    const prevMode = prev?.[2] ?? "";
-    const nextMode = next[2] ?? "";
-    const runningChanged = next[0] !== prev?.[0] || next[1] !== prev?.[1];
+    const prevMode = prev?.[1] ?? "";
+    const nextMode = next[1] ?? "";
+    const runningChanged = next[0] !== prev?.[0];
     const modeChanged =
       prevMode !== "" && nextMode !== "" && prevMode !== nextMode;
     if (!runningChanged && !modeChanged) return;
@@ -292,7 +290,7 @@ watch(
 );
 
 onMounted(() => {
-  const initialDelay = hasNativeMobileShell() ? 2600 : 1200;
+  const initialDelay = 1200;
   ipTimer = window.setTimeout(() => void refreshIPs(), initialDelay);
   accessTimer = window.setTimeout(() => void refreshAccess(), initialDelay);
 });

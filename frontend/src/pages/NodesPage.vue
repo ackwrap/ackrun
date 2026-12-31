@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { displayLocale, translate } from "@/services/i18n";
-import { mobilePickerLabel } from "@/components/ui/mobilePickers";
 import {
   computed,
   defineAsyncComponent,
@@ -680,7 +679,7 @@ onMounted(async () => {
         /><select
           v-model="subscriptionID"
           class="aw-input"
-          :aria-label="mobilePickerLabel('订阅来源')"
+          :aria-label="translate('订阅来源')"
         >
           <option value="">{{ translate("全部订阅") }}</option>
           <option v-for="s in subscriptions" :key="s.id" :value="s.id">
@@ -689,7 +688,7 @@ onMounted(async () => {
         ><select
           v-model="typeFilter"
           class="aw-input"
-          :aria-label="mobilePickerLabel('协议类型')"
+          :aria-label="translate('协议类型')"
         >
           <option value="">{{ translate("全部协议") }}</option>
           <option v-for="x in typeFacets" :key="x.value" :value="x.value">
@@ -698,7 +697,7 @@ onMounted(async () => {
         ><select
           v-model="statusFilter"
           class="aw-input"
-          :aria-label="mobilePickerLabel('节点状态')"
+          :aria-label="translate('节点状态')"
         >
           <option value="">{{ translate("全部状态") }}</option>
           <option value="unknown">{{ translate("未知") }}</option>
@@ -709,7 +708,7 @@ onMounted(async () => {
           <select
             v-model="enabledFilter"
             class="aw-input"
-            :aria-label="mobilePickerLabel('启用状态')"
+            :aria-label="translate('启用状态')"
           >
             <option value="">{{ translate("启用状态") }}</option>
             <option value="true">{{ translate("已启用") }}</option>
@@ -717,7 +716,7 @@ onMounted(async () => {
           ><select
             v-model="preferredFilter"
             class="aw-input"
-            :aria-label="mobilePickerLabel('首选状态')"
+            :aria-label="translate('首选状态')"
           >
             <option value="">{{ translate("首选状态") }}</option>
             <option value="true">{{ translate("首选") }}</option>
@@ -1062,7 +1061,7 @@ onMounted(async () => {
       ><select
         v-model="renameMode"
         class="aw-input w-full"
-        :aria-label="mobilePickerLabel('重命名方式')"
+        :aria-label="translate('重命名方式')"
       >
         <option value="prefix">{{ translate("添加前缀") }}</option>
         <option value="suffix">{{ translate("添加后缀") }}</option>

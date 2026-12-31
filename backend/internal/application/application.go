@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sync"
 
@@ -19,6 +20,17 @@ import (
 )
 
 var ErrClosed = errors.New("application is shutting down")
+
+type accessTokenRedactingWriter struct {
+	io.Writer
+}
+
+func (writer accessTokenRedactingWriter) Write(value []byte) (int, error) {
+	if _, err := writer.Writer.Write([]byte(logging.RedactAccessToken(string(value)))); err != nil {
+		return 0, err
+	}
+	return len(value), nil
+}
 
 type Options struct {
 	Paths      *paths.Paths

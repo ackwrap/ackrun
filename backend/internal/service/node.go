@@ -363,6 +363,7 @@ func (svc *NodeService) runTraceroute(ctx context.Context, traceID string, node 
 	}()
 
 	options := traceroute.DefaultOptions()
+	options.ProtectSocket = protectMobileControlSocket
 	options.GeoProvider = geoProvider.Key
 	options.GeoProviderName = geoProvider.Name
 	options.GeoLookup = geoProvider.Lookup

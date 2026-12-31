@@ -218,14 +218,26 @@ extension _NodeCommands on _SourceNodesState {
     );
   }
 
+  void _deleteNode(DesktopNode node) {
+    final api = widget.optionsApi?.nodeActions;
+    if (api == null || !_canChange) return;
+    final selection = node.id != null
+        ? NodeSelection.ids([node.id!])
+        : NodeSelection.uids([node.uid]);
+    unawaited(
+      _confirmDelete([node], selection, api, singleName: _nodeName(node)),
+    );
+  }
+
   Future<void> _confirmDelete(
     List<DesktopNode> nodes,
     NodeSelection selection,
-    LibraryNodeActions api,
-  ) async {
+    LibraryNodeActions api, {
+    String? singleName,
+  }) async {
     final confirmed = await _dialogs.show<bool>(
       context,
-      (_) => _NodeDeleteDialog(count: nodes.length),
+      (_) => _NodeDeleteDialog(count: nodes.length, singleName: singleName),
     );
     if (!mounted ||
         confirmed != true ||
@@ -234,7 +246,7 @@ extension _NodeCommands on _SourceNodesState {
     }
     await _batch(
       nodes,
-      strings.batchRemove,
+      singleName == null ? strings.batchRemove : strings.delete,
       (_) => api.delete(selection),
       refreshFacets: true,
     );

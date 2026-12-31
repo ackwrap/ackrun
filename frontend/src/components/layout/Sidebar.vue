@@ -22,7 +22,6 @@ import {
   X,
 } from "lucide-vue-next";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
-import { hasNativeMobileShell } from "@/services/mobileBridge";
 const props = withDefaults(
   defineProps<{ collapsed: boolean; mobileOpen?: boolean }>(),
   { mobileOpen: false },
@@ -44,14 +43,11 @@ const items = [
   [translate("日志"), Activity, "/logs"],
   [translate("设置"), Settings, "/settings"],
 ] as const;
-const nativeMobile = hasNativeMobileShell();
-const advancedItems = nativeMobile
-  ? ([[translate("异地组网"), Waypoints, "/advanced/acktier"]] as const)
-  : ([
-      [translate("节点入口"), Route, "/advanced/routing"],
-      [translate("异地组网"), Waypoints, "/advanced/acktier"],
-      [translate("SSH 主机"), SquareTerminal, "/advanced/ssh"],
-    ] as const);
+const advancedItems = [
+  [translate("节点入口"), Route, "/advanced/routing"],
+  [translate("异地组网"), Waypoints, "/advanced/acktier"],
+  [translate("SSH 主机"), SquareTerminal, "/advanced/ssh"],
+] as const;
 const advancedActive = computed(() =>
   advancedItems.some(([, , path]) => path === activePath.value),
 );
@@ -77,7 +73,6 @@ watch(
 
     const measure = () => {
       // The positioned track is the offset parent for both menu levels.
-      // Stay in layout pixels: older WebViews report unzoomed client rects.
       selectionStyle.value = row.offsetWidth
         ? {
             "--nav-selection-x": `${row.offsetLeft}px`,

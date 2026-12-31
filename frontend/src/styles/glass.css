@@ -353,7 +353,7 @@
 
 /* Masks form a backdrop root. Keep the same wallpaper in that root so
    cards sample it while scrolling under the two floating bars. */
-:root[data-glass]:not(.aw-native-mobile) .aw-page-scroll {
+:root[data-glass] .aw-page-scroll {
   background: var(--glass-backdrop);
   background-attachment: fixed;
 }
@@ -581,33 +581,6 @@
 :root[data-glass] .aw-spotlight[data-spotlight-active]::after {
   display: block;
   opacity: var(--spotlight-edge, 0);
-}
-
-/* Keep the native WebView's existing no-blur budget. */
-:root[data-glass].aw-native-mobile {
-  --glass-filter: none;
-  --glass-card-filter: none;
-  --glass-pinned-filter: none;
-  --glass-fill: color-mix(in srgb, var(--bg-sidebar) 88%, transparent);
-}
-
-:root[data-glass].aw-native-mobile .aw-dialog {
-  --glass-filter: none;
-  --glass-fill: color-mix(in srgb, var(--bg-base) 90%, transparent);
-}
-
-:root[data-glass].aw-native-mobile
-  .aw-app
-  .acktier-workbench
-  .cockpit-root
-  .mesh-table
-  :is(thead, tbody tr th) {
-  background: color-mix(in srgb, var(--glass-aqua) 12%, var(--bg-base));
-}
-
-:root[data-glass].aw-native-mobile .aw-app .aw-page-scroll {
-  -webkit-mask-image: none;
-  mask-image: none;
 }
 
 @media (prefers-reduced-transparency: reduce),

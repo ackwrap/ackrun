@@ -144,10 +144,6 @@
   }
 }
 
-:root.aw-native-mobile .aw-card-texture {
-  display: none !important;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .aw-card-texture::after {
     display: none;

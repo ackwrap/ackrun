@@ -2,6 +2,9 @@ name: Ackwrap
 options:
   deploymentTarget:
     iOS: "15.0"
+packages:
+  FlutterNativeIntegration:
+    path: ../build/ios/SwiftPackages/FlutterNativeIntegration
 settings:
   base:
     ACKWRAP_BUNDLE_ID: org.ackwrap.mobile
@@ -50,11 +53,19 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Shared/Ackwrap.entitlements
+        FLUTTER_SWIFT_PACKAGE_OUTPUT: $(SRCROOT)/../build/ios/SwiftPackages
     dependencies:
       - target: AckwrapCore
         embed: true
       - target: AckwrapTunnel
         embed: true
+      - package: FlutterNativeIntegration
+    postBuildScripts:
+      - name: Assemble Flutter
+        script: /bin/sh "$FLUTTER_SWIFT_PACKAGE_OUTPUT/Scripts/flutter_integration.sh" assemble
+        basedOnDependencyAnalysis: false
+        inputFileLists:
+          - $(FLUTTER_SWIFT_PACKAGE_OUTPUT)/Scripts/FlutterAssembleInputs.xcfilelist
   AckwrapTunnel:
     type: app-extension
     platform: iOS
@@ -74,3 +85,14 @@ targets:
     dependencies:
       - target: AckwrapCore
         embed: false
+schemes:
+  Ackwrap:
+    build:
+      targets:
+        Ackwrap: all
+      preActions:
+        - name: Prepare Flutter
+          settingsTarget: Ackwrap
+          script: /bin/sh "$FLUTTER_SWIFT_PACKAGE_OUTPUT/Scripts/flutter_integration.sh" prebuild
+    archive:
+      config: Release

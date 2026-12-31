@@ -162,6 +162,7 @@ void main() {
         String phase, {
         String? ip,
         String? hostname,
+        String? error,
         Map<String, Object?>? geo,
         int ttl = 1,
       }) {
@@ -169,6 +170,7 @@ void main() {
           'trace_id': id,
           'uid': uid,
           'status': phase,
+          'error': ?error,
           'resolved_ip': '192.0.2.1',
           'duration_ms': 52,
           'reached': phase == 'completed',
@@ -254,6 +256,35 @@ void main() {
       expect(find.text('追踪完成，已到达目标'), findsOneWidget);
       await _press(tester, '重新追踪');
       expect(begins.toSet(), hasLength(2));
+      send(
+        begins.last,
+        _uid,
+        'failed',
+        error: 'open ICMP socket: fixture.test: operation not permitted',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('失败'), findsOneWidget);
+      expect(find.text('路由追踪失败'), findsOneWidget);
+      expect(find.text('系统拒绝了 Ackwrap 的 ICMP 请求，无法追踪路由。'), findsOneWidget);
+      expect(find.textContaining('fixture.test'), findsNothing);
+      await _press(tester, '重新追踪');
+      expect(find.textContaining('系统拒绝'), findsNothing);
+      send(
+        begins.last,
+        _uid,
+        'failed',
+        error: 'resolve trace target with AliDNS DoH: fixture.test: permission denied',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('无法解析节点地址，请检查节点地址和 DNS 连接。'), findsOneWidget);
+      expect(find.textContaining('fixture.test'), findsNothing);
+      await _press(tester, '重新追踪');
+      send(begins.last, _uid, 'canceled');
+      await tester.pumpAndSettle();
+      expect(find.text('已取消'), findsOneWidget);
+      expect(find.text('追踪已取消'), findsOneWidget);
+      expect(find.text('路由追踪失败'), findsNothing);
+      await _press(tester, '重新追踪');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('node-trace-dialog')), findsNothing);

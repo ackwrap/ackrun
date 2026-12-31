@@ -15,12 +15,6 @@ import {
 } from "lucide-vue-next";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import { api } from "@/services/api";
-import {
-  connectNativeMobileVpn,
-  disconnectNativeMobileVpn,
-  getNativeMobileVpnSnapshot,
-  useNativeMobileVpn,
-} from "@/services/mobileBridge";
 import type {
   ConfigStatus,
   RuntimeResponse,
@@ -108,53 +102,6 @@ const busy = computed(
 const configReady = computed(
   () => !!runtime.value && configStatus.value?.has_config === true,
 );
-const nativeVpn = useNativeMobileVpn();
-const isNativeMobile = nativeVpn.isNative;
-const nativeVpnBusy = computed(
-  () =>
-    isNativeMobile && (!nativeVpn.state.ready || nativeVpn.state.connecting),
-);
-const mobileMixedHint = translate(
-  "移动端系统 VPN 需要 TUN 或 TUN + Mixed 模式",
-);
-
-function isModeOptionDisabled(kind: "inbound" | "proxy", value: string) {
-  return isNativeMobile && kind === "inbound" && value === "mixed";
-}
-
-async function startCoreWithNativeVpn() {
-  if (isNativeMobile) {
-    const vpn = getNativeMobileVpnSnapshot() ?? nativeVpn.state;
-    if (!vpn?.connected) {
-      await connectNativeMobileVpn();
-      return;
-    }
-  }
-  await api.startCore();
-}
-
-async function stopCoreWithNativeVpn() {
-  if (isNativeMobile) {
-    const vpn = getNativeMobileVpnSnapshot() ?? nativeVpn.state;
-    if (vpn?.connected) {
-      await disconnectNativeMobileVpn();
-      return;
-    }
-  }
-  await api.stopCore();
-}
-
-async function restartCoreWithNativeVpn() {
-  if (isNativeMobile) {
-    const vpn = getNativeMobileVpnSnapshot() ?? nativeVpn.state;
-    if (!vpn?.connected) {
-      await connectNativeMobileVpn();
-      return;
-    }
-  }
-  await api.restartCore();
-}
-
 const coreCommands = computed(
   () =>
     [
@@ -163,26 +110,22 @@ const coreCommands = computed(
             key: "stop" as const,
             label: translate("停止核心"),
             icon: Square,
-            run: stopCoreWithNativeVpn,
-            disabled: busy.value || nativeVpnBusy.value,
+            run: api.stopCore,
+            disabled: busy.value,
           }
         : {
             key: "start" as const,
             label: translate("启动核心"),
             icon: Play,
-            run: startCoreWithNativeVpn,
-            disabled:
-              busy.value ||
-              !runtime.value ||
-              nativeVpnBusy.value ||
-              (!isNativeMobile && !configReady.value),
+            run: api.startCore,
+            disabled: busy.value || !configReady.value,
           },
       {
         key: "restart",
         label: translate("重启核心"),
         icon: RotateCcw,
-        run: restartCoreWithNativeVpn,
-        disabled: busy.value || nativeVpnBusy.value || !isRunning.value,
+        run: api.restartCore,
+        disabled: busy.value || !isRunning.value,
       },
       {
         key: "reload",
@@ -279,13 +222,7 @@ async function action(
   fn: () => Promise<unknown>,
   label: string,
 ) {
-  if (
-    busy.value ||
-    (key !== "generate" && !runtime.value) ||
-    ((key === "start" || key === "stop" || key === "restart") &&
-      nativeVpnBusy.value)
-  )
-    return;
+  if (busy.value || (key !== "generate" && !runtime.value)) return;
   runtimeAction.value = { key, label };
   try {
     await fn();
@@ -314,10 +251,6 @@ async function changeMode(
     .forEach((input) => {
       input.checked = input.value === currentMode.value;
     });
-  if (isModeOptionDisabled(kind, mode)) {
-    notify(mobileMixedHint, "info");
-    return;
-  }
   if (isRunning.value || busy.value || !configReady.value) return;
   modeChanging.value = true;
   try {
@@ -578,24 +511,12 @@ onBeforeUnmount(() => {
                   ? 'bg-[var(--button-primary-bg)] text-[var(--button-primary-text)]'
                   : 'text-[var(--text-secondary)]'
               "
-              :title="
-                isModeOptionDisabled(group.key, value)
-                  ? mobileMixedHint
-                  : undefined
-              "
-              @click="
-                isModeOptionDisabled(group.key, value) &&
-                !isRunning &&
-                !busy &&
-                notify(mobileMixedHint, 'info')
-              "
             >
               <input
                 type="radio"
                 :name="group.key"
                 :value="value"
                 class="sr-only"
-                :disabled="isModeOptionDisabled(group.key, value)"
                 :checked="
                   (group.key === 'proxy' ? proxyMode : inboundMode) === value
                 "
@@ -614,7 +535,6 @@ onBeforeUnmount(() => {
       <ControlNetworkProbes
         :is-running="isRunning"
         :proxy-mode="proxyMode"
-        :vpn-connected="isNativeMobile ? nativeVpn.state.connected : isRunning"
         @message="notify"
       />
       <ControlRuntimeStats

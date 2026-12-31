@@ -9,10 +9,6 @@ import {
   Search,
 } from "lucide-vue-next";
 import Modal from "@/components/ui/Modal.vue";
-import {
-  MobileTimePicker,
-  mobilePickerLabel,
-} from "@/components/ui/mobilePickers";
 import AdaptiveActionBar from "@/components/ui/AdaptiveActionBar.vue";
 import { api } from "@/services/api";
 import type {
@@ -300,7 +296,7 @@ function saveAssetSchedule() {
                 :placeholder="translate('域名或 IP')"
                 @keydown.enter="lookup"
               />
-              <select v-model="dns" :aria-label="mobilePickerLabel('DNS 解析')">
+              <select v-model="dns" :aria-label="translate('DNS 解析')">
                 <option
                   v-for="server in [
                     'cloudflare-doh',
@@ -643,17 +639,7 @@ function saveAssetSchedule() {
           </label>
           <label class="text-xs"
             >{{ translate("时间") }}
-            <MobileTimePicker
-              v-if="MobileTimePicker"
-              :model-value="drafts[asset.id].sync_time || '03:30:00'"
-              seconds
-              :disabled="drafts[asset.id].sync_mode === 'off'"
-              @update:model-value="
-                drafts[asset.id].sync_time = $event || '03:30:00'
-              "
-            />
             <input
-              v-else
               v-model="drafts[asset.id].sync_time"
               type="time"
               step="1"
