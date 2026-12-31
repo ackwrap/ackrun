@@ -516,6 +516,30 @@
 }
 
 @media (max-width: 1023px) {
+  /* The native WebView scales the page to 90%. Match the Flutter drawer
+     without changing the desktop rail or the browser navigation. */
+  :root.aw-native-mobile .aw-sidebar {
+    .aw-nav-item {
+      height: 46px;
+      margin-bottom: 2px;
+      font-size: 1rem;
+    }
+
+    .aw-nav-item > svg:first-child {
+      width: 21px;
+      height: 21px;
+    }
+
+    #advanced-navigation > a {
+      font-size: 0.9375rem;
+
+      > svg {
+        width: 19px;
+        height: 19px;
+      }
+    }
+  }
+
   :root[data-theme] .aw-app {
     .aw-cream-heading {
       display: block;

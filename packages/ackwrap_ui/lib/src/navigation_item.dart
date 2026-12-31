@@ -13,6 +13,8 @@ class AckwrapNavigationItem extends StatefulWidget {
     this.showLabel = true,
     this.paintSelection = true,
     this.height = 44,
+    this.fontSize,
+    this.iconSize = 18,
     this.disclosureExpanded,
     this.badge,
   });
@@ -24,7 +26,8 @@ class AckwrapNavigationItem extends StatefulWidget {
 
   /// Set to false when the sidebar paints one shared moving highlight.
   final bool paintSelection;
-  final double height;
+  final double height, iconSize;
+  final double? fontSize;
   final VoidCallback onPressed;
   final bool? disclosureExpanded;
 
@@ -116,7 +119,7 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                               color: selected && t.dark && !t.glass
                                   ? const Color(0xffffd1a4)
                                   : foreground,
-                              size: 18,
+                              size: widget.iconSize,
                             ),
                             if (showLabel) ...[
                               const SizedBox(width: 12),
@@ -127,6 +130,7 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodyMedium?.copyWith(
                                     color: foreground,
+                                    fontSize: widget.fontSize,
                                     fontWeight: selected && !t.dark
                                         ? FontWeight.w700
                                         : FontWeight.w500,
