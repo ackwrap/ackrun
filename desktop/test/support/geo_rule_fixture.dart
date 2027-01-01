@@ -246,18 +246,18 @@ class GeoRuleFixture {
     final catalog = _catalog[draft['rule_type']];
     final values = (draft['values'] as List).cast<String>();
     final mixed = draft['rule_type'] == 'mixed';
-    if (values.isEmpty ||
-        (mixed
-            ? !values.every(_validMixedFixtureValue)
-            : catalog == null ||
-                  values.any(
-                    (value) => !catalog.contains(
-                      value.toLowerCase().replaceFirst(
-                        '${draft['rule_type']}-',
-                        '',
-                      ),
-                    ),
-                  ))) {
+    final valid = switch (draft['rule_type']) {
+      'domain' || 'domain_suffix' || 'domain_keyword' || 'ip_cidr' => true,
+      'mixed' => values.every(_validMixedFixtureValue),
+      final type =>
+        catalog != null &&
+          values.every(
+            (value) => catalog.contains(
+              value.toLowerCase().replaceFirst('$type-', ''),
+            ),
+          ),
+    };
+    if (values.isEmpty || !valid) {
       throw const _FixtureError(400, '无此合成分类');
     }
     final strategy = draft.remove('strategy');

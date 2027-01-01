@@ -291,6 +291,7 @@ class _RoutingPageState extends State<RoutingPage> {
       context,
       (_) => _RuleStrategyDialog.forNewRule(
         name: draft.name,
+        requireEnabled: draft.enabled,
         load: api.loadRuleReferenceOptions,
         onSave: (strategy, options) => _runWrite(
           revision,
@@ -380,8 +381,9 @@ class _RoutingPageState extends State<RoutingPage> {
               ? api.createRule(draft)
               : api.updateRule(rule, draft);
           final verify =
-              draft.type.supportsAdvancedActions ||
-              rule?.manualType?.supportsAdvancedActions == true;
+              !draft.action.isSimple ||
+              draft.type.isGeoOrMixed ||
+              rule?.manualType?.isGeoOrMixed == true;
           return _write(
             revision,
             () =>

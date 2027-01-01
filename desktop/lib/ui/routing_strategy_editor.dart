@@ -17,10 +17,16 @@ typedef _PickStrategyNodes =
     });
 
 class _RuleStrategyDialog extends StatefulWidget {
-  const _RuleStrategyDialog._(this.load, this.pick, {required this.existing});
+  const _RuleStrategyDialog._(
+    this.load,
+    this.pick, {
+    required this.existing,
+    this.requireEnabled = false,
+  });
 
   factory _RuleStrategyDialog.forNewRule({
     required String name,
+    bool requireEnabled = false,
     required Future<RuleReferenceOptions> Function() load,
     required Future<void> Function(RuleReferenceStrategy, RuleReferenceOptions)
     onSave,
@@ -39,6 +45,7 @@ class _RuleStrategyDialog extends StatefulWidget {
     },
     (selected, onChanged, {required single}) => pick(selected, onChanged),
     existing: false,
+    requireEnabled: requireEnabled,
   );
 
   factory _RuleStrategyDialog.forExistingRule({
@@ -67,6 +74,7 @@ class _RuleStrategyDialog extends StatefulWidget {
   final Future<_RuleStrategyForm> Function() load;
   final _PickStrategyNodes pick;
   final bool existing;
+  final bool requireEnabled;
 
   @override
   State<_RuleStrategyDialog> createState() => _RuleStrategyDialogState();
@@ -355,7 +363,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
                   label: strings.enableThisProxyPolicy,
                   checked: _enabled,
                   highlight: false,
-                  onChanged: !_editable
+                  onChanged: !_editable || widget.requireEnabled
                       ? null
                       : () => setState(() => _enabled = !_enabled),
                 ),

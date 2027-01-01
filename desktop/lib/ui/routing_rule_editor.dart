@@ -150,9 +150,6 @@ class _RuleEditorState extends State<_RuleEditor> {
         _mixed.clear();
       }
       _type = value;
-      if (!value.supportsAdvancedActions && !_action.isSimple) {
-        _action = ManualRouteAction.direct;
-      }
     });
   }
 
@@ -213,8 +210,7 @@ class _RuleEditorState extends State<_RuleEditor> {
                 value: _type,
                 items: [
                   for (final item in ManualRouteType.values)
-                    if (item.supportsStandaloneEditor &&
-                        (!_boundProxy || item.supportsAdvancedActions))
+                    if (item.supportsStandaloneEditor)
                       DropdownMenuItem(
                         value: item,
                         child: Text(_manualTypeLabel(item)),
@@ -230,12 +226,10 @@ class _RuleEditorState extends State<_RuleEditor> {
                 value: _action,
                 items: [
                   for (final item in ManualRouteAction.values)
-                    if (item.isSimple ||
-                        (_type.supportsAdvancedActions &&
-                            item == ManualRouteAction.bypass) ||
-                        (_type.supportsAdvancedActions &&
-                            item == ManualRouteAction.proxy &&
-                            (widget.existing == null || _boundProxy)))
+                    // Only creation saves a new rule and its strategy together.
+                    if (item != ManualRouteAction.proxy ||
+                        widget.existing == null ||
+                        _boundProxy)
                       DropdownMenuItem(
                         value: item,
                         child: Text(_ruleActionLabel(item.wireName)),

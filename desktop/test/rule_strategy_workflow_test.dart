@@ -35,7 +35,12 @@ void main() {
         final group8 = _key('reference-strategy-group:8');
         final picker = _key('node-group-picker');
         expect(_key('routing-edit-strategy:34'), findsNothing);
-        expect(_key('routing-edit:31'), findsNothing);
+        // Narrow rows reveal their actions only after expansion.
+        expect(
+          _key('routing-edit:31'),
+          width >= 640 ? findsOneWidget : findsNothing,
+        );
+        expect(_key('routing-edit:32'), findsNothing);
         expect(_reads(fixture), isEmpty);
 
         await _open(tester, 31);

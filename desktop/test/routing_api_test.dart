@@ -24,7 +24,11 @@ void main() {
     });
     final rules = await api.listRules();
     expect(rules.map((rule) => rule.id), [9, 3, 4, 1, 5, 6, 7, 8, 10, 2]);
-    expect(rules.where((rule) => rule.canEdit).map((rule) => rule.id), [3]);
+    expect(rules.where((rule) => rule.canEdit).map((rule) => rule.id), [
+      3,
+      5,
+      6,
+    ]);
     expect(rules.where((rule) => rule.canDelete).map((rule) => rule.id), [
       3,
       4,
@@ -42,6 +46,40 @@ void main() {
     expect(rules[6].outbound, 'future_action');
     expect(rules.last.isFinal, isTrue);
   });
+
+  test(
+    'ordinary rules reject missing strategies and binding changes',
+    () async {
+      final api = RoutingApi((method, path, {query, body}) async {
+        expect(method, 'GET');
+        return [_rule(1), _rule(2, outbound: 'proxy')];
+      });
+      final rules = await api.listRules();
+      for (final type in [
+        ManualRouteType.domain,
+        ManualRouteType.domainSuffix,
+        ManualRouteType.domainKeyword,
+        ManualRouteType.ipCidr,
+      ]) {
+        final proxy = _draft(
+          type: type,
+          values: [
+            type == ManualRouteType.ipCidr ? '192.0.2.0/24' : 'example.org',
+          ],
+          action: ManualRouteAction.proxy,
+        );
+        await expectLater(api.createRule(proxy), throwsArgumentError);
+        await expectLater(
+          api.updateRule(rules.first, proxy),
+          throwsUnsupportedError,
+        );
+      }
+      await expectLater(
+        api.updateRule(rules.last, _draft()),
+        throwsUnsupportedError,
+      );
+    },
+  );
 
   test('uses full JSON bodies and reads before editing or deleting', () async {
     final calls = <String>[];

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/routing_api.dart';
 import 'package:ackwrap_desktop/ui/routing_page.dart';
+import 'package:ackwrap_desktop/ui/source_group_widgets.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,75 @@ void main() {
       expect(output, findsNothing);
     }, density: AckwrapDensity.mobile);
   });
+
+  for (final width in [1440, 390]) {
+    testWidgets('ordinary rule actions and proxy binding at $width px', (
+      tester,
+    ) async {
+      final mobile = width == 390;
+      await _fixture(tester, width, (fixture) async {
+        final values = _key('routing-rule-values');
+        final save = _key('routing-rule-save');
+        await _open(tester, label: '自定义规则');
+        await _enter(tester, _key('routing-rule-name'), '合成后缀规则');
+        await _enter(tester, values, 'example.org');
+        await _choose(tester, 'routing-rule-action', '策略 proxy');
+        if (mobile) await _tap(tester, find.text('sing-box 规则预览'));
+        expect(_preview(tester), [
+          {
+            'domain_suffix': ['example.org'],
+            'action': 'route',
+            'outbound': 'proxy',
+          },
+        ]);
+        await _tap(tester, save);
+        await _wait(
+          tester,
+          _key('reference-strategy-group:7'),
+          'strategy selection',
+        );
+        final enabled = tester.widget<SourceGroupChoice>(
+          _key('reference-strategy-enabled'),
+        );
+        expect(enabled.checked, isTrue);
+        expect(enabled.onChanged, isNull);
+        expect(fixture.writes, isEmpty);
+        await _tap(tester, _key('reference-strategy-group:7'));
+        await _tap(tester, _key('reference-strategy-save'));
+        await _wait(tester, _key('routing-rule:100'), 'saved proxy rule');
+        final body = fixture.writes.single['body'] as Map<String, Object?>;
+        expect(body['outbound'], 'proxy');
+        expect(body['rule_type'], 'domain_suffix');
+        expect(body['strategy'], containsPair('referenced_group_ids', [7]));
+
+        await _editRule(tester, 100);
+        await _choose(tester, 'routing-rule-type', '完整域名');
+        await _enter(tester, values, 'www.example.org');
+        await _tap(tester, save);
+        await _wait(tester, find.text('规则已更新，将自动应用。'), 'edited proxy rule');
+        expect(fixture.rules[100]!['outbound'], 'proxy');
+        expect(fixture.rules[100]!['rule_type'], 'domain');
+        expect(fixture.writes.last['body'], isNot(contains('strategy')));
+
+        await _open(tester, label: '自定义规则');
+        await _enter(tester, _key('routing-rule-name'), '合成绕过规则');
+        await _choose(tester, 'routing-rule-type', '域名关键词');
+        await _choose(tester, 'routing-rule-action', '内核绕过 bypass');
+        await _choose(tester, 'routing-rule-type', 'IP CIDR');
+        await _enter(tester, values, '192.0.2.0/24');
+        if (mobile) await _tap(tester, find.text('sing-box 规则预览'));
+        expect(_preview(tester), [
+          {
+            'ip_cidr': ['192.0.2.0/24'],
+            'action': 'bypass',
+          },
+        ]);
+        await _tap(tester, save);
+        await _wait(tester, _key('routing-rule:101'), 'saved bypass rule');
+        expect(fixture.rules[101]!['outbound'], 'bypass');
+      }, density: mobile ? AckwrapDensity.mobile : AckwrapDensity.compact);
+    });
+  }
 
   for (final width in [1440, 420]) {
     testWidgets('GEO rule form search, create and edit at $width px', (
@@ -607,13 +677,13 @@ Object? _preview(WidgetTester tester) {
 Future<void> _editRule(WidgetTester tester, int id) async {
   final edit = _key('routing-edit:$id');
   if (edit.evaluate().isEmpty) {
-    await _tap(
-      tester,
-      find.descendant(
-        of: _key('routing-rule:$id'),
-        matching: find.byType(AckwrapMobileChevron),
-      ),
+    final row = _key('routing-rule:$id');
+    final expand = find.descendant(
+      of: row,
+      matching: find.byType(AckwrapMobileChevron),
     );
+    await _tap(tester, expand.evaluate().isEmpty ? row : expand);
+    await _wait(tester, edit, 'edit action');
   }
   await _tap(tester, edit);
 }
