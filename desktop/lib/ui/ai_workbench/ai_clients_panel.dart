@@ -832,7 +832,7 @@ extension _CliIntegrations on _AiWorkbenchPageState {
               style: caption?.copyWith(color: isGateway ? t.accent : null),
             ),
           ),
-          _aiSwitch(
+          ackwrapSwitch(
             context,
             key: ValueKey('ai-cli-switch-${status.client.id}'),
             value: isGateway,
@@ -1211,22 +1211,13 @@ extension _CliIntegrations on _AiWorkbenchPageState {
     } on AiClientConflictException catch (e) {
       if (!mounted) return;
       if (e.code == AiClientConflictCode.modifiedExternally) {
-        final force = await _showAiDialog<bool>(
-          context: context,
-          builder: (d) => AlertDialog(
-            title: Text(strings.aiCliRestoreConflictTitle),
-            content: Text(strings.aiCliRestoreConflictBody),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(d, false),
-                child: Text(strings.aiCancel),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(d, true),
-                child: Text(strings.aiCliForceRestore),
-              ),
-            ],
-          ),
+        final force = await _confirmAiAction(
+          context,
+          title: Text(strings.aiCliRestoreConflictTitle),
+          content: Text(strings.aiCliRestoreConflictBody),
+          cancelLabel: strings.aiCancel,
+          confirmLabel: strings.aiCliForceRestore,
+          cancelResult: false,
         );
         if (mounted && force == true) {
           await _integrator.restore(client, force: true);

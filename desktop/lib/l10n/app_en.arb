@@ -5147,5 +5147,30 @@
         "type": "String"
       }
     }
-  }
+  },
+  "geoReady": "Ready",
+  "geoStale": "Update failed, using cache",
+  "geoFailed": "Download failed",
+  "geoQueue": "Queued",
+  "geoPreparing": "Preparing",
+  "geoReferenced": "Referenced categories",
+  "geoSaved": "Rule saved",
+  "geoRefreshTags": "Update referenced categories automatically",
+  "geoCatchUp": "Catch up once on startup",
+  "geoBoth": "Shared schedule",
+  "geoPlanBoth": "Apply to both GeoIP and GeoSite",
+  "geoNext": "Next",
+  "geoLast": "Last",
+  "geoTimeout": "Timed out",
+  "geoMissing": "Category unavailable",
+  "geoInvalid": "Validation failed",
+  "geoStorage": "Write failed",
+  "geoWaitingDb": "Database unavailable",
+  "geoOld": "Cached",
+  "geoErrorShort": "Error",
+  "geoReferences": "References",
+  "geoCount": "Categories",
+  "geoReadFailed": "Geo status unavailable",
+  "geoWaiting": "Pending",
+  "geoNewTags": "New categories only"
 }

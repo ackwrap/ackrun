@@ -7,6 +7,30 @@ import 'tokens.dart';
 
 part 'select.dart';
 
+/// Share decoration across controlled, form-backed and debounced searches.
+/// The caller owns query state and decides when to show the clear action.
+InputDecoration ackwrapSearchDecoration({
+  String? hintText,
+  String? labelText,
+  IconData icon = Icons.search_rounded,
+  double? iconSize,
+  VoidCallback? onClear,
+  Widget clearIcon = const Icon(Icons.close_rounded, size: 18),
+  EdgeInsetsGeometry? contentPadding,
+  Color? fillColor,
+  bool? isDense,
+}) => InputDecoration(
+  labelText: labelText,
+  hintText: hintText,
+  prefixIcon: Icon(icon, size: iconSize),
+  suffixIcon: onClear == null
+      ? null
+      : IconButton(onPressed: onClear, icon: clearIcon),
+  contentPadding: contentPadding,
+  fillColor: fillColor,
+  isDense: isDense,
+);
+
 /// A persistent label that doesn't jump when the field receives focus.
 class AckwrapField extends StatelessWidget {
   const AckwrapField({
@@ -196,4 +220,110 @@ class AckwrapCheckbox extends StatelessWidget {
       children: labelFirst ? children.reversed.toList() : children,
     );
   }
+}
+
+/// The owner decides which items are visible and how a mixed selection toggles.
+class AckwrapTableCheckbox extends StatelessWidget {
+  const AckwrapTableCheckbox({
+    super.key,
+    required this.label,
+    required this.value,
+    this.onChanged,
+    this.caption = false,
+    this.large = false,
+    this.density = AckwrapCheckboxDensity.table,
+  });
+
+  final String label;
+  final bool? value;
+  final ValueChanged<bool?>? onChanged;
+  final bool caption, large;
+  final AckwrapCheckboxDensity density;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final native = density == AckwrapCheckboxDensity.native;
+    final tight = density == AckwrapCheckboxDensity.compact;
+    final control = Checkbox(
+      value: value,
+      tristate: true,
+      onChanged: onChanged,
+      semanticLabel: label,
+      visualDensity: native ? null : VisualDensity.compact,
+      materialTapTargetSize: tight ? t.tapTargets : null,
+      shape: tight
+          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(3))
+          : null,
+    );
+    final box = native
+        ? control
+        : SizedBox.square(
+            dimension: t.controlHeight(large ? 18 : 16),
+            child: Transform.scale(
+              scale: t.compact && !large ? 13 / Checkbox.width : 1,
+              transformHitTests: false,
+              child: control,
+            ),
+          );
+    if (!caption) return box;
+    final row = Row(
+      spacing: 6,
+      children: [
+        box,
+        Flexible(
+          child: ExcludeSemantics(
+            child: GestureDetector(
+              onTap: onChanged == null
+                  ? null
+                  : () => onChanged!(!(value ?? false)),
+              child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+            ),
+          ),
+        ),
+      ],
+    );
+    return tight ? SizedBox(height: t.controlHeight(16), child: row) : row;
+  }
+}
+
+enum AckwrapCheckboxDensity { native, table, compact }
+
+Widget ackwrapSwitch(
+  BuildContext context, {
+  Key? key,
+  Widget? title,
+  required bool value,
+  required ValueChanged<bool>? onChanged,
+}) {
+  final t = AckwrapTokens.of(context);
+  final control = Transform.scale(
+    scale: t.compact ? .76 : 1,
+    alignment: title == null
+        ? Alignment.center
+        : AlignmentDirectional.centerEnd.resolve(Directionality.of(context)),
+    transformHitTests: false,
+    child: Switch(
+      key: title == null ? key : null,
+      value: value,
+      onChanged: onChanged,
+      materialTapTargetSize: t.tapTargets,
+      activeTrackColor: t.buttonPrimary,
+      activeThumbColor: t.buttonText,
+      inactiveTrackColor: t.border,
+      inactiveThumbColor: t.secondary,
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+    ),
+  );
+  if (title == null) return control;
+  return MergeSemantics(
+    key: key,
+    child: ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: title,
+      trailing: control,
+      enabled: onChanged != null,
+      onTap: onChanged == null ? null : () => onChanged(!value),
+    ),
+  );
 }

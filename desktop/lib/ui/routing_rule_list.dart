@@ -7,12 +7,8 @@ class _RoutingSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AckwrapCard(
-    child: Padding(
-      padding: EdgeInsets.all(
-        SystemVpnScope.maybeOf(context) != null ? 12 : 21,
-      ),
-      child: child,
-    ),
+    padding: EdgeInsets.all(SystemVpnScope.maybeOf(context) != null ? 12 : 21),
+    child: child,
   );
 }
 
@@ -177,9 +173,10 @@ class _RuleFilters extends StatelessWidget {
         autocorrect: false,
         enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
-        decoration: InputDecoration(
+        decoration: ackwrapSearchDecoration(
           hintText: strings.searchNameOrMatchingValue,
-          prefixIcon: Icon(Icons.search, size: 16),
+          icon: Icons.search,
+          iconSize: 16,
         ),
       ),
     );

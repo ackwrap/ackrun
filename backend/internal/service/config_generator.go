@@ -2557,6 +2557,11 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 	if err := applyGeneratedGeoSource(s.store, s.paths, ruleSets); err != nil {
 		return nil, err
 	}
+	if core, ok := s.singbox.(*SingboxService); ok && core != nil {
+		if library, ok := core.embeddedCore.(embeddedLibrary); ok && library.ruleContent != nil {
+			library.ruleContent.pinGeoRules(ruleSets)
+		}
+	}
 	route["rules"] = routeRules
 	route["rule_set"] = ruleSets
 

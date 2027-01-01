@@ -425,18 +425,14 @@ class _AiModelPickerDialogState extends State<_AiModelPickerDialog> {
               controller: _search,
               autofocus: true,
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search_rounded),
+              decoration: ackwrapSearchDecoration(
                 hintText: strings.aiPickerSearchHint,
-                suffixIcon: rawQuery.isEmpty
+                onClear: rawQuery.isEmpty
                     ? null
-                    : IconButton(
-                        onPressed: () {
-                          _search.clear();
-                          setState(() {});
-                        },
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                      ),
+                    : () {
+                        _search.clear();
+                        setState(() {});
+                      },
               ),
             ),
             Wrap(

@@ -1046,12 +1046,8 @@ class _DnsExceptions extends StatelessWidget {
               key: const ValueKey('dns-exceptions-table'),
               rowCount: items.length,
               rowKey: (index) => ValueKey(items[index].id),
-              empty: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Text(
-                  strings.noRealIpException,
-                  textAlign: TextAlign.center,
-                ),
+              empty: AckwrapEmptyState.table(
+                message: strings.noRealIpException,
               ),
               columns: [
                 AckwrapMobileColumn(strings.domainName, horizontalPadding: 8),

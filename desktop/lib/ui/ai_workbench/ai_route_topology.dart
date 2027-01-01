@@ -251,7 +251,7 @@ extension _RouteTopologyView on _AiWorkbenchPageState {
                               },
                             ),
                     ),
-                  _aiSwitch(
+                  ackwrapSwitch(
                     context,
                     value: r['enabled'] == true,
                     onChanged: _busy
@@ -1421,7 +1421,7 @@ class _AiIntentRoutingCardState extends State<_AiIntentRoutingCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          _aiSwitch(
+          ackwrapSwitch(
             context,
             key: const ValueKey('ai-intent-enable-switch'),
             value: _enabled,

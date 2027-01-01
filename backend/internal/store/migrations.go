@@ -232,6 +232,8 @@ func (s *Store) migrate() error {
 			updated_at INTEGER NOT NULL
 		)`,
 		`ALTER TABLE geo_assets ADD COLUMN source TEXT NOT NULL DEFAULT 'sagernet'`,
+		`ALTER TABLE geo_assets ADD COLUMN catch_up INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE geo_assets ADD COLUMN sync_rules INTEGER NOT NULL DEFAULT 1`,
 		`CREATE TABLE IF NOT EXISTS proxy_collections (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			name TEXT NOT NULL,
@@ -671,6 +673,8 @@ func isDuplicateColumnMigration(m string) bool {
 	switch m {
 	case `ALTER TABLE subscriptions ADD COLUMN user_agent TEXT NOT NULL DEFAULT 'clash-meta/2.4.0'`,
 		`ALTER TABLE geo_assets ADD COLUMN source TEXT NOT NULL DEFAULT 'sagernet'`,
+		`ALTER TABLE geo_assets ADD COLUMN catch_up INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE geo_assets ADD COLUMN sync_rules INTEGER NOT NULL DEFAULT 1`,
 		`ALTER TABLE subscriptions ADD COLUMN sync_interval_minutes INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE subscriptions ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'off'`,
 		`ALTER TABLE subscriptions ADD COLUMN sync_time TEXT NOT NULL DEFAULT ''`,

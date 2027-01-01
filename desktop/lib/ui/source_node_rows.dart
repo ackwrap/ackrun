@@ -26,67 +26,6 @@ String _nodeUpdated(DesktopNode node) {
 
 enum _NodeView { details, trace, exit }
 
-class _NodeCheckbox extends StatelessWidget {
-  const _NodeCheckbox({
-    required this.caption,
-    required this.checked,
-    required this.onChanged,
-    this.showCaption = false,
-    this.compactCard = false,
-  });
-
-  final String caption;
-  final bool? checked;
-  final ValueChanged<bool?>? onChanged;
-  final bool showCaption, compactCard;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final size = t.controlHeight(compactCard ? 18 : 16);
-    final checkbox = SizedBox(
-      width: size,
-      height: size,
-      child: Transform.scale(
-        scale: t.compact && !compactCard ? 13 / Checkbox.width : 1,
-        transformHitTests: false,
-        child: Checkbox(
-          value: checked,
-          tristate: true,
-          onChanged: onChanged,
-          semanticLabel: caption,
-          materialTapTargetSize: t.tapTargets,
-          visualDensity: VisualDensity.compact,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
-        ),
-      ),
-    );
-    if (!showCaption) return checkbox;
-    return SizedBox(
-      height: t.controlHeight(16),
-      child: Row(
-        spacing: 6,
-        children: [
-          checkbox,
-          Flexible(
-            child: ExcludeSemantics(
-              child: GestureDetector(
-                onTap: onChanged == null
-                    ? null
-                    : () => onChanged!(!(checked ?? false)),
-                child: Text(
-                  caption,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _NodeRow extends StatelessWidget {
   const _NodeRow({
     super.key,
@@ -106,11 +45,12 @@ class _NodeRow extends StatelessWidget {
   final VoidCallback? onEnabled, onPreferred, onProbe;
   final ValueChanged<_NodeView>? onDetails;
 
-  Widget _checkbox({bool card = false}) => _NodeCheckbox(
-    caption: strings.selection2((_nodeName(node)).toString()),
-    checked: selected,
+  Widget _checkbox({bool card = false}) => AckwrapTableCheckbox(
+    density: AckwrapCheckboxDensity.compact,
+    label: strings.selection2((_nodeName(node)).toString()),
+    value: selected,
     onChanged: onSelect,
-    compactCard: card,
+    large: card,
   );
 
   List<(String, Widget)> _fields(BuildContext context) => [
@@ -258,7 +198,7 @@ class _NodeRow extends StatelessWidget {
   );
 }
 
-class _NodeRowAction extends StatefulWidget {
+class _NodeRowAction extends StatelessWidget {
   const _NodeRowAction({
     required this.label,
     required this.icon,
@@ -274,52 +214,20 @@ class _NodeRowAction extends StatefulWidget {
   final VoidCallback? onPressed;
 
   @override
-  State<_NodeRowAction> createState() => _NodeRowActionState();
-}
-
-class _NodeRowActionState extends State<_NodeRowAction> {
-  final _focus = FocusNode();
-
-  @override
-  void dispose() {
-    _focus.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final height = t.controlHeight(widget.compactCard ? 32 : 28);
-    final width = MediaQuery.textScalerOf(context).scale(widget.width);
-    return OutlinedButton(
-      focusNode: _focus,
-      style: ackwrapButtonStyle(context, size: AckwrapButtonSize.row).copyWith(
+    final height = AckwrapTokens.of(context)
+        .controlHeight(compactCard ? 32 : 28);
+    final scaledWidth = MediaQuery.textScalerOf(context).scale(width);
+    return AckwrapActionButton(
+      label: label,
+      tooltip: label,
+      icon: icon,
+      size: AckwrapButtonSize.row,
+      spacing: 5,
+      onPressed: onPressed,
+      style: ButtonStyle(
         fixedSize: WidgetStatePropertyAll(
-          Size(width < height ? height : width, height),
-        ),
-      ),
-      onPressed: widget.onPressed == null
-          ? null
-          : () {
-              _focus.requestFocus();
-              widget.onPressed!();
-            },
-      child: Tooltip(
-        message: widget.label,
-        excludeFromSemantics: true,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 5,
-          children: [
-            Icon(widget.icon, size: 13),
-            Flexible(
-              child: Text(
-                widget.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+          Size(scaledWidth < height ? height : scaledWidth, height),
         ),
       ),
     );
@@ -677,9 +585,10 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                     SizedBox(
                       width: _checkColWidth,
                       child: Center(
-                        child: _NodeCheckbox(
-                          caption: strings.selectCurrentPage,
-                          checked: widget.pageSelection,
+                        child: AckwrapTableCheckbox(
+                          density: AckwrapCheckboxDensity.compact,
+                          label: strings.selectCurrentPage,
+                          value: widget.pageSelection,
                           onChanged: widget.items.isEmpty
                               ? null
                               : widget.onTogglePage,
@@ -806,9 +715,10 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                   SizedBox(
                     width: _checkColWidth,
                     child: Center(
-                      child: _NodeCheckbox(
-                        caption: strings.selection2(name),
-                        checked: isSelected,
+                      child: AckwrapTableCheckbox(
+                        density: AckwrapCheckboxDensity.compact,
+                        label: strings.selection2(name),
+                        value: isSelected,
                         onChanged: widget.onToggleNode == null
                             ? null
                             : (_) => widget.onToggleNode!(node),

@@ -213,13 +213,8 @@ class _McpPreview extends StatefulWidget {
     required this.value,
     required this.format,
     required this.onFormatChanged,
-    required this.localStatus,
-    required this.serviceEnabled,
-    required this.hasIssuedToken,
-    required this.writingLocal,
     required this.canEdit,
-    required this.onInstallLocal,
-    required this.onUninstallLocal,
+    this.localActions,
     required this.showPrompts,
     required this.onCopyPrompt,
   });
@@ -227,13 +222,8 @@ class _McpPreview extends StatefulWidget {
   final String value;
   final McpClientFormat format;
   final ValueChanged<McpClientFormat> onFormatChanged;
-  final McpLocalClientStatus? localStatus;
-  final bool serviceEnabled;
-  final bool hasIssuedToken;
-  final bool writingLocal;
   final bool canEdit;
-  final VoidCallback onInstallLocal;
-  final VoidCallback onUninstallLocal;
+  final Widget? localActions;
   final bool showPrompts;
   final ValueChanged<String> onCopyPrompt;
 
@@ -312,91 +302,14 @@ class _McpPreviewState extends State<_McpPreview> {
                 ),
             ],
           ),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              const inset = 12.0;
-              final measurement = TextPainter(
-                text: TextSpan(text: widget.value, style: codeStyle),
-                textDirection: Directionality.of(context),
-                textScaler: MediaQuery.textScalerOf(context),
-              )..layout();
-              final overflow =
-                  measurement.width > constraints.maxWidth - 2 * inset;
-              measurement.dispose();
-              final code = SingleChildScrollView(
-                controller: _scroll,
-                scrollDirection: Axis.horizontal,
-                padding: EdgeInsets.fromLTRB(
-                  inset,
-                  inset,
-                  inset,
-                  overflow ? inset + 15 : inset,
-                ),
-                child: Text(
-                  widget.value,
-                  key: const ValueKey('mcp-preview'),
-                  style: codeStyle,
-                  softWrap: false,
-                ),
-              );
-              return ClipRRect(
-                key: const ValueKey('mcp-preview-box'),
-                borderRadius: BorderRadius.circular(t.radiusMedium),
-                child: ColoredBox(
-                  color: t.elevated,
-                  child: AckwrapScrollbar(
-                    axis: Axis.horizontal,
-                    controller: _scroll,
-                    thumbColor: t.pageScrollThumb,
-                    child: code,
-                  ),
-                ),
-              );
-            },
+          AckwrapCodeBlock.horizontal(
+            key: const ValueKey('mcp-preview-box'),
+            textKey: const ValueKey('mcp-preview'),
+            code: widget.value,
+            style: codeStyle,
+            controller: _scroll,
           ),
-          if (widget.format.supportsLocalInstall) ...[
-            if (widget.localStatus case final status?)
-              Text(
-                '${status.filePath} · ${status.entryConfigured
-                    ? strings.mcpLocalStatusConfigured
-                    : status.fileExists
-                    ? strings.mcpLocalStatusNotConfigured
-                    : strings.mcpLocalStatusFileMissing}',
-                style: caption,
-              ),
-            if (!widget.hasIssuedToken)
-              Text(strings.mcpInstallNeedIssuedToken, style: caption),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                AckwrapActionButton(
-                  key: const ValueKey('mcp-install-local'),
-                  label: strings.mcpInstallToClient,
-                  icon: Icons.download_done_rounded,
-                  size: AckwrapButtonSize.toolbar,
-                  variant: AckwrapButtonVariant.primary,
-                  onPressed:
-                      widget.canEdit &&
-                          !widget.writingLocal &&
-                          widget.serviceEnabled &&
-                          widget.hasIssuedToken
-                      ? widget.onInstallLocal
-                      : null,
-                ),
-                if (widget.localStatus?.entryConfigured == true)
-                  AckwrapActionButton(
-                    key: const ValueKey('mcp-uninstall-local'),
-                    label: strings.mcpRemoveFromClient,
-                    icon: Icons.delete_outline_rounded,
-                    size: AckwrapButtonSize.toolbar,
-                    onPressed: widget.canEdit && !widget.writingLocal
-                        ? widget.onUninstallLocal
-                        : null,
-                  ),
-              ],
-            ),
-          ],
+          ?widget.localActions,
           if (widget.showPrompts) ...[
             Text(strings.mcpQuickPrompts, style: _settingLabel(context)),
             Wrap(
@@ -425,6 +338,72 @@ class _McpPreviewState extends State<_McpPreview> {
             ),
           ],
         ],
+      ],
+    );
+  }
+}
+
+class _McpLocalActions extends StatelessWidget {
+  const _McpLocalActions({
+    required this.localStatus,
+    required this.serviceEnabled,
+    required this.hasIssuedToken,
+    required this.writingLocal,
+    required this.canEdit,
+    required this.onInstallLocal,
+    required this.onUninstallLocal,
+  });
+  final McpLocalClientStatus? localStatus;
+  final bool serviceEnabled;
+  final bool hasIssuedToken;
+  final bool writingLocal;
+  final bool canEdit;
+  final VoidCallback onInstallLocal;
+  final VoidCallback onUninstallLocal;
+
+  @override
+  Widget build(BuildContext context) {
+    final caption = _settingCaption(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        if (localStatus case final status?)
+          Text(
+            '${status.filePath} · ${status.entryConfigured
+                ? strings.mcpLocalStatusConfigured
+                : status.fileExists
+                ? strings.mcpLocalStatusNotConfigured
+                : strings.mcpLocalStatusFileMissing}',
+            style: caption,
+          ),
+        if (!hasIssuedToken)
+          Text(strings.mcpInstallNeedIssuedToken, style: caption),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            AckwrapActionButton(
+              key: const ValueKey('mcp-install-local'),
+              label: strings.mcpInstallToClient,
+              icon: Icons.download_done_rounded,
+              size: AckwrapButtonSize.toolbar,
+              variant: AckwrapButtonVariant.primary,
+              onPressed:
+                  canEdit && !writingLocal && serviceEnabled && hasIssuedToken
+                  ? onInstallLocal
+                  : null,
+            ),
+            if (localStatus?.entryConfigured == true)
+              AckwrapActionButton(
+                key: const ValueKey('mcp-uninstall-local'),
+                label: strings.mcpRemoveFromClient,
+                icon: Icons.delete_outline_rounded,
+                size: AckwrapButtonSize.toolbar,
+                onPressed: canEdit && !writingLocal ? onUninstallLocal : null,
+              ),
+          ],
+        ),
       ],
     );
   }

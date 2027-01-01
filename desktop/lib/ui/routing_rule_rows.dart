@@ -103,6 +103,7 @@ String _matchSummary(DesktopRouteRule rule) {
 
 class _RoutingTable extends StatelessWidget {
   const _RoutingTable({
+    required this.geo,
     required this.rows,
     required this.message,
     required this.onDetails,
@@ -113,6 +114,16 @@ class _RoutingTable extends StatelessWidget {
     this.onToggle,
     this.onDelete,
   });
+
+  final List<DesktopGeoRuleSet> geo;
+  String _label(DesktopRouteRule rule) {
+    if (!rule.enabled) return strings.disable;
+    final sets = geo.where((r) => r.ruleIds.contains(rule.id));
+    if (sets.any((r) => r.status == 'failed')) return strings.geoErrorShort;
+    if (sets.any((r) => r.status == 'stale')) return strings.geoOld;
+    if (sets.any((r) => r.pending)) return strings.geoPreparing;
+    return strings.enable;
+  }
 
   final List<(int, DesktopRouteRule)> rows;
   final String message;
@@ -230,9 +241,9 @@ class _RoutingTable extends StatelessWidget {
           : strings.enableRule,
       child: AckwrapActionButton(
         key: rule.canEdit ? ValueKey('routing-toggle:${rule.id}') : null,
-        label: rule.enabled ? strings.enable : strings.disable,
+        label: _label(rule),
         size: AckwrapButtonSize.row,
-        variant: rule.enabled
+        variant: rule.enabled && _label(rule) == strings.enable
             ? AckwrapButtonVariant.successAction
             : AckwrapButtonVariant.secondary,
         onPressed: !rule.canEdit || onToggle == null
@@ -378,8 +389,8 @@ class _RoutingTable extends StatelessWidget {
           final (position, rule) = rows[index];
           final status = AckwrapMobileStatusChip(
             key: rule.canEdit ? ValueKey('routing-toggle:${rule.id}') : null,
-            label: rule.enabled ? strings.enable : strings.disable,
-            active: rule.enabled,
+            label: _label(rule),
+            active: rule.enabled && _label(rule) == strings.enable,
             tooltip: !rule.canEdit
                 ? _readOnlyLabel(rule)
                 : (rule.enabled ? strings.disableRule : strings.enableRule),
@@ -522,13 +533,10 @@ class _RoutingEmptyRow extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 32),
-    child: Text(
-      message,
-      textAlign: TextAlign.center,
-      style: Theme.of(context).textTheme.bodySmall,
-    ),
+  Widget build(BuildContext context) => AckwrapEmptyState.table(
+    message: message,
+    verticalPadding: 32,
+    style: Theme.of(context).textTheme.bodySmall,
   );
 }
 
@@ -631,7 +639,13 @@ class _RoutingRuleCard extends StatelessWidget {
 }
 
 class _RuleDetails extends StatelessWidget {
-  const _RuleDetails({required this.rule});
+  const _RuleDetails({
+    required this.rule,
+    required this.geo,
+    required this.onRetry,
+  });
+  final ValueNotifier<List<DesktopGeoRuleSet>> geo;
+  final ValueChanged<DesktopGeoRuleSet> onRetry;
 
   final DesktopRouteRule rule;
 
@@ -689,6 +703,14 @@ class _RuleDetails extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
         children: [
+          if (rule.enabled && rule.manualType?.isGeoOrMixed == true)
+            ValueListenableBuilder(
+              valueListenable: geo,
+              builder: (context, sets, child) => _GeoSetList(
+                sets: sets.where((r) => r.ruleIds.contains(rule.id)).toList(),
+                onRetry: onRetry,
+              ),
+            ),
           AckwrapFormColumns(
             columns: 2,
             minViewportWidth: 768,

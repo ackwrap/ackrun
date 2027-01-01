@@ -123,7 +123,7 @@ func parseEmbeddedRuleSetRef(tag, rawURL string, options option.RemoteRuleSet, l
 		if key == "access_token" && !internal {
 			continue // No HTTP request or token forwarding for legacy managed URLs.
 		}
-		if internal && ref.subscriptionID > 0 && key == "content" && validGeoAssetVersion(values[0]) {
+		if internal && key == "content" && validGeoAssetVersion(values[0]) {
 			ref.contentDigest = values[0]
 			continue
 		}

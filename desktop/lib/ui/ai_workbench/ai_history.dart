@@ -639,18 +639,15 @@ class _AiRequestsState extends State<_AiRequests> {
               key: const ValueKey('ai-history-search'),
               controller: _searchCtrl,
               onChanged: widget.onQueryChanged,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
+              decoration: ackwrapSearchDecoration(
+                icon: Icons.search,
                 hintText: strings.aiFilterRequests,
-                suffixIcon: widget.initialQuery.isEmpty
+                onClear: widget.initialQuery.isEmpty
                     ? null
-                    : IconButton(
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          widget.onQueryChanged?.call('');
-                        },
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                      ),
+                    : () {
+                        _searchCtrl.clear();
+                        widget.onQueryChanged?.call('');
+                      },
               ),
             ),
           if (!widget.loading && rows.isEmpty)

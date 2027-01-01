@@ -22,24 +22,19 @@ class _NetworkHeading extends StatelessWidget {
     spacing: 12,
     runSpacing: 12,
     children: [
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 4,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              isOpenWrt
-                  ? strings.openWrtNetworkAndFirewall
-                  : switch (platform) {
-                      'windows' => strings.windowsNetworkTakeover,
-                      'darwin' => strings.macosNetworkTakeover,
-                      'linux' => strings.linuxNetworkTakeover,
-                      _ => strings.networkTakeover,
-                    },
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-          ),
+      AckwrapSectionHeader(
+        title: Text(
+          isOpenWrt
+              ? strings.openWrtNetworkAndFirewall
+              : switch (platform) {
+                  'windows' => strings.windowsNetworkTakeover,
+                  'darwin' => strings.macosNetworkTakeover,
+                  'linux' => strings.linuxNetworkTakeover,
+                  _ => strings.networkTakeover,
+                },
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        details: [
           Text(
             isOpenWrt
                 ? strings.manageOpenWrtNetwork
@@ -217,16 +212,14 @@ class _NetworkFact extends StatelessWidget {
   final String label, value;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => AckwrapTableField(
+    label,
+    Text(
+      value,
+      style: _settingLabel(context).copyWith(fontWeight: FontWeight.w500),
+    ),
     spacing: 4,
-    children: [
-      Text(label, style: _settingCaption(context)),
-      Text(
-        value,
-        style: _settingLabel(context).copyWith(fontWeight: FontWeight.w500),
-      ),
-    ],
+    labelStyle: _settingCaption(context),
   );
 }
 
@@ -446,19 +439,19 @@ class _NetworkInset extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    return Container(
-      constraints: outlined ? const BoxConstraints(minHeight: 48) : null,
-      decoration: BoxDecoration(
-        color: t.base,
-        borderRadius: BorderRadius.circular(t.radiusLarge),
-        border: outlined ? Border.all(color: t.border) : null,
-      ),
+    final panel = AckwrapInsetPanel(
+      outlined: outlined,
       padding: outlined
-          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+          ? const EdgeInsets.symmetric(horizontal: 13, vertical: 9)
           : const EdgeInsets.all(12),
       child: child,
     );
+    return outlined
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: panel,
+          )
+        : panel;
   }
 }
 

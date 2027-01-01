@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'action.dart';
 import 'flag_text.dart';
 import 'scrollbar.dart';
+import 'theme.dart';
 import 'tokens.dart';
 
 typedef AckwrapTableColumn = (String label, int flex);
@@ -593,8 +594,47 @@ class AckwrapTableCard extends StatelessWidget {
   }
 }
 
+/// Return individual actions so the table and compact card can lay them out
+/// using their existing gaps and wrapping behavior.
+List<Widget> ackwrapRowActions({
+  required String editLabel,
+  required String deleteLabel,
+  required VoidCallback? onEdit,
+  required VoidCallback? onDelete,
+  required bool narrow,
+  Key? editKey,
+}) {
+  final size = narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row;
+  return [
+    AckwrapIconAction(
+      key: editKey,
+      label: editLabel,
+      icon: Icons.edit_outlined,
+      size: size,
+      onPressed: onEdit,
+    ),
+    AckwrapIconAction(
+      label: deleteLabel,
+      icon: Icons.delete_outline_rounded,
+      variant: AckwrapButtonVariant.dangerAction,
+      size: size,
+      onPressed: onDelete,
+    ),
+  ];
+}
+
 class AckwrapTableField extends StatelessWidget {
-  const AckwrapTableField(this.label, this.value, {super.key});
+  const AckwrapTableField(
+    this.label,
+    this.value, {
+    super.key,
+    this.labelStyle,
+    this.spacing,
+    this.singleLine = false,
+  });
+  final TextStyle? labelStyle;
+  final double? spacing;
+  final bool singleLine;
 
   final String label;
   final Widget value;
@@ -604,9 +644,14 @@ class AckwrapTableField extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: t.mobile ? 2 : 4,
+      spacing: spacing ?? (t.mobile ? 2 : 4),
       children: [
-        Text(label, style: TextStyle(fontSize: 10, color: t.tertiary)),
+        Text(
+          label,
+          maxLines: singleLine ? 1 : null,
+          overflow: singleLine ? TextOverflow.ellipsis : null,
+          style: labelStyle ?? TextStyle(fontSize: 10, color: t.tertiary),
+        ),
         value,
       ],
     );
@@ -663,4 +708,27 @@ class _TableHoverState extends State<_TableHover> {
       child: ColoredBox(color: fill, child: widget.builder(fill)),
     );
   }
+}
+
+class AckwrapSectionHeader extends StatelessWidget {
+  const AckwrapSectionHeader({
+    super.key,
+    required this.title,
+    this.details = const [],
+    this.spacing = 4,
+  });
+
+  final Widget title;
+  final List<Widget> details;
+  final double spacing;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: spacing,
+    children: [
+      Semantics(header: true, child: title),
+      ...details,
+    ],
+  );
 }

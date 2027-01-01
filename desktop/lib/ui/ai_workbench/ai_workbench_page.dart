@@ -119,44 +119,34 @@ Future<T?> _showAiDialog<T>({
   },
 );
 
-Widget _aiSwitch(
+Future<bool?> _confirmAiAction(
   BuildContext context, {
-  Key? key,
-  Widget? title,
-  required bool value,
-  required ValueChanged<bool>? onChanged,
-}) {
-  final t = AckwrapTokens.of(context);
-  final control = Transform.scale(
-    scale: t.compact ? .76 : 1,
-    alignment: title == null
-        ? Alignment.center
-        : AlignmentDirectional.centerEnd.resolve(Directionality.of(context)),
-    transformHitTests: false,
-    child: Switch(
-      key: title == null ? key : null,
-      value: value,
-      onChanged: onChanged,
-      materialTapTargetSize: t.tapTargets,
-      activeTrackColor: t.buttonPrimary,
-      activeThumbColor: t.buttonText,
-      inactiveTrackColor: t.border,
-      inactiveThumbColor: t.secondary,
-      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
-    ),
-  );
-  if (title == null) return control;
-  return MergeSemantics(
-    key: key,
-    child: ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: title,
-      trailing: control,
-      enabled: onChanged != null,
-      onTap: onChanged == null ? null : () => onChanged(!value),
-    ),
-  );
-}
+  required Widget title,
+  required Widget content,
+  required String cancelLabel,
+  required String confirmLabel,
+  bool? cancelResult,
+  bool scrollable = false,
+  Key? confirmKey,
+}) => _showAiDialog<bool>(
+  context: context,
+  builder: (dialog) => AlertDialog(
+    title: title,
+    scrollable: scrollable,
+    content: content,
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(dialog, cancelResult),
+        child: Text(cancelLabel),
+      ),
+      FilledButton(
+        key: confirmKey,
+        onPressed: () => Navigator.pop(dialog, true),
+        child: Text(confirmLabel),
+      ),
+    ],
+  ),
+);
 
 Widget _aiSelect({
   Key? key,
@@ -1106,30 +1096,21 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         : strings.aiCliStopDependentWarning(
             dependent.map((c) => c.displayName).join(', '),
           );
-    final yes = await _showAiDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(strings.aiStop),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 10,
-          children: [
-            Text(strings.aiConfirm),
-            if (warning != null) AckwrapNotice(message: warning, isError: true),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d, false),
-            child: Text(strings.aiCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(d, true),
-            child: Text(strings.aiStop),
-          ),
+    final yes = await _confirmAiAction(
+      context,
+      title: Text(strings.aiStop),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Text(strings.aiConfirm),
+          if (warning != null) AckwrapNotice(message: warning, isError: true),
         ],
       ),
+      cancelLabel: strings.aiCancel,
+      confirmLabel: strings.aiStop,
+      cancelResult: false,
     );
     if (mounted && yes == true) await _send(ManagementRoute.postAiStop);
   }
@@ -1607,28 +1588,22 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
             border: Border.all(color: t.line),
             borderRadius: BorderRadius.circular(t.radiusSmall),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: AckwrapTableField(
+            label,
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: highlight ? t.accent : t.text,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
             spacing: 3,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: t.tertiary),
-              ),
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: highlight ? t.accent : t.text,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
+            singleLine: true,
+            labelStyle: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: t.tertiary),
           ),
         );
 
@@ -1707,13 +1682,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                     ),
                   ],
                 ),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: LinearProgressIndicator(
-                    minHeight: 4,
-                    value: share,
-                    backgroundColor: t.card,
-                  ),
+                AckwrapProgressBar(
+                  height: 4,
+                  value: share,
+                  backgroundColor: t.card,
                 ),
               ],
             ),
@@ -2006,8 +1978,7 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
                 Expanded(
                   child: TextField(
                     onChanged: (v) => setState(() => _modelSearch = v),
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search_rounded),
+                    decoration: ackwrapSearchDecoration(
                       hintText: strings.aiModelSearch,
                     ),
                   ),
@@ -2224,12 +2195,10 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
 
 Widget _tag(BuildContext context, String label, {bool active = false}) {
   final t = AckwrapTokens.of(context);
-  return Container(
+  return AckwrapBadge(
+    color: active ? t.successWash : t.panelInset(context),
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    decoration: BoxDecoration(
-      color: active ? t.successWash : t.panelInset(context),
-      borderRadius: BorderRadius.circular(16),
-    ),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     child: Text(
       label,
       style: Theme.of(context).textTheme.bodySmall

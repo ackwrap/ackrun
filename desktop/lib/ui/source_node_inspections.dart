@@ -149,17 +149,20 @@ class _SourceNodeSharesState extends State<SourceNodeShares> {
       ],
     ),
     actions: [
-      _InspectionButton(
-        strings.close,
+      AckwrapActionButton(
+        usePlatformIcon: true,
+        label: strings.close,
         onPressed: () => Navigator.of(context).pop(),
       ),
-      _InspectionButton(
-        strings.regenerate,
+      AckwrapActionButton(
+        usePlatformIcon: true,
+        label: strings.regenerate,
         icon: Icons.refresh,
         onPressed: _loading || _copying ? null : _load,
       ),
-      _InspectionButton(
-        _copied
+      AckwrapActionButton(
+        usePlatformIcon: true,
+        label: _copied
             ? strings.copyed
             : _failures.isEmpty
             ? strings.copyAllLinks
@@ -381,8 +384,11 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
                           ? strings.backendEmbeddedCoreWillBeAccessed
                           : strings.currentConnectionDoesNotSupportExport),
                 ),
-                _InspectionButton(
-                  _failure == null ? strings.startTesting : strings.recheck2,
+                AckwrapActionButton(
+                  usePlatformIcon: true,
+                  label: _failure == null
+                      ? strings.startTesting
+                      : strings.recheck2,
                   icon: Icons.refresh,
                   onPressed: _usable ? _check : null,
                 ),
@@ -460,13 +466,15 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
       content: content,
       actions: [
         if (result != null)
-          _InspectionButton(
-            strings.recheck2,
+          AckwrapActionButton(
+            usePlatformIcon: true,
+            label: strings.recheck2,
             icon: Icons.refresh,
             onPressed: _geoRunning ? null : _check,
           ),
-        _InspectionButton(
-          strings.close,
+        AckwrapActionButton(
+          usePlatformIcon: true,
+          label: strings.close,
           onPressed: () => Navigator.of(context).pop(),
         ),
       ],
@@ -480,8 +488,9 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
       if (_geo) unawaited(_loadProviders());
     }
 
-    final query = _InspectionButton(
-      _geoRunning ? strings.queries : strings.queryAttribution,
+    final query = AckwrapActionButton(
+      usePlatformIcon: true,
+      label: _geoRunning ? strings.queries : strings.queryAttribution,
       onPressed: _geoRunning || _provider == null
           ? null
           : () => _check(geo: true),
@@ -677,26 +686,6 @@ class _ExitSummary extends StatelessWidget {
   }
 }
 
-class _InspectionButton extends StatelessWidget {
-  const _InspectionButton(this.text, {this.icon, required this.onPressed});
-  final String text;
-  final IconData? icon;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = ackwrapButtonStyle(context, size: AckwrapButtonSize.action);
-    return icon == null
-        ? OutlinedButton(style: style, onPressed: onPressed, child: Text(text))
-        : OutlinedButton.icon(
-            style: style,
-            onPressed: onPressed,
-            icon: Icon(icon, size: 13),
-            label: Text(text),
-          );
-  }
-}
-
 class _InspectionBox extends StatelessWidget {
   const _InspectionBox({
     required this.child,
@@ -717,14 +706,7 @@ class _InspectionBox extends StatelessWidget {
         : success
         ? t.success
         : null;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tone?.withValues(alpha: .12) ?? t.base,
-        borderRadius: BorderRadius.circular(t.radiusLarge),
-        border: Border.all(color: tone?.withValues(alpha: .35) ?? t.border),
-      ),
-      child: Padding(padding: const EdgeInsets.all(13), child: child),
-    );
+    return AckwrapInsetPanel(tone: tone, child: child);
   }
 }
 

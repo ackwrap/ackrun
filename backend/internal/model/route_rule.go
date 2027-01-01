@@ -110,27 +110,45 @@ type SingboxRuleSetSource struct {
 	Rules   []map[string]any `json:"rules"`
 }
 
+// GeoRuleSetStatus contains only data needed to display a referenced category.
+type GeoRuleSetStatus struct {
+	Tag        string  `json:"tag"`
+	RuleIDs    []int64 `json:"rule_ids"`
+	References int     `json:"references"`
+	Status     string  `json:"status"`
+	Progress   int     `json:"progress,omitempty"`
+	UpdatedAt  int64   `json:"updated_at,omitempty"`
+	Error      string  `json:"error,omitempty"`
+}
+
 type GeoAsset struct {
-	ID              int64  `json:"id"`
-	Name            string `json:"name"`
-	Type            string `json:"type"`
-	Source          string `json:"source"`
-	URL             string `json:"url"`
-	UseProxy        bool   `json:"use_proxy"`
-	SyncMode        string `json:"sync_mode"`
-	SyncTime        string `json:"sync_time"`
-	SyncWeekday     int    `json:"sync_weekday"`
-	SyncStatus      string `json:"sync_status"`
-	SyncError       string `json:"sync_error"`
-	LastSyncAt      int64  `json:"last_sync_at"`
-	LocalPath       string `json:"local_path"`
-	Available       bool   `json:"available"`
-	CachedUpdatedAt int64  `json:"cached_updated_at"`
-	CreatedAt       int64  `json:"created_at"`
-	UpdatedAt       int64  `json:"updated_at"`
+	CatchUp         bool               `json:"catch_up"`
+	SyncRules       bool               `json:"sync_rules"`
+	NextSyncAt      int64              `json:"next_sync_at,omitempty"`
+	RuleSets        []GeoRuleSetStatus `json:"rule_sets,omitempty"`
+	ID              int64              `json:"id"`
+	Name            string             `json:"name"`
+	Type            string             `json:"type"`
+	Source          string             `json:"source"`
+	URL             string             `json:"url"`
+	UseProxy        bool               `json:"use_proxy"`
+	SyncMode        string             `json:"sync_mode"`
+	SyncTime        string             `json:"sync_time"`
+	SyncWeekday     int                `json:"sync_weekday"`
+	SyncStatus      string             `json:"sync_status"`
+	SyncError       string             `json:"sync_error"`
+	LastSyncAt      int64              `json:"last_sync_at"`
+	LocalPath       string             `json:"local_path"`
+	Available       bool               `json:"available"`
+	CachedUpdatedAt int64              `json:"cached_updated_at"`
+	CreatedAt       int64              `json:"created_at"`
+	UpdatedAt       int64              `json:"updated_at"`
 }
 
 type GeoAssetRequest struct {
+	ApplyToAll  bool   `json:"apply_to_all,omitempty"`
+	CatchUp     *bool  `json:"catch_up,omitempty"`
+	SyncRules   *bool  `json:"sync_rules,omitempty"`
 	URL         string `json:"url,omitempty"`
 	UseProxy    bool   `json:"use_proxy"`
 	SyncMode    string `json:"sync_mode"`

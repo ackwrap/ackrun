@@ -352,33 +352,28 @@ class _FilterRuleRow extends StatelessWidget {
   final SourceFilterRule rule;
   final VoidCallback? onToggle, onEdit, onDelete;
 
-  Widget _button(BuildContext context, String label, VoidCallback? onPressed) =>
-      OutlinedButton(
-        style: ackwrapButtonStyle(context, size: AckwrapButtonSize.table),
-        onPressed: onPressed,
-        child: Text(label),
-      );
-
-  Widget _status(BuildContext context) => Align(
-    alignment: AlignmentDirectional.centerStart,
-    child: _button(
-      context,
-      rule.enabled ? strings.enable : strings.disable,
-      onToggle,
-    ),
+  Widget _button(String label, VoidCallback? onPressed) => AckwrapActionButton(
+    label: label,
+    size: AckwrapButtonSize.table,
+    onPressed: onPressed,
   );
 
-  List<Widget> _actions(BuildContext context) => [
-    _button(context, strings.edit, onEdit),
-    _button(context, strings.delete, onDelete),
+  Widget _status() => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: _button(rule.enabled ? strings.enable : strings.disable, onToggle),
+  );
+
+  List<Widget> _actions() => [
+    _button(strings.edit, onEdit),
+    _button(strings.delete, onDelete),
   ];
 
   List<Widget> cells(BuildContext context) => [
     AckwrapTableText(title),
     Text(rule.target.label),
     Text(strings.hidden),
-    _status(context),
-    Wrap(spacing: 8, runSpacing: 8, children: _actions(context)),
+    _status(),
+    Wrap(spacing: 8, runSpacing: 8, children: _actions()),
   ];
 
   @override
@@ -387,8 +382,8 @@ class _FilterRuleRow extends StatelessWidget {
     fields: [
       AckwrapTableField(strings.targetField, Text(rule.target.label)),
       AckwrapTableField(strings.regular, Text(strings.hidden)),
-      AckwrapTableField(strings.status, _status(context)),
+      AckwrapTableField(strings.status, _status()),
     ],
-    actions: _actions(context),
+    actions: _actions(),
   );
 }

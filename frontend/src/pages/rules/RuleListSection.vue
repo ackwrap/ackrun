@@ -16,10 +16,16 @@ import {
 import AdaptiveActionBar from "@/components/ui/AdaptiveActionBar.vue";
 import { vSpotlight } from "@/directives/spotlight";
 import FlagText from "@/components/ui/FlagText.vue";
-import type { RouteRule, RouteRuleSubscription } from "@/services/types";
+import type {
+  GeoRuleSet,
+  RouteRule,
+  RouteRuleSubscription,
+} from "@/services/types";
+import { pendingSet } from "./geoRuleSets";
 import { splitDeviceRuleValues } from "./deviceRulePreview";
 import { useRuleSort } from "./useRuleSort";
 const props = defineProps<{
+  geoSets: GeoRuleSet[];
   rules: RouteRule[];
   subscriptions: RouteRuleSubscription[];
   sorting: boolean;
@@ -103,6 +109,17 @@ function valueLabel(rule: RouteRule) {
   ].join(" · ");
 }
 
+function geoState(r: RouteRule) {
+  if (!r.enabled) return "";
+  const sets = props.geoSets.filter((s) => s.rule_ids?.includes(r.id));
+  return sets.some((s) => s.status === "failed")
+    ? translate("异常")
+    : sets.some((s) => s.status === "stale")
+      ? translate("旧版")
+      : sets.some(pendingSet)
+        ? translate("准备中")
+        : "";
+}
 function statusToggleTitle(rule: RouteRule) {
   if (isAdBlock(rule)) return translate("系统广告拦截规则为只读，不能切换状态");
   if (isFinalStrategy(rule))
@@ -289,14 +306,21 @@ function actionLabel(rule: RouteRule) {
             <td class="aw-mobile-status">
               <button
                 class="aw-action-button"
-                :class="r.enabled ? 'aw-action-success' : 'aw-action-neutral'"
+                :class="
+                  r.enabled && !geoState(r)
+                    ? 'aw-action-success'
+                    : 'aw-action-neutral'
+                "
                 :disabled="
                   sorting || saving || isAdBlock(r) || isFinalStrategy(r)
                 "
                 :title="statusToggleTitle(r)"
                 @click="$emit('toggle', r)"
               >
-                {{ r.enabled ? translate("启用") : translate("停用") }}
+                {{
+                  geoState(r) ||
+                  (r.enabled ? translate("启用") : translate("停用"))
+                }}
               </button>
             </td>
             <td class="aw-mobile-actions">

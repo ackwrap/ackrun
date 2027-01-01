@@ -613,8 +613,8 @@ class _SshHostsPageState extends State<SshHostsPage> {
               key: const ValueKey('ssh-host-search'),
               controller: _search,
               onChanged: (_) => setState(_selectedHosts.clear),
-              decoration: InputDecoration(
-                prefixIcon: Icon(Icons.search_rounded, size: 16),
+              decoration: ackwrapSearchDecoration(
+                iconSize: 16,
                 hintText: strings.searchByNameGroupOrLabel,
               ),
             ),

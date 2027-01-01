@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'feedback.dart';
 import 'flag_text.dart';
 import 'tokens.dart';
 
@@ -463,23 +464,18 @@ class AckwrapMobilePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: fill ?? (highlight ? t.buttonPrimary : t.buttonFill),
-        shape: const StadiumBorder(),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 10,
-            height: 1.25,
-            fontWeight: FontWeight.w600,
-            color: color ?? (highlight ? t.buttonText : t.secondary),
-          ),
+    return AckwrapBadge(
+      color: fill ?? (highlight ? t.buttonPrimary : t.buttonFill),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 10,
+          height: 1.25,
+          fontWeight: FontWeight.w600,
+          color: color ?? (highlight ? t.buttonText : t.secondary),
         ),
       ),
     );

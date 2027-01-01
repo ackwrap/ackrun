@@ -1140,6 +1140,8 @@ void main() {
           .first;
       final box = tester.widget<DecoratedBox>(surface);
       expect((box.decoration as BoxDecoration).color!.a, lessThan(1));
+      expect(keyed(key), findsNothing);
+      await tap('geo-query:$id');
       expectGlassField(key);
     }
     tester.view.physicalSize = const Size(1180, 820);

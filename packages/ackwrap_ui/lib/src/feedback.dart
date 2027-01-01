@@ -63,6 +63,27 @@ class AckwrapNotice extends StatelessWidget {
   }
 }
 
+class AckwrapBadge extends StatelessWidget {
+  const AckwrapBadge({
+    super.key,
+    required this.child,
+    required this.color,
+    this.padding = const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    this.shape = const StadiumBorder(),
+  });
+
+  final Widget child;
+  final Color color;
+  final EdgeInsetsGeometry padding;
+  final ShapeBorder shape;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: ShapeDecoration(color: color, shape: shape),
+    child: Padding(padding: padding, child: child),
+  );
+}
+
 class AckwrapStatusPill extends StatelessWidget {
   const AckwrapStatusPill({
     super.key,
@@ -86,31 +107,26 @@ class AckwrapStatusPill extends StatelessWidget {
       (_, true) => (t.success.withValues(alpha: t.dark ? .12 : .10), t.success),
       _ => (t.inset, t.secondary),
     };
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 12, color: color),
-              const SizedBox(width: 5),
-            ],
-            Flexible(
-              child: Text(
-                label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w600,
-                ),
+    return AckwrapBadge(
+      color: fill,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: color),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: color,
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -123,6 +139,19 @@ class AckwrapEmptyState extends StatelessWidget {
     this.icon = Icons.info_outline,
     this.loading = false,
   });
+
+  /// Table rows share the parent's scrollable.
+  static Widget table({
+    required String message,
+    double verticalPadding = 20,
+    TextStyle? style,
+    bool center = false,
+  }) => Padding(
+    padding: EdgeInsets.symmetric(vertical: verticalPadding),
+    child: center
+        ? Center(child: Text(message, style: style))
+        : Text(message, style: style, textAlign: TextAlign.center),
+  );
 
   final String message;
   final IconData icon;
@@ -152,4 +181,27 @@ class AckwrapEmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A bounded share of a total. Operation progress remains an overlay.
+class AckwrapProgressBar extends StatelessWidget {
+  const AckwrapProgressBar({
+    super.key,
+    required this.value,
+    required this.backgroundColor,
+    this.height = 5,
+  });
+
+  final double value, height;
+  final Color backgroundColor;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(999),
+    child: LinearProgressIndicator(
+      minHeight: height,
+      value: value.clamp(0.0, 1.0),
+      backgroundColor: backgroundColor,
+    ),
+  );
 }

@@ -267,12 +267,14 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
             },
     );
     final action = _trace != null
-        ? _InspectionButton(
-            strings.stopTracing,
+        ? AckwrapActionButton(
+            usePlatformIcon: true,
+            label: strings.stopTracing,
             onPressed: _starting || _canceling ? null : _stop,
           )
-        : _InspectionButton(
-            _terminal != null ? strings.retrace : strings.startTracking,
+        : AckwrapActionButton(
+            usePlatformIcon: true,
+            label: _terminal != null ? strings.retrace : strings.startTracking,
             icon: Icons.refresh,
             onPressed: _connected && _supported ? _start : null,
           );
@@ -385,9 +387,10 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                 ],
                 rowCount: hops.length,
                 rowKey: (index) => ValueKey(hops[index].ttl),
-                empty: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 28),
-                  child: Center(child: Text(strings.thereSNoTrace)),
+                empty: AckwrapEmptyState.table(
+                  message: strings.thereSNoTrace,
+                  verticalPadding: 28,
+                  center: true,
                 ),
                 cells: (_, index, scope) {
                   final hop = hops[index];
@@ -498,9 +501,10 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                     ],
                     actions: const [],
                   ),
-                  empty: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 40),
-                    child: Center(child: Text(strings.thereSNoTrace)),
+                  empty: AckwrapEmptyState.table(
+                    message: strings.thereSNoTrace,
+                    verticalPadding: 40,
+                    center: true,
                   ),
                 ),
               ),

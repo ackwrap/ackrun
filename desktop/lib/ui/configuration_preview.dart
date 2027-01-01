@@ -565,20 +565,16 @@ class _ConfigCodePreview extends StatelessWidget {
         color: Colors.black.withValues(alpha: t.dark ? .30 : .06),
         border: Border.all(color: t.cardBorder),
       ),
-      child: SingleChildScrollView(
-        primary: false,
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          code,
-          style: TextStyle(
-            fontFamily: Theme.of(context).platform == TargetPlatform.windows
-                ? 'Consolas'
-                : 'monospace',
-            fontSize: 12,
-            height: 5 / 3,
-            letterSpacing: 0,
-            color: t.text,
-          ),
+      child: AckwrapCodeBlock(
+        code: code,
+        style: TextStyle(
+          fontFamily: Theme.of(context).platform == TargetPlatform.windows
+              ? 'Consolas'
+              : 'monospace',
+          fontSize: 12,
+          height: 5 / 3,
+          letterSpacing: 0,
+          color: t.text,
         ),
       ),
     );

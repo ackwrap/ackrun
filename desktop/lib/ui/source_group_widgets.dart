@@ -15,9 +15,7 @@ String groupSubscriptionLabel(
       .join('、');
 }
 
-/// Requests focus before opening a route so mouse and keyboard both have a
-/// deterministic return target.
-class SourceGroupButton extends StatefulWidget {
+class SourceGroupButton extends StatelessWidget {
   const SourceGroupButton(
     this.label, {
     super.key,
@@ -35,112 +33,24 @@ class SourceGroupButton extends StatefulWidget {
   final bool autofocus, danger;
 
   @override
-  State<SourceGroupButton> createState() => _SourceGroupButtonState();
-}
-
-class _SourceGroupButtonState extends State<SourceGroupButton> {
-  final _focus = FocusNode();
-
-  @override
-  void dispose() {
-    _focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final icon = widget.icon;
-    return OutlinedButton(
-      focusNode: _focus,
-      autofocus: widget.autofocus,
-      onPressed: widget.onPressed == null
-          ? null
-          : () {
-              _focus.requestFocus();
-              widget.onPressed!();
-            },
-      style:
-          ackwrapButtonStyle(
-            context,
-            size: AckwrapButtonSize.action,
-            variant: widget.danger
-                ? AckwrapButtonVariant.dangerAction
-                : AckwrapButtonVariant.secondary,
-          ).copyWith(
-            minimumSize: WidgetStatePropertyAll(
-              Size(widget.width, t.controlHeight(32)),
-            ),
-            padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(
-                horizontal: widget.width == 64 ? 9 : 10,
-                vertical: 4,
-              ),
-            ),
-          ),
-      child: icon == null
-          ? Text(widget.label)
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
-              children: [
-                Icon(icon, size: 14),
-                Flexible(child: Text(widget.label)),
-              ],
-            ),
-    );
-  }
-}
-
-class SourceGroupCheck extends StatelessWidget {
-  const SourceGroupCheck({
-    super.key,
-    required this.label,
-    required this.value,
-    this.onChanged,
-    this.caption = false,
-    this.large = false,
-  });
-
-  final String label;
-  final bool? value;
-  final VoidCallback? onChanged;
-  final bool caption, large;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final size = t.controlHeight(large ? 18 : 16);
-    final checkbox = SizedBox.square(
-      dimension: size,
-      child: Transform.scale(
-        scale: t.compact && !large ? 13 / Checkbox.width : 1,
-        transformHitTests: false,
-        child: Checkbox(
-          value: value,
-          tristate: true,
-          semanticLabel: label,
-          onChanged: onChanged == null ? null : (_) => onChanged!(),
-          visualDensity: VisualDensity.compact,
-        ),
+  Widget build(BuildContext context) => AckwrapActionButton(
+    label: label,
+    icon: icon,
+    iconSize: 14,
+    autofocus: autofocus,
+    onPressed: onPressed,
+    variant: danger
+        ? AckwrapButtonVariant.dangerAction
+        : AckwrapButtonVariant.secondary,
+    style: ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(
+        Size(width, AckwrapTokens.of(context).controlHeight(32)),
       ),
-    );
-    if (!caption) return checkbox;
-    return Row(
-      spacing: 6,
-      children: [
-        checkbox,
-        Flexible(
-          child: ExcludeSemantics(
-            child: GestureDetector(
-              onTap: onChanged,
-              child: Text(label, style: Theme.of(context).textTheme.bodySmall),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+      padding: WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: width == 64 ? 9 : 10, vertical: 4),
+      ),
+    ),
+  );
 }
 
 class SourceGroupChoice extends StatelessWidget {

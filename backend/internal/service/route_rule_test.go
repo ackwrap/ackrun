@@ -922,6 +922,21 @@ func TestGeoRuleBackgroundDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("geosite-example") // No core or preview requested it.
+	assets, err := svc.ListGeoAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var syncing bool
+	for _, a := range assets {
+		for _, r := range a.RuleSets {
+			if r.Tag == "geosite-example" && len(r.RuleIDs) == 1 && r.RuleIDs[0] == rule.ID && r.Status == "syncing" && r.Progress < 0 {
+				syncing = true
+			}
+		}
+	}
+	if !syncing {
+		t.Error("save must expose pending category before the response has a length")
+	}
 	close(release)
 	if got, _, err := svc.GeneratedGeoRuleSetContent("geosite-example"); err != nil || !bytes.Equal(got, payload) {
 		t.Fatal("core could not reuse the background download", err)
@@ -933,6 +948,169 @@ func TestGeoRuleBackgroundDownload(t *testing.T) {
 	wait("geoip-cn")
 	if _, _, err := svc.GeneratedGeoRuleSetContent("geoip-cn"); err != nil || len(requests) != 0 {
 		t.Fatal("duplicate rule download", err)
+	}
+}
+
+func TestGeoRuleStateAndRetry(t *testing.T) {
+	svc, db := geoSourceTestService(t)
+	responses := make(chan []byte, 5)
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case payload := <-responses:
+			_, _ = w.Write(payload)
+		default:
+			t.Error("unexpected download")
+			_, _ = w.Write([]byte("unexpected"))
+		}
+	}))
+	defer mirror.Close()
+	if err := db.SetUpdateSettings(&model.UpdateSettings{Acceleration: "custom", CustomMirrorURL: mirror.URL}); err != nil {
+		t.Fatal(err)
+	}
+	responses <- []byte("invalid")
+	svc.StartScheduler()
+	defer svc.StopScheduler()
+	rule, err := svc.Create(&model.RouteRuleRequest{Name: "fixture", Enabled: true, RuleType: "geosite", Values: []string{"example"}, Outbound: "direct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := func(want string) int64 {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			assets, err := svc.ListGeoAssets()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, a := range assets {
+				if a.Type != "geosite" || len(a.RuleSets) != 1 {
+					continue
+				}
+				r := a.RuleSets[0]
+				if r.Tag == "geosite-example" && r.Status == want {
+					if len(r.RuleIDs) != 1 || r.RuleIDs[0] != rule.ID || r.References != 1 {
+						t.Fatalf("wrong reference: %+v", r)
+					}
+					if (want == "ready") != (r.Error == "") || (want != "failed") != (r.UpdatedAt > 0) {
+						t.Fatalf("bad category result: %+v", r)
+					}
+					return a.ID
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("missing status %s", want)
+		return 0
+	}
+	id := status("failed")
+	if _, err := svc.SyncGeoRule(id, "geosite-unreferenced"); err == nil {
+		t.Fatal("unreferenced category accepted")
+	}
+	refresh := func(content []byte, want string) string {
+		responses <- content
+		if _, err := svc.SyncGeoRule(id, "geosite-example"); err != nil {
+			t.Fatal(err)
+		}
+		status(want)
+		sets := []map[string]any{{"tag": "geosite-example", "url": embeddedRuleSetBaseURL + generatedGeoContentPath + "geosite-example/content"}}
+		svc.pinGeoRules(sets)
+		url := sets[0]["url"].(string)
+		if !strings.Contains(url, "?content=") {
+			t.Fatal("core URL not versioned")
+		}
+		return url
+	}
+	old := refresh(testBinaryRuleSet(t, 1), "ready")
+	if refresh([]byte("invalid"), "stale") != old {
+		t.Fatal("bad refresh discarded valid cache")
+	}
+	if refresh(testBinaryRuleSet(t, 2), "ready") == old {
+		t.Fatal("changed contents did not invalidate the core cache")
+	}
+	// The scheduled path refreshes a referenced category even with a fresh cache.
+	responses <- geoTestSiteDAT()
+	responses <- testBinaryRuleSet(t, 1)
+	svc.syncGeoAndRules(id, false)
+	status("ready")
+	if len(responses) != 0 {
+		t.Fatal("schedule did not refresh the referenced category")
+	}
+	off := false
+	if _, err := svc.UpdateGeoAsset(id, &model.GeoAssetRequest{SyncMode: "daily", SyncTime: "03:40:00", SyncRules: &off}); err != nil {
+		t.Fatal(err)
+	}
+	responses <- geoTestSiteDAT()
+	svc.syncGeoAndRules(id, false)
+	status("ready")
+	if len(responses) != 0 {
+		t.Fatal("database sync skipped when category refresh was off")
+	}
+	if _, err := svc.UpdateGeoAsset(id, &model.GeoAssetRequest{SyncMode: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	svc.syncGeoAndRules(id, false) // No response queued, any request would fail the test.
+
+	if _, err := svc.Delete(rule.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SyncGeoRule(id, "geosite-example"); err == nil {
+		t.Fatal("deleted reference still offered for retry")
+	}
+}
+
+func TestGeoUpdatePlanAndMissedRun(t *testing.T) {
+	svc, db := geoSourceTestService(t)
+	defer svc.StopScheduler()
+	assets, err := svc.ListGeoAssets()
+	if err != nil || len(assets) != 2 {
+		t.Fatal("missing Geo settings", err)
+	}
+	for _, a := range assets {
+		if !a.SyncRules || !a.CatchUp || a.NextSyncAt == 0 {
+			t.Fatal("missing category schedule defaults")
+		}
+	}
+	second := assets[1]
+	_, err = db.UpdateGeoAsset(second.ID, &model.GeoAssetRequest{SyncMode: "off", UseProxy: !assets[0].UseProxy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	req := &model.GeoAssetRequest{SyncMode: "daily", SyncTime: "09:30:17", UseProxy: !assets[0].UseProxy, ApplyToAll: true, SyncRules: &off, CatchUp: &off}
+	if _, err := svc.UpdateGeoAsset(assets[0].ID, req); err != nil {
+		t.Fatal(err)
+	}
+	shared, err := svc.ListGeoAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, a := range shared {
+		if a.CatchUp || a.SyncRules || a.SyncTime != req.SyncTime || a.URL != assets[i].URL || time.UnixMilli(a.NextSyncAt).Second() != 17 {
+			t.Fatal("shared settings not applied atomically")
+		}
+	}
+	if shared[1].UseProxy == shared[0].UseProxy {
+		t.Fatal("overwrote individual proxy choice")
+	}
+	if _, err := svc.UpdateGeoAsset(assets[0].ID, &model.GeoAssetRequest{SyncMode: "off", UseProxy: assets[0].UseProxy}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := svc.ListGeoAssets()
+	if got[0].NextSyncAt != 0 || got[0].SyncRules || got[0].CatchUp || got[1].SyncMode != "daily" {
+		t.Fatal("legacy client reset flags or changed other schedule")
+	}
+	now := time.Date(2026, 1, 3, 10, 0, 0, 0, time.UTC)
+	a := model.GeoAsset{CreatedAt: now.Add(-48 * time.Hour).UnixMilli(), SyncTime: req.SyncTime, SyncMode: "daily"}
+	if missedGeoUpdate(a, now, time.UTC) {
+		t.Fatal("catch-up disabled")
+	}
+	a.CatchUp = true
+	if !missedGeoUpdate(a, now, time.UTC) {
+		t.Fatal("missed updates not detected")
+	}
+	a.LastSyncAt = now.Add(-time.Minute).UnixMilli()
+	if missedGeoUpdate(a, now, time.UTC) {
+		t.Fatal("duplicate catch-up")
 	}
 }
 

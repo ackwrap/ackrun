@@ -353,7 +353,11 @@ func (svc *DNSService) rejectFakeIPServerReference(tag string) error {
 func (svc *DNSService) DeleteDNSRule(id int64) error {
 	releaseConfigUpdate := svc.store.HoldConfigUpdate()
 	defer releaseConfigUpdate()
-	return svc.store.DeleteDNSRule(id)
+	err := svc.store.DeleteDNSRule(id)
+	if err == nil && svc.geoRules != nil {
+		svc.geoRules.ScheduleGeoRules()
+	}
+	return err
 }
 
 func (svc *DNSService) ReorderDNSRules(ids []int64) error {

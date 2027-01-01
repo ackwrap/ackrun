@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'action.dart';
 import 'theme.dart';
 import 'tokens.dart';
 
@@ -11,6 +12,51 @@ enum AckwrapDialogSize {
 
   const AckwrapDialogSize(this.width);
   final double width;
+}
+
+/// The caller retains its own route, cancellation result and write guard.
+class AckwrapConfirmDialog extends StatelessWidget {
+  const AckwrapConfirmDialog({
+    super.key,
+    required this.title,
+    required this.content,
+    required this.cancelLabel,
+    required this.confirmLabel,
+    required this.onCancel,
+    required this.onConfirm,
+    this.variant = AckwrapButtonVariant.primary,
+    this.panelKey,
+    this.cancelKey,
+    this.confirmKey,
+  });
+
+  final String title, cancelLabel, confirmLabel;
+  final Widget content;
+  final VoidCallback onCancel, onConfirm;
+  final AckwrapButtonVariant variant;
+  final Key? panelKey, cancelKey, confirmKey;
+
+  @override
+  Widget build(BuildContext context) => AckwrapDialog(
+    panelKey: panelKey,
+    size: AckwrapDialogSize.small,
+    focusClose: true,
+    title: Text(title),
+    content: content,
+    actions: [
+      AckwrapActionButton(
+        key: cancelKey,
+        label: cancelLabel,
+        onPressed: onCancel,
+      ),
+      AckwrapActionButton(
+        key: confirmKey,
+        label: confirmLabel,
+        variant: variant,
+        onPressed: onConfirm,
+      ),
+    ],
+  );
 }
 
 /// Equivalent of the WebUI Modal: only the body scrolls; title and actions stay

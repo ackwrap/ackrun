@@ -18,6 +18,9 @@ import (
 // The caller holds a shared database lock to protect the snapshot from cleanup.
 func (svc *RouteRuleService) compiledGeoRuleSetContent(ctx context.Context, tag, kind, code, databasePath, cacheDir string) ([]byte, string, error) {
 	cachePath := filepath.Join(cacheDir, tag+".srs")
+	if task := geoTransferFor(ctx); task != nil {
+		task.path = cachePath
+	}
 	unlock := svc.lockGeneratedGeoRuleSet(cachePath)
 	defer unlock()
 	if err := ctx.Err(); err != nil {
@@ -29,6 +32,9 @@ func (svc *RouteRuleService) compiledGeoRuleSetContent(ctx context.Context, tag,
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, "", fmt.Errorf("read compiled Geo rule set: %w", err)
+	}
+	if task := geoTransferFor(ctx); task != nil {
+		task.report(-1)
 	}
 	data, err := geoDatabaseRuleSetSource(kind, code, databasePath)
 	if err != nil {

@@ -30,14 +30,14 @@ class _SshHostTable extends StatelessWidget {
     final count = hosts.where((host) => selected.contains(host.id)).length;
     final all = count == hosts.length;
     final toggle = onToggle;
-    final selectAll = Checkbox(
+    final selectAll = AckwrapTableCheckbox(
+      density: AckwrapCheckboxDensity.native,
       value: count == 0
           ? false
           : all
           ? true
           : null,
-      tristate: true,
-      semanticLabel: strings.selectSshHostForAllDisplays,
+      label: strings.selectSshHostForAllDisplays,
       onChanged: toggle == null
           ? null
           : (_) => toggle(hosts.map((host) => host.id), !all),

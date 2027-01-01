@@ -507,21 +507,18 @@ class _RulePreviewState extends State<_RulePreview> {
             Flexible(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 480),
-                child: SingleChildScrollView(
-                  primary: false,
-                  padding: const EdgeInsets.all(16),
-                  child: SelectableText(
-                    const JsonEncoder.withIndent('  ').convert(
-                      previewRouteRuleDraft(
-                        widget.draft,
-                        mixedValues: widget.mixedValues,
-                      ),
+                child: AckwrapCodeBlock(
+                  selectable: true,
+                  code: const JsonEncoder.withIndent('  ').convert(
+                    previewRouteRuleDraft(
+                      widget.draft,
+                      mixedValues: widget.mixedValues,
                     ),
-                    style: type.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
-                      color: t.secondary,
-                      height: 2,
-                    ),
+                  ),
+                  style: type.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                    color: t.secondary,
+                    height: 2,
                   ),
                 ),
               ),
@@ -540,24 +537,16 @@ class _DeleteRuleDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AckwrapDialog(
-      size: AckwrapDialogSize.small,
-      focusClose: true,
-      title: Text(strings.deleteRule),
+    return AckwrapConfirmDialog(
+      title: strings.deleteRule,
       content: Text(
         strings.deleteThisWillOnlyRemoveRules((_ruleName(rule)).toString()),
       ),
-      actions: [
-        AckwrapActionButton(
-          label: strings.cancel,
-          onPressed: () => Navigator.of(context).pop(false),
-        ),
-        AckwrapActionButton(
-          label: strings.confirmDelete,
-          variant: AckwrapButtonVariant.danger,
-          onPressed: () => Navigator.of(context).pop(true),
-        ),
-      ],
+      cancelLabel: strings.cancel,
+      confirmLabel: strings.confirmDelete,
+      variant: AckwrapButtonVariant.danger,
+      onCancel: () => Navigator.of(context).pop(false),
+      onConfirm: () => Navigator.of(context).pop(true),
     );
   }
 }

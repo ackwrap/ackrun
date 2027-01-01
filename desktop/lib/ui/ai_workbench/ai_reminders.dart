@@ -35,7 +35,7 @@ extension _AiReminderPanel on _AiWorkbenchPageState {
       );
     }
 
-    Widget toggle(String key, String name) => _aiSwitch(
+    Widget toggle(String key, String name) => ackwrapSwitch(
       context,
       key: ValueKey('ai-alert-$key'),
       value: prefs[key] == true,

@@ -3551,5 +3551,30 @@
         "type": "String"
       }
     }
-  }
+  },
+  "geoReady": "已就绪",
+  "geoStale": "更新失败，沿用旧版",
+  "geoFailed": "下载失败",
+  "geoQueue": "排队中",
+  "geoPreparing": "准备中",
+  "geoReferenced": "引用分类",
+  "geoSaved": "规则已保存",
+  "geoRefreshTags": "自动更新已引用的分类",
+  "geoCatchUp": "启动时补一次错过的更新",
+  "geoBoth": "统一更新计划",
+  "geoPlanBoth": "同时应用到 GeoIP 和 GeoSite",
+  "geoNext": "下次",
+  "geoLast": "上次",
+  "geoTimeout": "请求超时",
+  "geoMissing": "找不到分类",
+  "geoInvalid": "校验失败",
+  "geoStorage": "写入失败",
+  "geoWaitingDb": "数据库未就绪",
+  "geoOld": "旧版",
+  "geoErrorShort": "异常",
+  "geoReferences": "引用",
+  "geoCount": "分类",
+  "geoReadFailed": "无法读取 Geo 进度",
+  "geoWaiting": "等待下载",
+  "geoNewTags": "仅新分类"
 }

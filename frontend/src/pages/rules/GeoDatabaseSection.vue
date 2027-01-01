@@ -8,12 +8,15 @@ import {
   RefreshCw,
   Search,
 } from "lucide-vue-next";
+import GeoSetList from "./GeoSetList.vue";
+import { geoSummary, failedSet, pendingSet } from "./geoRuleSets";
 import Modal from "@/components/ui/Modal.vue";
 import AdaptiveActionBar from "@/components/ui/AdaptiveActionBar.vue";
 import { api } from "@/services/api";
 import type {
   GeoAsset,
   GeoAssetRequest,
+  GeoRuleSet,
   GeoLookupResponse,
   GeoDomainsResponse,
 } from "@/services/types";
@@ -21,6 +24,7 @@ const p = defineProps<{ geoAssets: GeoAsset[]; syncing: boolean }>(),
   emit = defineEmits<{
     syncAll: [];
     syncOne: [GeoAsset];
+    refreshSet: [GeoRuleSet];
     update: [GeoAsset, GeoAssetRequest];
   }>(),
   target = ref(""),
@@ -34,6 +38,25 @@ const p = defineProps<{ geoAssets: GeoAsset[]; syncing: boolean }>(),
   lookingUpTag = ref(false),
   drafts = ref<Record<number, GeoAssetRequest>>({}),
   editing = ref<number | null>(null);
+const both = ref(false);
+const queries = ref<Record<number, boolean>>({});
+const sets = computed(() => p.geoAssets.flatMap((a) => a.rule_sets ?? []));
+const needsAttention = computed(() =>
+  sets.value.some((r) => pendingSet(r) || failedSet(r)),
+);
+function shortTime(ms: number) {
+  return new Date(ms).toLocaleString(displayLocale.value, {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+}
+function edit(x: GeoAsset, all = false) {
+  both.value = all;
+  editing.value = x.id;
+}
 const activeSyncProgress = computed(() =>
   Math.round(
     p.geoAssets.find((item) => item.sync_status === "syncing")?.sync_progress ||
@@ -50,6 +73,8 @@ watch(
       if (editing.value !== x.id || !drafts.value[x.id]) {
         drafts.value[x.id] = {
           use_proxy: x.use_proxy,
+          catch_up: x.catch_up,
+          sync_rules: x.sync_rules,
           sync_mode: x.sync_mode || "off",
           sync_time: x.sync_time || "03:30:00",
           sync_weekday: x.sync_weekday || 0,
@@ -69,11 +94,6 @@ const geoLookupResultTitle = computed(() =>
     ? translate("Geo 查询结果 · {0}", result.value.target)
     : translate("GeoIP 查询结果"),
 );
-function assetFormat(item: GeoAsset) {
-  const path = item.local_path || item.url.split(/[?#]/)[0];
-  const extension = path.match(/\.([^./\\]+)$/)?.[1];
-  return extension ? `${item.type}.${extension.toLowerCase()}` : item.type;
-}
 function formatUpdatedAt(value: number) {
   if (!value) return translate("尚未更新");
   const timestamp = value < 1_000_000_000_000 ? value * 1000 : value;
@@ -124,6 +144,7 @@ function saveAssetSchedule() {
   if (!draft) return;
   emit("update", current, {
     ...draft,
+    apply_to_all: both.value,
     sync_time:
       draft.sync_mode !== "off"
         ? draft.sync_time || "03:30:00"
@@ -146,7 +167,7 @@ function saveAssetSchedule() {
         <span
           class="flex items-center gap-2 text-xs"
           :class="
-            failedAssetCount && !syncing
+            (failedAssetCount || sets.some(failedSet)) && !syncing
               ? 'text-[var(--color-error)]'
               : 'text-[var(--text-secondary)]'
           "
@@ -156,11 +177,13 @@ function saveAssetSchedule() {
               ? translate("更新中 {0}%", activeSyncProgress)
               : failedAssetCount
                 ? translate("{0} 项更新失败", failedAssetCount)
-                : translate(
-                    "{0} / {1} 可用",
-                    geoAssets.filter((x) => x.available).length,
-                    geoAssets.length,
-                  )
+                : needsAttention
+                  ? geoSummary(sets)
+                  : translate(
+                      "{0} / {1} 可用",
+                      geoAssets.filter((x) => x.available).length,
+                      geoAssets.length,
+                    ) + (sets.length ? " · " + geoSummary(sets) : "")
           }}
           <ChevronDown :size="16" class="disclosure-arrow shrink-0" />
         </span>
@@ -171,7 +194,17 @@ function saveAssetSchedule() {
         class="mb-4 mt-4"
       >
         <template #title>
-          <h4 class="text-sm text-[var(--text-secondary)]">
+          <button
+            v-if="
+              geoAssets.length > 1 &&
+              geoAssets.every((a) => a.catch_up !== undefined)
+            "
+            class="aw-action-button aw-action-neutral"
+            @click="edit(geoAssets[0], true)"
+          >
+            <Clock3 :size="13" />{{ translate("统一更新计划") }}
+          </button>
+          <h4 v-else class="text-sm text-[var(--text-secondary)]">
             {{ translate("更新与查询") }}
           </h4>
         </template>
@@ -191,7 +224,7 @@ function saveAssetSchedule() {
         <article
           v-for="x in geoAssets"
           :key="x.id"
-          class="min-w-0 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-4"
+          class="relative min-w-0 self-start rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
         >
           <AdaptiveActionBar
             :id="`geo-asset-actions-${x.id}`"
@@ -201,11 +234,6 @@ function saveAssetSchedule() {
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                   <b>{{ x.name }}</b>
-                  <span
-                    class="rounded-full bg-[var(--button-secondary-bg)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]"
-                  >
-                    {{ assetFormat(x) }}
-                  </span>
                   <span class="text-[11px] text-[var(--text-secondary)]">
                     {{
                       x.source === "loyalsoldier" ? "Loyalsoldier" : "SagerNet"
@@ -248,137 +276,173 @@ function saveAssetSchedule() {
                   : translate("更新")
               }}
             </button>
-            <button
-              class="aw-action-button aw-action-neutral"
-              @click="editing = x.id"
-            >
+            <button class="aw-action-button aw-action-neutral" @click="edit(x)">
               <Clock3 :size="13" />{{ translate("自动更新") }}
             </button>
           </AdaptiveActionBar>
-          <details class="mt-3 text-xs text-[var(--text-tertiary)]">
-            <summary class="w-fit cursor-pointer">
-              {{ translate("数据说明") }}
-            </summary>
-            <p class="mt-2 leading-5">
-              {{
-                x.source === "loyalsoldier" && x.type === "geosite"
-                  ? translate(
-                      "GeoSite 分类由 DAT 数据库转换为 SRS，用于核心分流。",
-                    )
-                  : translate(
-                      "分类分流使用上游提供的 SRS；查询数据库用于分类选择与内容查询。",
-                    )
-              }}
-            </p>
-          </details>
-          <p v-if="x.sync_error" class="mt-2 text-xs text-[var(--color-error)]">
-            {{ x.sync_error }}
+          <div
+            class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]"
+          >
+            <span v-if="x.cached_updated_at"
+              >{{ translate("上次") }}
+              {{ shortTime(x.cached_updated_at) }}</span
+            >
+            <span v-if="x.next_sync_at"
+              >{{ translate("下次") }} {{ shortTime(x.next_sync_at) }}</span
+            >
+            <span v-else-if="x.sync_mode === 'off'">{{
+              translate("未启用自动更新")
+            }}</span>
+            <span v-if="x.sync_rules === false && x.sync_mode !== 'off'">{{
+              translate("仅新分类")
+            }}</span>
+          </div>
+          <p
+            v-if="x.sync_status === 'failed'"
+            class="mt-2 text-xs text-[var(--color-error)]"
+          >
+            {{
+              x.available
+                ? translate("更新失败，沿用旧版")
+                : translate("下载失败")
+            }}
           </p>
           <div
             v-if="x.sync_status === 'syncing'"
-            class="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--button-secondary-bg)]"
+            class="absolute inset-x-0 bottom-0 h-1 overflow-hidden rounded-full bg-[var(--button-secondary-bg)]"
           >
             <div
               class="h-full rounded-full bg-[var(--color-info)] transition-[width] duration-200"
               :style="{ width: `${Math.max(2, x.sync_progress || 0)}%` }"
             />
           </div>
-          <section
-            v-if="x.type === 'geoip'"
-            class="mt-4 border-t border-[var(--border-light)] pt-4"
+          <div
+            class="relative mt-3 min-h-11 border-t border-[var(--border-light)] pt-2"
           >
-            <h4 class="text-sm font-medium">{{ translate("GeoIP 查询") }}</h4>
-            <div
-              class="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_auto]"
+            <button
+              type="button"
+              class="aw-action-button aw-action-neutral absolute right-0 top-2"
+              :aria-expanded="!!queries[x.id]"
+              @click="queries[x.id] = !queries[x.id]"
             >
-              <input
-                v-model="target"
-                :placeholder="translate('域名或 IP')"
-                @keydown.enter="lookup"
+              {{ translate("查询")
+              }}<ChevronDown
+                :size="14"
+                :class="{ 'rotate-180': queries[x.id] }"
               />
-              <select v-model="dns" :aria-label="translate('DNS 解析')">
-                <option
-                  v-for="server in [
-                    'cloudflare-doh',
-                    'google-doh',
-                    'aliyun-doh',
-                    'tencent-doh',
-                    'system',
-                  ]"
-                  :key="server"
+            </button>
+            <details v-if="x.rule_sets?.length">
+              <summary
+                class="mr-24 flex min-h-8 cursor-pointer list-none items-center gap-2 text-xs text-[var(--text-secondary)]"
+              >
+                {{ geoSummary(x.rule_sets) }} <ChevronDown :size="14" />
+              </summary>
+              <GeoSetList
+                :sets="x.rule_sets"
+                @refresh="$emit('refreshSet', $event)"
+              />
+            </details>
+          </div>
+          <div v-show="queries[x.id]">
+            <section
+              v-if="x.type === 'geoip'"
+              class="mt-4 border-t border-[var(--border-light)] pt-4"
+            >
+              <h4 class="text-sm font-medium">{{ translate("GeoIP 查询") }}</h4>
+              <div
+                class="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_auto]"
+              >
+                <input
+                  v-model="target"
+                  :placeholder="translate('域名或 IP')"
+                  @keydown.enter="lookup"
+                />
+                <select v-model="dns" :aria-label="translate('DNS 解析')">
+                  <option
+                    v-for="server in [
+                      'cloudflare-doh',
+                      'google-doh',
+                      'aliyun-doh',
+                      'tencent-doh',
+                      'system',
+                    ]"
+                    :key="server"
+                  >
+                    {{ server }}
+                  </option>
+                </select>
+                <button
+                  class="aw-action-button aw-action-neutral"
+                  :disabled="!x.available || lookingUp"
+                  :title="
+                    x.available
+                      ? translate('查询 GeoIP')
+                      : translate('数据库文件不存在，请先更新')
+                  "
+                  @click="lookup"
                 >
-                  {{ server }}
-                </option>
-              </select>
-              <button
-                class="aw-action-button aw-action-neutral"
-                :disabled="!x.available || lookingUp"
-                :title="
-                  x.available
-                    ? translate('查询 GeoIP')
-                    : translate('数据库文件不存在，请先更新')
-                "
-                @click="lookup"
+                  <Search :size="13" />{{
+                    lookingUp ? translate("查询中…") : translate("查询")
+                  }}
+                </button>
+              </div>
+              <p
+                v-if="!x.available"
+                class="mt-2 text-xs text-[var(--text-tertiary)]"
               >
-                <Search :size="13" />{{
-                  lookingUp ? translate("查询中…") : translate("查询")
-                }}
-              </button>
-            </div>
-            <p
-              v-if="!x.available"
-              class="mt-2 text-xs text-[var(--text-tertiary)]"
-            >
-              {{ translate("数据库文件不存在，请先点击“更新”后查询。") }}
-            </p>
-            <p
-              v-if="error"
-              role="alert"
-              class="mt-2 text-xs text-[var(--color-error)]"
-            >
-              {{ error }}
-            </p>
-          </section>
-          <section
-            v-else-if="x.type === 'geosite'"
-            class="mt-4 border-t border-[var(--border-light)] pt-4"
-          >
-            <h4 class="text-sm font-medium">{{ translate("GeoSite 查询") }}</h4>
-            <div class="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-              <input
-                v-model="tag"
-                :placeholder="translate('输入 GeoSite tag')"
-                @keydown.enter="lookupTag()"
-              />
-              <button
-                class="aw-action-button aw-action-neutral"
-                :disabled="!x.available || lookingUpTag"
-                :title="
-                  x.available
-                    ? translate('反查 GeoSite 条目')
-                    : translate('数据库文件不存在，请先更新')
-                "
-                @click="lookupTag()"
+                {{ translate("数据库文件不存在，请先点击“更新”后查询。") }}
+              </p>
+              <p
+                v-if="error"
+                role="alert"
+                class="mt-2 text-xs text-[var(--color-error)]"
               >
-                <Search :size="13" />{{
-                  lookingUpTag ? translate("查询中…") : translate("查询")
-                }}
-              </button>
-            </div>
-            <p
-              v-if="!x.available"
-              class="mt-2 text-xs text-[var(--text-tertiary)]"
+                {{ error }}
+              </p>
+            </section>
+            <section
+              v-else-if="x.type === 'geosite'"
+              class="mt-4 border-t border-[var(--border-light)] pt-4"
             >
-              {{ translate("数据库文件不存在，请先点击“更新”后反查。") }}
-            </p>
-            <p
-              v-if="tagError"
-              role="alert"
-              class="mt-2 text-xs text-[var(--color-error)]"
-            >
-              {{ tagError }}
-            </p>
-          </section>
+              <h4 class="text-sm font-medium">
+                {{ translate("GeoSite 查询") }}
+              </h4>
+              <div class="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+                <input
+                  v-model="tag"
+                  :placeholder="translate('输入 GeoSite tag')"
+                  @keydown.enter="lookupTag()"
+                />
+                <button
+                  class="aw-action-button aw-action-neutral"
+                  :disabled="!x.available || lookingUpTag"
+                  :title="
+                    x.available
+                      ? translate('反查 GeoSite 条目')
+                      : translate('数据库文件不存在，请先更新')
+                  "
+                  @click="lookupTag()"
+                >
+                  <Search :size="13" />{{
+                    lookingUpTag ? translate("查询中…") : translate("查询")
+                  }}
+                </button>
+              </div>
+              <p
+                v-if="!x.available"
+                class="mt-2 text-xs text-[var(--text-tertiary)]"
+              >
+                {{ translate("数据库文件不存在，请先点击“更新”后反查。") }}
+              </p>
+              <p
+                v-if="tagError"
+                role="alert"
+                class="mt-2 text-xs text-[var(--color-error)]"
+              >
+                {{ tagError }}
+              </p>
+            </section>
+          </div>
         </article>
       </div>
     </details>
@@ -612,7 +676,11 @@ function saveAssetSchedule() {
     <Modal
       :open="!!asset"
       :title="
-        asset ? `${asset.name} ${translate('自动更新')}` : translate('自动更新')
+        both
+          ? translate('统一更新计划')
+          : asset
+            ? `${asset.name} ${translate('自动更新')}`
+            : translate('自动更新')
       "
       size="md"
       @close="editing = null"
@@ -654,11 +722,30 @@ function saveAssetSchedule() {
             />
           </label>
         </div>
-        <label class="mt-4 flex items-center gap-2 text-xs">
-          <input v-model="drafts[asset.id].use_proxy" type="checkbox" />{{
-            translate("下载走代理")
-          }}
-        </label>
+        <p v-if="both" class="mt-3 text-sm">
+          {{ translate("同时应用到 GeoIP 和 GeoSite") }}
+        </p>
+        <label
+          v-if="asset.sync_rules !== undefined"
+          class="mt-4 flex items-center gap-2 text-xs"
+          ><input v-model="drafts[asset.id].sync_rules" type="checkbox" />{{
+            translate("自动更新已引用的分类")
+          }}</label
+        >
+        <label
+          v-if="asset.catch_up !== undefined"
+          class="mt-4 flex items-center gap-2 text-xs"
+          ><input v-model="drafts[asset.id].catch_up" type="checkbox" />{{
+            translate("启动时补一次错过的更新")
+          }}</label
+        >
+        <template v-if="!both">
+          <label class="mt-4 flex items-center gap-2 text-xs">
+            <input v-model="drafts[asset.id].use_proxy" type="checkbox" />{{
+              translate("下载走代理")
+            }}
+          </label>
+        </template>
       </template>
       <template #footer>
         <button

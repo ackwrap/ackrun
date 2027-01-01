@@ -481,6 +481,36 @@ void main() {
   });
 
   for (final width in [420.0, 1280.0]) {
+    testWidgets('Geo category progress, failure and retry at $width', (
+      tester,
+    ) async {
+      _setSize(tester, Size(width, 900));
+      final backend = _TestBackend([
+        _rule(
+          1,
+          'Category test',
+          type: 'geosite',
+          values: ['example'],
+          enabled: false,
+        ),
+      ])..category = 'syncing';
+      await tester.pumpWidget(_host(backend.api, dark: width < 640));
+      await tester.pumpAndSettle();
+      await _tap(tester, _key('routing-toggle:1'));
+      expect(find.textContaining('geosite-example · 37%'), findsOneWidget);
+      backend.category = 'failed';
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('请求超时'), findsOneWidget);
+      await _tap(tester, find.text('重试'));
+      expect(backend.category, 'ready');
+      expect(find.textContaining('Geo 已就绪'), findsOneWidget);
+      await _tap(tester, _key('routing-geo-disclosure'));
+      expect(find.text('数据说明'), findsNothing);
+      await _tap(tester, find.text('分类 1/1'));
+      expect(find.text('geosite-example'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
     testWidgets('Geo progress preserves card layout at $width', (tester) async {
       _setSize(tester, Size(width, 900));
       final backend = _TestBackend([]);
@@ -655,6 +685,7 @@ class _TestBackend {
   Object? readError, writeError, subscriptionError;
   Future<void>? writeBarrier;
   bool syncing = false;
+  String? category;
   int reads = 0, subscriptionReads = 0, geoReads = 0;
 
   Future<Object?> _request(
@@ -664,6 +695,11 @@ class _TestBackend {
     Map<String, Object?>? body,
   }) async {
     expect(path.first, 'rules');
+    if (method == 'POST' && path.join('/') == 'rules/geo/2/sync') {
+      expect(query, {'tag': 'geosite-example'});
+      category = 'ready';
+      return {'success': true};
+    }
     expect(query, isNull);
     if (method == 'GET' && path.length == 1) {
       reads++;
@@ -688,6 +724,17 @@ class _TestBackend {
             'type': type,
             'available': available,
             'sync_status': syncing && id == 1 ? 'syncing' : 'idle',
+            if (id == 2 && category != null && rules.first['enabled'] == true)
+              'rule_sets': [
+                {
+                  'tag': 'geosite-example',
+                  'rule_ids': [1],
+                  'references': 1,
+                  'status': category,
+                  'progress': 37,
+                  'error': category == 'failed' ? 'timeout' : '',
+                },
+              ],
           },
       ];
     }

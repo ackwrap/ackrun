@@ -298,6 +298,11 @@ func (svc *SettingsService) UpdateGeneralSettings(req *model.GeneralSettingsRequ
 	if err := svc.store.SetGeneralSettingsWithGeoAssets(&next, preparedAssets); err != nil {
 		return false, err
 	}
+	if geoSourceChanged {
+		if scheduler, ok := svc.geoSourcePreparer.(interface{ ScheduleGeoRules() }); ok {
+			defer scheduler.ScheduleGeoRules()
+		}
+	}
 	logging.Info("settings.update", "Generic settings updated, core automatically activated: %t, dnsmasq takes over: %t, real IP Ping straight-on: %t, Geo Source: %s", next.AutoStartCore, next.DNSMasqTakeoverEnabled, next.RealIPPingBypassEnabled, next.GeoSource)
 	if (!takeoverChanged && !pingBypassChanged) || svc.configGenerator == nil || svc.singbox == nil || !svc.singbox.IsInstalledAndConfigured() {
 		return geoSourceChanged, nil

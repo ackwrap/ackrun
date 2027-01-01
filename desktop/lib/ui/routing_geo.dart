@@ -5,11 +5,13 @@ class _RoutingGeoSection extends StatefulWidget {
     super.key,
     required this.api,
     required this.refreshRevision,
+    required this.onRules,
     required this.events,
   });
 
   final RoutingApi api;
   final int refreshRevision;
+  final ValueChanged<List<DesktopGeoRuleSet>?> onRules;
   final Stream<RealtimeEvent>? events;
 
   @override
@@ -23,6 +25,7 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
   List<DesktopGeoAsset>? _assets;
   StreamSubscription<RealtimeEvent>? _events;
   Timer? _timer;
+  Timer? _eventRead;
   int _writeRevision = 0, _idleReads = 0;
   bool _expanded = false, _reading = false, _writing = false, _queued = false;
   bool _delayed = false;
@@ -51,6 +54,7 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
   @override
   void dispose() {
     _timer?.cancel();
+    _eventRead?.cancel();
     unawaited(_events?.cancel());
     _dialogs.dispose();
     super.dispose();
@@ -71,6 +75,11 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
           _progress.remove(id);
           _requestRead();
         }
+      } else if (event.type == 'geo.rules') {
+        _eventRead ??= Timer(const Duration(milliseconds: 300), () {
+          _eventRead = null;
+          _requestRead();
+        });
       } else if (event.type == 'geo.sync_all' ||
           event.type == 'local.realtime.connected') {
         _requestRead();
@@ -108,7 +117,11 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
         _queued = true;
       } else {
         _error = error;
-        if (assets != null) _acceptAssets(assets);
+        if (assets != null) {
+          _acceptAssets(assets);
+        } else {
+          widget.onRules(null);
+        }
       }
     });
     if (_queued) {
@@ -119,6 +132,7 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
   }
 
   void _acceptAssets(List<DesktopGeoAsset> assets) {
+    widget.onRules(assets.expand((a) => a.ruleSets).toList());
     _assets = assets;
     final byId = {for (final row in assets) row.id: row};
     _pending.removeWhere((id, baseline) {
@@ -140,8 +154,23 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
 
   void _scheduleRead() {
     _timer?.cancel();
-    if (_syncing && _error == null) {
+    if ((_syncing || _items.any((a) => a.ruleSets.any((r) => r.pending))) &&
+        _error == null) {
       _timer = Timer(const Duration(seconds: 2), _requestRead);
+    }
+  }
+
+  void reloadRules() {
+    _writeRevision++;
+    _requestRead();
+  }
+
+  Future<void> retryRule(DesktopGeoRuleSet rule) async {
+    try {
+      await widget.api.syncGeoAssets(id: rule.assetId, tag: rule.tag);
+      if (mounted) reloadRules();
+    } catch (_) {
+      if (mounted) _toast(strings.updateFailed, error: true);
     }
   }
 
@@ -190,39 +219,61 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
     }
   }
 
-  Future<void> _edit(DesktopGeoAsset asset) async {
+  Future<void> _edit(DesktopGeoAsset asset, {bool both = false}) async {
     if (!_canWrite || asset.schedule == null) return;
     final saved = await _dialogs.show<bool>(
       context,
       (_) => _GeoScheduleDialog(
         asset: asset,
-        save: (draft) => _saveSchedule(asset, draft),
+        both: both,
+        save: (draft, catchUp, syncRules) =>
+            _saveSchedule(asset, draft, catchUp, syncRules, both),
       ),
       dismissible: true,
     );
     if (mounted && saved == true) {
-      _toast(strings.autoupdateSettingsSaved(asset.name.toString()));
+      _toast(
+        strings.autoupdateSettingsSaved(
+          both ? 'GeoIP + GeoSite' : asset.name.toString(),
+        ),
+      );
     }
   }
 
   Future<String?> _saveSchedule(
     DesktopGeoAsset original,
     GeoUpdateSchedule draft,
+    bool? catchUp,
+    bool? syncRules,
+    bool both,
   ) async {
     final latest = _items.where((row) => row.id == original.id).firstOrNull;
     if (!_canWrite ||
         latest?.schedule != original.schedule ||
+        latest?.catchUp != original.catchUp ||
+        latest?.syncRules != original.syncRules ||
         latest?.source != original.source) {
       return strings.databaseSettingsHaveBeenChangedClose;
     }
-    if (original.schedule == draft) return null;
+    if (!both &&
+        original.schedule == draft &&
+        original.catchUp == catchUp &&
+        original.syncRules == syncRules) {
+      return null;
+    }
     setState(() {
       _writing = true;
       _writeRevision++;
     });
     var confirmed = false;
     try {
-      final saved = await widget.api.saveGeoUpdateSchedule(original.id, draft);
+      final saved = await widget.api.saveGeoUpdateSchedule(
+        original.id,
+        draft,
+        catchUp: catchUp,
+        syncRules: syncRules,
+        applyToAll: both,
+      );
       if (!mounted) return strings.connectionsHaveBeenSwitched;
       if (original.schedule?.useProxy != draft.useProxy) _watch([saved]);
       final assets = await widget.api.listGeoAssets();
@@ -232,7 +283,19 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
         _acceptAssets(assets);
       });
       confirmed = true;
-      return assets.any((row) => row.id == original.id && row.schedule == draft)
+      return assets.any(
+                (row) => row.id == original.id && row.schedule == draft,
+              ) &&
+              assets
+                  .where((row) => both || row.id == original.id)
+                  .every(
+                    (row) =>
+                        row.syncRules == syncRules &&
+                        row.catchUp == catchUp &&
+                        row.schedule?.mode == draft.mode &&
+                        row.schedule?.time == draft.time &&
+                        row.schedule?.day == draft.day,
+                  )
           ? null
           : strings.readsSettingsDifferentlyFromSubmissionClose;
     } catch (error) {
@@ -258,6 +321,9 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
         .where((item) => item.syncStatus == 'syncing')
         .firstOrNull;
     final progress = _progress[active?.id]?.round();
+    final sets = _items.expand((a) => a.ruleSets).toList();
+    final busy = sets.any((r) => r.pending);
+    final errors = sets.where((r) => r.failed).length;
     final status = switch ((_error, _assets, _syncing, failed)) {
       (final String _, _, _, _) => strings.notAvailable3,
       (_, null, _, _) => strings.reading5,
@@ -266,6 +332,9 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
             ? strings.updating
             : strings.updateing(progress.toString()),
       (_, _, _, > 0) => strings.updatesFailed(failed.toString()),
+      _ when busy || errors > 0 => _geoSummary(sets),
+      _ when sets.isNotEmpty =>
+        '${strings.available(available.toString(), _items.length.toString())} · ${_geoSummary(sets)}',
       _ => strings.available(available.toString(), _items.length.toString()),
     };
     return _RoutingSection(
@@ -295,12 +364,17 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
                   Expanded(
                     child: Text(strings.geoDatabase2, style: theme.titleSmall),
                   ),
-                  Text(
-                    status,
-                    style: theme.bodySmall?.copyWith(
-                      color: _error != null || (failed > 0 && !_syncing)
-                          ? t.error
-                          : t.secondary,
+                  Flexible(
+                    flex: 2,
+                    child: Text(
+                      status,
+                      style: theme.bodySmall?.copyWith(
+                        color:
+                            _error != null ||
+                                ((failed > 0 || errors > 0) && !_syncing)
+                            ? t.error
+                            : t.secondary,
+                      ),
                     ),
                   ),
                   Icon(
@@ -322,12 +396,27 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
               children: [
                 const SizedBox(height: 16),
                 _RoutingActionBar(
-                  title: Text(
-                    strings.updateAndQuery,
-                    style: theme.bodyMedium?.copyWith(color: t.secondary),
-                  ),
+                  title:
+                      _items.length > 1 &&
+                          _items.every(
+                            (a) => a.schedule != null && a.catchUp != null,
+                          )
+                      ? Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: AckwrapActionButton(
+                            label: strings.geoBoth,
+                            icon: Icons.schedule,
+                            onPressed: _canWrite
+                                ? () => _edit(_items.first, both: true)
+                                : null,
+                          ),
+                        )
+                      : Text(
+                          strings.updateAndQuery,
+                          style: theme.bodyMedium?.copyWith(color: t.secondary),
+                        ),
                   menuLabel: strings.databaseOperations,
-                  compactWidth: 192,
+                  compactWidth: 240,
                   actions: [
                     (
                       _syncing ? status : strings.updateAll,
@@ -360,6 +449,7 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
                       _GeoAssetCard(
                         key: ValueKey('geo-asset:${item.id}'),
                         asset: item,
+                        onRetry: retryRule,
                         progress: item.syncStatus == 'syncing'
                             ? _progress[item.id]
                             : null,
@@ -393,6 +483,7 @@ class _GeoAssetCard extends StatefulWidget {
     required this.progress,
     required this.pending,
     required this.query,
+    required this.onRetry,
     this.onUpdate,
     this.onSchedule,
   });
@@ -400,6 +491,7 @@ class _GeoAssetCard extends StatefulWidget {
   final double? progress;
   final bool pending;
   final Widget query;
+  final ValueChanged<DesktopGeoRuleSet> onRetry;
   final VoidCallback? onUpdate, onSchedule;
 
   @override
@@ -407,7 +499,7 @@ class _GeoAssetCard extends StatefulWidget {
 }
 
 class _GeoAssetCardState extends State<_GeoAssetCard> {
-  bool _details = false;
+  bool _query = false, _setsOpen = false;
 
   @override
   Widget build(BuildContext context) {
@@ -429,7 +521,7 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
         ? strings.updated2
         : strings.uncached;
     return _GeoBox(
-      padding: 17,
+      padding: 12,
       progress: syncing
           ? LinearProgressIndicator(
               value: progress == null ? null : progress.clamp(0, 100) / 100,
@@ -448,7 +540,6 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(asset.name, style: theme.titleSmall),
-                _GeoPill(asset.format),
                 Text(
                   asset.source,
                   style: theme.labelSmall?.copyWith(color: t.secondary),
@@ -478,41 +569,32 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
               (strings.autoupdate, Icons.schedule, widget.onSchedule),
             ],
           ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Semantics(
-              expanded: _details,
-              child: TextButton(
-                style:
-                    ackwrapButtonStyle(
-                      context,
-                      variant: AckwrapButtonVariant.ghost,
-                    ).copyWith(
-                      minimumSize: WidgetStatePropertyAll(
-                        Size(0, t.controlHeight(16)),
-                      ),
-                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-                    ),
-                onPressed: () => setState(() => _details = !_details),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _details ? Icons.arrow_drop_down : Icons.arrow_right,
-                      size: 14,
-                    ),
-                    Text(strings.dataDescription),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (_details)
-            Text(
-              asset.source == 'Loyalsoldier' && asset.type == 'GeoSite'
-                  ? strings.geositeClassificationConvertedFromDatDatabase
-                  : strings.classificationStreamsUseSrssAvailableUpstream,
-              style: theme.bodySmall?.copyWith(color: t.secondary),
+          if (asset.schedule != null)
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                if (asset.cachedUpdatedAt > 0)
+                  Text(
+                    '${strings.geoLast} ${_geoTime(asset.cachedUpdatedAt)}',
+                    style: theme.labelSmall?.copyWith(color: t.secondary),
+                  ),
+                if (asset.nextSyncAt > 0)
+                  Text(
+                    '${strings.geoNext} ${_geoTime(asset.nextSyncAt)}',
+                    style: theme.labelSmall?.copyWith(color: t.secondary),
+                  )
+                else if (asset.schedule?.mode == 'off')
+                  Text(
+                    '${strings.autoupdate} · ${strings.closed}',
+                    style: theme.labelSmall?.copyWith(color: t.secondary),
+                  ),
+                if (asset.syncRules == false && asset.schedule?.mode != 'off')
+                  Text(
+                    strings.geoNewTags,
+                    style: theme.labelSmall?.copyWith(color: t.secondary),
+                  ),
+              ],
             ),
           if (failed && !widget.pending)
             Text(
@@ -523,7 +605,42 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
             ),
           if (asset.type == 'GeoIP' || asset.type == 'GeoSite') ...[
             const Divider(height: 1),
-            widget.query,
+            Row(
+              children: [
+                if (asset.ruleSets.isEmpty)
+                  const Spacer()
+                else
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: AckwrapActionButton(
+                        label: _geoSummary(asset.ruleSets),
+                        icon: _setsOpen
+                            ? Icons.keyboard_arrow_up
+                            : Icons.keyboard_arrow_down,
+                        size: AckwrapButtonSize.row,
+                        variant: AckwrapButtonVariant.ghost,
+                        onPressed: () => setState(() => _setsOpen = !_setsOpen),
+                      ),
+                    ),
+                  ),
+                AckwrapActionButton(
+                  key: ValueKey('geo-query:${asset.id}'),
+                  label: strings.query2,
+                  icon: _query ? Icons.keyboard_arrow_up : Icons.search,
+                  variant: AckwrapButtonVariant.ghost,
+                  size: AckwrapButtonSize.row,
+                  onPressed: () => setState(() => _query = !_query),
+                ),
+              ],
+            ),
+            if (_setsOpen && asset.ruleSets.isNotEmpty)
+              _GeoSetList(sets: asset.ruleSets, onRetry: widget.onRetry),
+            Visibility(
+              visible: _query,
+              maintainState: true,
+              child: widget.query,
+            ),
           ],
         ],
       ),
@@ -547,12 +664,9 @@ class _GeoBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.glass ? t.panelInset(context) : t.base,
-        border: Border.all(color: t.border),
-        borderRadius: BorderRadius.circular(t.radiusLarge),
-      ),
+    return AckwrapInsetPanel(
+      color: t.glass ? t.panelInset(context) : t.base,
+      padding: EdgeInsets.zero,
       child: Stack(
         fit: StackFit.passthrough,
         children: [
@@ -565,6 +679,90 @@ class _GeoBox extends StatelessWidget {
   }
 }
 
+String _geoTime(int ms) =>
+    DateTime.fromMillisecondsSinceEpoch(ms).toString().substring(5, 16);
+
+String _geoSummary(List<DesktopGeoRuleSet> sets) {
+  final failed = sets.where((r) => r.failed).length;
+  final active = sets.where((r) => r.status == 'syncing').firstOrNull;
+  if (failed > 0 && active == null) {
+    return strings.updatesFailed(failed.toString());
+  }
+  final label = active != null && active.progress >= 0
+      ? '${active.progress}%'
+      : sets.any((r) => r.pending)
+      ? strings.geoPreparing
+      : strings.geoCount;
+  return '$label ${sets.where((r) => r.status == "ready" || r.status == "stale").length}/${sets.length}';
+}
+
+String _geoState(DesktopGeoRuleSet r) {
+  if (r.failed) {
+    final reason = switch (r.error) {
+      'timeout' => strings.geoTimeout,
+      'missing' => strings.geoMissing,
+      'database' => strings.geoWaitingDb,
+      'invalid' => strings.geoInvalid,
+      'storage' => strings.geoStorage,
+      _ => strings.geoFailed,
+    };
+    return r.status == 'stale' ? '$reason · ${strings.geoOld}' : reason;
+  }
+  if (r.status == 'ready') return strings.geoReady;
+  if (r.status == 'queued') return strings.geoQueue;
+  return r.progress >= 0 ? '${r.progress}%' : strings.geoPreparing;
+}
+
+class _GeoSetList extends StatelessWidget {
+  const _GeoSetList({required this.sets, required this.onRetry});
+  final List<DesktopGeoRuleSet> sets;
+  final ValueChanged<DesktopGeoRuleSet> onRetry;
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final small = Theme.of(context).textTheme.labelSmall;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final r in sets)
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(r.tag, style: Theme.of(context).textTheme.bodySmall),
+                    Text(
+                      '${strings.geoReferences} ${r.references}${r.updatedAt > 0 ? " · ${_geoTime(r.updatedAt)}" : ""}',
+                      style: small?.copyWith(color: t.secondary),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: Text(
+                  _geoState(r),
+                  style: small?.copyWith(
+                    color: r.failed
+                        ? t.error
+                        : r.pending
+                        ? t.accent
+                        : t.secondary,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: r.failed ? strings.tryAgain : strings.update,
+                icon: const Icon(Icons.refresh, size: 16),
+                onPressed: r.pending ? null : () => onRetry(r),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
 class _GeoPill extends StatelessWidget {
   const _GeoPill(this.label);
   final String label;
@@ -572,18 +770,12 @@ class _GeoPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: t.glass ? t.panelInset(context, strong: true) : t.buttonFill,
-        shape: const StadiumBorder(),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall
-              ?.copyWith(color: t.secondary),
-        ),
+    return AckwrapBadge(
+      color: t.glass ? t.panelInset(context, strong: true) : t.buttonFill,
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: t.secondary),
       ),
     );
   }

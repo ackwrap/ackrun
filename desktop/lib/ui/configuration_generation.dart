@@ -319,27 +319,17 @@ class _ConfigSurface extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final mobile = SystemVpnScope.maybeOf(context) != null;
     final resolvedPadding = padding ?? (mobile ? 12 : 20);
-    if (t.glass) {
-      return AckwrapCard(
-        child: Padding(padding: EdgeInsets.all(resolvedPadding), child: child),
-      );
-    }
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(t.radiusCard),
-        color: t.card,
-        border: Border.all(color: t.cardBorder),
-        boxShadow: t.dark
-            ? null
-            : const [
-                BoxShadow(
-                  color: Color(0x10000000),
-                  blurRadius: 8,
-                  offset: Offset(0, 3),
-                ),
-              ],
-      ),
+    return AckwrapCard.panel(
       padding: EdgeInsets.all(resolvedPadding),
+      shadows: t.dark
+          ? const []
+          : const [
+              BoxShadow(
+                color: Color(0x10000000),
+                blurRadius: 8,
+                offset: Offset(0, 3),
+              ),
+            ],
       child: child,
     );
   }

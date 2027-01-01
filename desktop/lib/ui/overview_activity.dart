@@ -200,9 +200,9 @@ class _TrafficInsightsDialogState extends State<_TrafficInsightsDialog> {
     ];
     final search = TextField(
       key: const ValueKey('traffic-insights-search'),
-      decoration: InputDecoration(
+      decoration: ackwrapSearchDecoration(
         contentPadding: mobile ? _insightFieldPadding : null,
-        prefixIcon: const Icon(Icons.search_rounded, size: 17),
+        iconSize: 17,
         hintText: strings.search,
       ),
       onChanged: (value) {
@@ -269,10 +269,33 @@ class _TrafficInsightsDialogState extends State<_TrafficInsightsDialog> {
   }
 }
 
-class _ActivityPanelState extends State<_ActivityPanel> {
-  _ActivityKind _kind = _ActivityKind.live;
+mixin _PanelSearch<T extends StatefulWidget> on State<T> {
   bool _searching = false;
   String _query = '';
+
+  Widget _searchButton(String open, String close, double size) => IconButton(
+    tooltip: _searching ? close : open,
+    icon: Icon(
+      _searching ? Icons.close_rounded : Icons.search_rounded,
+      size: size,
+    ),
+    style: _panelIconStyle,
+    onPressed: () => setState(() {
+      _searching = !_searching;
+      if (!_searching) _query = '';
+    }),
+  );
+
+  Widget _searchField(String hint) => TextField(
+    autofocus: true,
+    onChanged: (value) => setState(() => _query = value),
+    decoration: InputDecoration(hintText: hint),
+  );
+}
+
+class _ActivityPanelState extends State<_ActivityPanel>
+    with _PanelSearch<_ActivityPanel> {
+  _ActivityKind _kind = _ActivityKind.live;
 
   Future<void> _openQuickRule(_QuickRuleCandidate candidate) async {
     if (!candidate.hasCandidate || widget.session.workspaceRequest == null) {
@@ -363,32 +386,10 @@ class _ActivityPanelState extends State<_ActivityPanel> {
               Expanded(
                 child: Wrap(spacing: 4, runSpacing: 4, children: buttons),
               ),
-              IconButton(
-                tooltip: _searching
-                    ? strings.closeSearch
-                    : strings.searchConnections,
-                icon: Icon(
-                  _searching ? Icons.close_rounded : Icons.search_rounded,
-                  size: 17,
-                ),
-                style: _panelIconStyle,
-                onPressed: () {
-                  setState(() {
-                    _searching = !_searching;
-                    if (!_searching) _query = '';
-                  });
-                },
-              ),
+              _searchButton(strings.searchConnections, strings.closeSearch, 17),
             ],
           ),
-          if (_searching)
-            TextField(
-              autofocus: true,
-              onChanged: (value) => setState(() => _query = value),
-              decoration: InputDecoration(
-                hintText: strings.searchBySourceTargetOrExport,
-              ),
-            ),
+          if (_searching) _searchField(strings.searchBySourceTargetOrExport),
           DesktopMotionCue(
             trigger: (
               _kind,
@@ -1180,10 +1181,8 @@ class _PolicyPanel extends StatefulWidget {
   State<_PolicyPanel> createState() => _PolicyPanelState();
 }
 
-class _PolicyPanelState extends State<_PolicyPanel> {
-  bool _searching = false;
-  String _query = '';
-
+class _PolicyPanelState extends State<_PolicyPanel>
+    with _PanelSearch<_PolicyPanel> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
@@ -1219,19 +1218,10 @@ class _PolicyPanelState extends State<_PolicyPanel> {
                   AckwrapStatusPill(label: '${groups.length}'),
                 const AckwrapCreamSticker(CreamSticker.bag, width: 19),
                 const Spacer(),
-                IconButton(
-                  tooltip: _searching
-                      ? strings.disableGroupSearch
-                      : strings.searchProxyGroup,
-                  icon: Icon(
-                    _searching ? Icons.close_rounded : Icons.search_rounded,
-                    size: 16,
-                  ),
-                  style: _panelIconStyle,
-                  onPressed: () => setState(() {
-                    _searching = !_searching;
-                    if (!_searching) _query = '';
-                  }),
+                _searchButton(
+                  strings.searchProxyGroup,
+                  strings.disableGroupSearch,
+                  16,
                 ),
                 IconButton(
                   tooltip: strings.openProxyGroupPanel,
@@ -1243,12 +1233,7 @@ class _PolicyPanelState extends State<_PolicyPanel> {
                 ),
               ],
             ),
-            if (_searching)
-              TextField(
-                autofocus: true,
-                onChanged: (value) => setState(() => _query = value),
-                decoration: InputDecoration(hintText: strings.searchProxyGroup),
-              ),
+            if (_searching) _searchField(strings.searchProxyGroup),
             DesktopMotionCue(
               trigger: (
                 running,

@@ -4,6 +4,100 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('table selection and row buttons keep their target geometry', (
+    tester,
+  ) async {
+    for (final density in [
+      AckwrapDensity.compact,
+      AckwrapDensity.mobile,
+      AckwrapDensity.touch,
+    ]) {
+      final theme = ackwrapTheme(Brightness.dark, density: density);
+      final tokens = theme.extension<AckwrapTokens>()!;
+      bool? changed;
+      var hits = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Column(
+              children: [
+                AckwrapTableCheckbox(
+                  label: 'Current page',
+                  value: null,
+                  caption: true,
+                  density: AckwrapCheckboxDensity.compact,
+                  onChanged: (value) => changed = value,
+                ),
+                AckwrapActionButton(
+                  size: AckwrapButtonSize.row,
+                  icon: Icons.route,
+                  label: 'Long label',
+                  tooltip: 'Full title',
+                  style: ButtonStyle(
+                    fixedSize: WidgetStatePropertyAll(
+                      Size(72, tokens.controlHeight(28)),
+                    ),
+                  ),
+                  onPressed: () => hits++,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isNull);
+      expect(
+        tester.getSize(find.byType(Checkbox)).width,
+        tokens.controlHeight(16),
+      );
+      await tester.tap(find.text('Current page'));
+      expect(changed, isTrue);
+      final row = find.byType(OutlinedButton);
+      expect(tester.getSize(row), Size(72, tokens.controlHeight(28)));
+      expect(
+        tester.widget<Text>(find.text('Long label')).overflow,
+        TextOverflow.ellipsis,
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(hits, 1);
+      expect(tester.widget<OutlinedButton>(row).focusNode!.hasFocus, isTrue);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('panel padding includes its border only on solid surfaces', (
+    tester,
+  ) async {
+    for (final glass in [false, true]) {
+      final theme = ackwrapTheme(Brightness.light, glass: glass);
+      const inside = ValueKey('inside');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: const Scaffold(
+            body: AckwrapCard.panel(
+              padding: EdgeInsets.all(12),
+              child: AckwrapInsetPanel(
+                child: SizedBox(key: inside, width: 100, height: 30),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final origin = tester.getTopLeft(find.byType(AckwrapCard));
+      final inset = glass ? 25.0 : 26.0;
+      expect(
+        tester.getTopLeft(find.byKey(inside)) - origin,
+        Offset(inset, inset),
+      );
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('Windows glass dashboard shares the tab strip lens and ink', (
     tester,
   ) async {

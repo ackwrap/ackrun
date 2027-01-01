@@ -510,10 +510,10 @@ class _WorkbenchToolbar extends StatelessWidget {
     final field = TextField(
       controller: search,
       onChanged: (_) => onSearchChanged(),
-      decoration: InputDecoration(
+      decoration: ackwrapSearchDecoration(
         hintText: strings.searchProxyGroupOrMember,
         fillColor: t.glass ? t.panelInset(context, strong: true) : null,
-        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+        iconSize: 18,
         isDense: true,
       ),
     );

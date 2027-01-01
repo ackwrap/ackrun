@@ -118,21 +118,55 @@ class AckwrapCard extends StatelessWidget {
     required this.child,
     this.clipBehavior,
     this.shape,
-  });
+    this.padding,
+  }) : _panel = false,
+       gradient = null,
+       shadows = null;
+
+  /// A bordered surface with the same glass treatment as a material card.
+  const AckwrapCard.panel({
+    super.key,
+    required this.child,
+    required this.padding,
+    this.gradient,
+    this.shadows,
+  }) : _panel = true,
+       clipBehavior = null,
+       shape = null;
 
   final Widget child;
   final Clip? clipBehavior;
   final ShapeBorder? shape;
+  final EdgeInsetsGeometry? padding;
+  final bool _panel;
+  final Gradient? gradient;
+  final List<BoxShadow>? shadows;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    if (_panel && !t.glass) {
+      return Container(
+        decoration: BoxDecoration(
+          color: t.card,
+          gradient: gradient,
+          border: Border.all(color: t.cardBorder),
+          borderRadius: BorderRadius.circular(t.radiusCard),
+          boxShadow: shadows ?? t.cardShadows,
+        ),
+        padding: padding,
+        child: child,
+      );
+    }
+    final body = padding == null
+        ? child
+        : Padding(padding: padding!, child: child);
     if (!t.glass) {
       return Card(
         margin: EdgeInsets.zero,
         clipBehavior: clipBehavior,
         shape: shape,
-        child: child,
+        child: body,
       );
     }
     final still =
@@ -143,11 +177,42 @@ class AckwrapCard extends StatelessWidget {
       radius: t.radiusCard,
       card: true,
       child: InputDecorationTheme(
-        data: InputDecorationTheme.of(
-          context,
-        ).copyWith(fillColor: t.panelInset(context, strong: true)),
-        child: still ? child : _CardLight(dark: t.dark, child: child),
+        data: InputDecorationTheme.of(context)
+            .copyWith(fillColor: t.panelInset(context, strong: true)),
+        child: still ? body : _CardLight(dark: t.dark, child: body),
       ),
+    );
+  }
+}
+
+/// A bordered inset. Unlike a material card this adds no margin or shadow.
+class AckwrapInsetPanel extends StatelessWidget {
+  const AckwrapInsetPanel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(13),
+    this.color,
+    this.tone,
+    this.outlined = true,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final Color? color, tone;
+  final bool outlined;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tone?.withValues(alpha: .12) ?? color ?? t.base,
+        borderRadius: BorderRadius.circular(t.radiusLarge),
+        border: outlined
+            ? Border.all(color: tone?.withValues(alpha: .35) ?? t.border)
+            : null,
+      ),
+      child: Padding(padding: padding, child: child),
     );
   }
 }

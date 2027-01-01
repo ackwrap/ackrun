@@ -11,6 +11,8 @@ import { api, request } from "@/services/api";
 import { writeClipboardText } from "@/utils/clipboard";
 import type {
   GeoAsset,
+  GeoRuleSet,
+  GeoAssetRequest,
   RouteRule,
   RouteRuleRequest,
   RouteRulePreviewResponse,
@@ -18,6 +20,13 @@ import type {
   StrategyItem,
   WSEvent,
 } from "@/services/types";
+import GeoSetList from "./rules/GeoSetList.vue";
+import {
+  failedSet,
+  pendingSet,
+  geoSummary,
+  setStatus,
+} from "./rules/geoRuleSets";
 import GeoDatabaseSection from "./rules/GeoDatabaseSection.vue";
 import RuleListSection from "./rules/RuleListSection.vue";
 import { isFixedRouteRule } from "./rules/useRuleSort";
@@ -119,8 +128,82 @@ const show = (s: string, t: "success" | "error" = "success") => {
         2,
       ),
   );
+const geoSets = computed(() =>
+  geoAssets.value.flatMap((a) => a.rule_sets ?? []),
+);
+const watchedIds = ref(new Set<number>());
+const watched = computed(() =>
+  geoSets.value.filter((r) =>
+    r.rule_ids?.some((id) => watchedIds.value.has(id)),
+  ),
+);
+const failedGeo = computed(() => watched.value.find(failedSet));
+const activeGeo = computed(() =>
+  watched.value.find((r) => r.status === "syncing"),
+);
+const geoReadError = ref(false);
+let geoVersion = 0,
+  geoTimer: number | undefined,
+  geoReading = false;
+function watchRule(row: RouteRule) {
+  if (!row.enabled || !["geoip", "geosite", "mixed"].includes(row.rule_type))
+    return false;
+  watchedIds.value.add(row.id);
+  geoReadError.value = false;
+  return true;
+}
+function acceptGeo(assets: GeoAsset[]) {
+  geoReady.value = true;
+  geoReadError.value = false;
+  geoAssets.value = assets;
+  if (
+    watchedIds.value.size &&
+    !watched.value.some((r) => pendingSet(r) || failedSet(r))
+  ) {
+    show(
+      translate(
+        watched.value.length ? "规则已保存 · Geo 分类已就绪" : "规则已保存",
+      ),
+    );
+    watchedIds.value.clear();
+  }
+}
+async function readGeo() {
+  if (geoReading) return;
+  geoReading = true;
+  const version = ++geoVersion;
+  try {
+    const assets = await api.getGeoAssets();
+    if (version === geoVersion) acceptGeo(assets);
+  } catch {
+    if (version === geoVersion) geoReadError.value = true;
+  } finally {
+    geoReading = false;
+  }
+}
+function scheduleGeoRead() {
+  if (geoTimer !== undefined) return;
+  geoTimer = window.setTimeout(() => {
+    geoTimer = undefined;
+    if (geoReading) scheduleGeoRead();
+    else void readGeo();
+  }, 300);
+}
+async function refreshSet(set: GeoRuleSet) {
+  const asset = geoAssets.value.find((a) =>
+    a.rule_sets?.some((r) => r.tag === set.tag),
+  );
+  if (!asset || pendingSet(set)) return;
+  try {
+    await api.syncGeoAsset(asset.id, set.tag);
+    scheduleGeoRead();
+  } catch {
+    show(translate("更新失败"), "error");
+  }
+}
 async function load() {
   const version = ++loadVersion;
+  const geoRequest = ++geoVersion;
   const [routeResult, subscriptionResult, geoResult] = await Promise.allSettled(
     [api.getRouteRules(), api.getRouteRuleSubscriptions(), api.getGeoAssets()],
   );
@@ -132,8 +215,10 @@ async function load() {
   subscriptionsReady.value = subscriptionResult.status === "fulfilled";
   subscriptions.value =
     subscriptionResult.status === "fulfilled" ? subscriptionResult.value : [];
-  geoReady.value = geoResult.status === "fulfilled";
-  geoAssets.value = geoResult.status === "fulfilled" ? geoResult.value : [];
+  if (geoRequest === geoVersion) {
+    if (geoResult.status === "fulfilled") acceptGeo(geoResult.value);
+    else geoReadError.value = true;
+  }
   const failure = [routeResult, subscriptionResult, geoResult].find(
     (r) => r.status === "rejected",
   );
@@ -237,13 +322,14 @@ async function saveRule() {
     const saved = existing
       ? await api.updateRouteRule(existing.id, body)
       : await api.createRouteRule(body);
-    show(
-      isFinalStrategyRule(editing.value)
-        ? translate("最终策略已更新，将自动应用")
-        : editing.value
-          ? translate("规则已更新，将自动应用")
-          : translate("规则已添加，将自动应用"),
-    );
+    if (!watchRule(saved))
+      show(
+        isFinalStrategyRule(editing.value)
+          ? translate("最终策略已更新，将自动应用")
+          : editing.value
+            ? translate("规则已更新，将自动应用")
+            : translate("规则已添加，将自动应用"),
+      );
     formOpen.value = false;
     resetRule();
     await load();
@@ -273,10 +359,10 @@ function cancelNewRuleStrategy() {
   newRuleDraft.value = null;
   formOpen.value = true;
 }
-async function finishNewRule() {
+async function finishNewRule(saved: RouteRule) {
   newRuleDraft.value = null;
   resetRule();
-  show(translate("规则与代理策略已保存，将自动应用"));
+  if (!watchRule(saved)) show(translate("规则与代理策略已保存，将自动应用"));
   await load();
 }
 async function openRuleStrategy(
@@ -354,7 +440,7 @@ async function toggleRule(r: RouteRule) {
   ruleSaving.value = true;
   try {
     await requireCurrentRule(r);
-    await api.updateRouteRule(r.id, {
+    const saved = await api.updateRouteRule(r.id, {
       name: r.name,
       enabled: !r.enabled,
       priority: r.priority,
@@ -364,6 +450,7 @@ async function toggleRule(r: RouteRule) {
       outbound: r.outbound,
       invert: r.invert,
     });
+    watchRule(saved);
     await load();
   } catch (e: any) {
     show(translate("规则状态更新失败: {0}", e.message), "error");
@@ -672,6 +759,10 @@ async function syncGeo(x?: GeoAsset) {
 }
 useRealtimeSocket((event: WSEvent) => {
   const data: any = event.data;
+  if (event.type === "geo.rules") {
+    scheduleGeoRead();
+    return;
+  }
   if (event.type === "geo.sync") {
     const asset = geoAssets.value.find((item) => item.id === data.id);
     if (asset) {
@@ -708,10 +799,15 @@ useRealtimeSocket((event: WSEvent) => {
       show(translate("Geo 数据库更新完成，{0} 项失败", data.failed), "error");
   }
 });
-async function updateGeo(x: GeoAsset, b: any) {
+async function updateGeo(x: GeoAsset, b: GeoAssetRequest) {
   try {
     await api.updateGeoAsset(x.id, b);
-    show(translate("{0} 自动更新设置已保存", x.name));
+    show(
+      translate(
+        "{0} 自动更新设置已保存",
+        b.apply_to_all ? "GeoIP + GeoSite" : x.name,
+      ),
+    );
     await load();
   } catch (e: any) {
     show(translate("Geo 自动更新设置保存失败: {0}", e.message), "error");
@@ -721,14 +817,75 @@ onMounted(() => {
   load();
   poll = window.setInterval(() => {
     if (isGeoSyncing.value || isRuleSubscriptionSyncing.value) load();
+    else if (
+      !geoReadError.value &&
+      (geoSets.value.some(pendingSet) ||
+        (watchedIds.value.size && !failedGeo.value))
+    )
+      void readGeo();
   }, 2000);
 });
-onBeforeUnmount(() => clearInterval(poll));
+onBeforeUnmount(() => {
+  clearInterval(poll);
+  clearTimeout(geoTimer);
+  geoVersion++;
+  loadVersion++;
+});
 </script>
 <template>
   <div class="space-y-4">
     <PageHeader :title="translate('规则管理')" />
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
+    <Teleport to="body">
+      <div
+        v-if="watchedIds.size"
+        role="status"
+        class="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-xl items-center gap-3 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 text-sm text-[var(--text-primary)] shadow-lg"
+      >
+        <div class="min-w-0 flex-1">
+          <strong>{{ translate("规则已保存") }}</strong>
+          <div
+            class="break-all text-xs"
+            :class="
+              failedGeo || geoReadError
+                ? 'text-[var(--color-error)]'
+                : 'text-[var(--text-secondary)]'
+            "
+          >
+            {{
+              geoReadError
+                ? translate("无法读取 Geo 进度")
+                : failedGeo
+                  ? failedGeo.tag + " · " + setStatus(failedGeo)
+                  : watched.length
+                    ? (activeGeo?.tag || "Geo") + " · " + geoSummary(watched)
+                    : translate("正在准备 Geo 分类")
+            }}
+          </div>
+        </div>
+        <button
+          v-if="failedGeo || geoReadError"
+          class="aw-action-button aw-action-neutral"
+          @click="geoReadError ? readGeo() : refreshSet(failedGeo!)"
+        >
+          {{ translate("重试") }}
+        </button>
+        <button
+          class="aw-action-button aw-action-neutral"
+          @click="watchedIds.clear()"
+        >
+          {{ translate("关闭") }}
+        </button>
+        <progress
+          v-if="!failedGeo && !geoReadError"
+          class="absolute inset-x-0 bottom-0 h-1 w-full"
+          max="100"
+          :value="
+            (activeGeo?.progress ?? -1) >= 0 ? activeGeo?.progress : undefined
+          "
+        />
+      </div>
+    </Teleport>
     <div v-if="loading" class="py-20 text-center">
       {{ translate("加载中...") }}
     </div>
@@ -746,10 +903,12 @@ onBeforeUnmount(() => clearInterval(poll));
       <GeoDatabaseSection
         v-if="geoReady"
         :geo-assets="geoAssets"
+        @refresh-set="refreshSet"
         :syncing="isGeoSyncing"
         @sync-all="syncGeo()"
         @sync-one="syncGeo"
         @update="updateGeo" /><RuleListSection
+        :geo-sets="geoSets"
         v-if="rulesReady"
         :rules="rules"
         :subscriptions="subscriptions"
@@ -851,6 +1010,12 @@ onBeforeUnmount(() => clearInterval(poll));
       @close="detailRule = null"
     >
       <div v-if="detailRule" class="grid gap-4 text-sm md:grid-cols-2">
+        <GeoSetList
+          class="md:col-span-2"
+          v-if="geoSets.some((r) => r.rule_ids?.includes(detailRule!.id))"
+          :sets="geoSets.filter((r) => r.rule_ids?.includes(detailRule!.id))"
+          @refresh="refreshSet"
+        />
         <div class="rounded-lg bg-[var(--bg-base)] p-3">
           <span class="text-[var(--text-tertiary)]">{{
             translate("类型")
@@ -938,3 +1103,15 @@ onBeforeUnmount(() => clearInterval(poll));
     />
   </div>
 </template>
+
+<style scoped>
+/* Spotlight sections form independent stacking contexts on compact screens. */
+:deep(
+  section:has(button[aria-controls="rule-list-actions"][aria-expanded="true"])
+),
+:deep(section:has(button[aria-controls^="geo-"][aria-expanded="true"])),
+:deep(article:has(button[aria-controls^="geo-"][aria-expanded="true"])) {
+  position: relative;
+  z-index: 30;
+}
+</style>

@@ -224,7 +224,10 @@ export const api = {
     }),
   checkAppUpdate: () => request<AppUpdateStatus>("/app/update"),
   getAppUpdateInstallStatus: (signal?: AbortSignal) =>
-    request<AppUpdateInstallStatus>("/app/update/status", { signal, cache: "no-store" }),
+    request<AppUpdateInstallStatus>("/app/update/status", {
+      signal,
+      cache: "no-store",
+    }),
   installAppUpdate: (version: string) =>
     request<AppUpdateInstallResponse>("/app/update", {
       method: "POST",
@@ -508,8 +511,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  syncGeoAsset: (id: number) =>
-    request<ActionResponse>(`/rules/geo/${id}/sync`, { method: "POST" }),
+  syncGeoAsset: (id: number, tag?: string) =>
+    request<ActionResponse>(
+      `/rules/geo/${id}/sync${tag ? "?tag=" + encodeURIComponent(tag) : ""}`,
+      { method: "POST" },
+    ),
   syncAllGeoAssets: () =>
     request<ActionResponse>("/rules/geo/sync", { method: "POST" }),
   lookupGeo: (target: string, dnsServer?: string) =>

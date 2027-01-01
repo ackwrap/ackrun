@@ -39,7 +39,7 @@ func (s *Store) ListGeoAssets() ([]model.GeoAsset, error) {
 	if err := s.EnsureDefaultGeoAssets(); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT id, name, type, source, url, use_proxy, sync_mode, sync_time, sync_weekday, sync_status, sync_error, last_sync_at, local_path, cached_updated_at, created_at, updated_at FROM geo_assets ORDER BY id ASC`)
+	rows, err := s.db.Query(`SELECT id, name, type, source, url, use_proxy, sync_mode, sync_time, sync_weekday, sync_status, sync_error, last_sync_at, local_path, cached_updated_at, created_at, updated_at, catch_up, sync_rules FROM geo_assets ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (s *Store) GetGeoAsset(id int64) (*model.GeoAsset, error) {
 	if err := s.EnsureDefaultGeoAssets(); err != nil {
 		return nil, err
 	}
-	row := s.db.QueryRow(`SELECT id, name, type, source, url, use_proxy, sync_mode, sync_time, sync_weekday, sync_status, sync_error, last_sync_at, local_path, cached_updated_at, created_at, updated_at FROM geo_assets WHERE id = ?`, id)
+	row := s.db.QueryRow(`SELECT id, name, type, source, url, use_proxy, sync_mode, sync_time, sync_weekday, sync_status, sync_error, last_sync_at, local_path, cached_updated_at, created_at, updated_at, catch_up, sync_rules FROM geo_assets WHERE id = ?`, id)
 	item, err := scanGeoAsset(row)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -73,7 +73,16 @@ func (s *Store) GetGeoAsset(id int64) (*model.GeoAsset, error) {
 
 func (s *Store) UpdateGeoAsset(id int64, req *model.GeoAssetRequest) (*model.GeoAsset, error) {
 	now := time.Now().UnixMilli()
-	_, err := s.db.Exec(`UPDATE geo_assets SET url = CASE WHEN ? = '' THEN url ELSE ? END, use_proxy = ?, sync_mode = ?, sync_time = ?, sync_weekday = ?, updated_at = ? WHERE id = ?`, req.URL, req.URL, boolToInt(req.UseProxy), req.SyncMode, req.SyncTime, req.SyncWeekday, now, id)
+	// One statement keeps the shared plan atomic. Never copy source URLs or
+	// proxy preferences from one database to the other.
+	_, err := s.db.Exec(`UPDATE geo_assets SET
+        url = CASE WHEN NOT ? AND id = ? AND ? != '' THEN ? ELSE url END,
+        use_proxy = CASE WHEN NOT ? AND id = ? THEN ? ELSE use_proxy END,
+        sync_mode = ?, sync_time = ?, sync_weekday = ?,
+        catch_up = COALESCE(?, catch_up), sync_rules = COALESCE(?, sync_rules),
+        updated_at = ? WHERE id = ? OR (? AND EXISTS (SELECT 1 FROM geo_assets WHERE id = ?))`,
+		req.ApplyToAll, id, req.URL, req.URL, req.ApplyToAll, id, boolToInt(req.UseProxy), req.SyncMode, req.SyncTime,
+		req.SyncWeekday, req.CatchUp, req.SyncRules, now, id, req.ApplyToAll, id)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +145,7 @@ type geoAssetScanner interface {
 func scanGeoAsset(scanner geoAssetScanner) (*model.GeoAsset, error) {
 	var item model.GeoAsset
 	var useProxy int
-	if err := scanner.Scan(&item.ID, &item.Name, &item.Type, &item.Source, &item.URL, &useProxy, &item.SyncMode, &item.SyncTime, &item.SyncWeekday, &item.SyncStatus, &item.SyncError, &item.LastSyncAt, &item.LocalPath, &item.CachedUpdatedAt, &item.CreatedAt, &item.UpdatedAt); err != nil {
+	if err := scanner.Scan(&item.ID, &item.Name, &item.Type, &item.Source, &item.URL, &useProxy, &item.SyncMode, &item.SyncTime, &item.SyncWeekday, &item.SyncStatus, &item.SyncError, &item.LastSyncAt, &item.LocalPath, &item.CachedUpdatedAt, &item.CreatedAt, &item.UpdatedAt, &item.CatchUp, &item.SyncRules); err != nil {
 		return nil, err
 	}
 	item.UseProxy = useProxy != 0

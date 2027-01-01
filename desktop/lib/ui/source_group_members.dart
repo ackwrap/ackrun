@@ -374,11 +374,11 @@ class _GroupMemberTable extends StatelessWidget {
               visualDensity: VisualDensity.compact,
             ),
           )
-        : SourceGroupCheck(
+        : AckwrapTableCheckbox(
             label: strings.selection2(row.name.toString()),
             value: selected.contains(row.uid),
             large: card,
-            onChanged: onSelect == null ? null : () => onSelect!(row),
+            onChanged: onSelect == null ? null : (_) => onSelect!(row),
           );
     Widget choose(NodeGroupMember row) => AckwrapActionButton(
       key: ValueKey('node-group-picker-select:${row.uid}'),

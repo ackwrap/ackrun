@@ -284,28 +284,23 @@ class _BypassHeading extends StatelessWidget {
       spacing: 12,
       runSpacing: 12,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                Icon(
-                  Icons.gpp_bad_outlined,
-                  size: 18,
-                  color: AckwrapTokens.of(context).accent,
-                ),
-                Semantics(
-                  header: true,
-                  child: Text(
-                    strings.trafficExclusions,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-              ],
-            ),
+        AckwrapSectionHeader(
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              Icon(
+                Icons.gpp_bad_outlined,
+                size: 18,
+                color: AckwrapTokens.of(context).accent,
+              ),
+              Text(
+                strings.trafficExclusions,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ],
+          ),
+          details: [
             Text(
               strings.specifiesWhichTrafficBypassesTransparencyAgent,
               style: caption,

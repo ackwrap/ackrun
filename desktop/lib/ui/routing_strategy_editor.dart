@@ -249,7 +249,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
           enableIMEPersonalizedLearning: false,
           decoration: InputDecoration(hintText: strings.searchNodeGroup),
         ),
-        _SubscriptionBox(
+        AckwrapInsetPanel(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 230),
             child: SingleChildScrollView(
@@ -317,7 +317,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
                 strings.businessRuleProxyGroupName,
                 style: _subscriptionLabel(context),
               ),
-              _SubscriptionBox(child: AckwrapFlagText(form.name)),
+              AckwrapInsetPanel(child: AckwrapFlagText(form.name)),
               Text(strings.strategyNameFollowsRule, style: hint),
             ],
           ),

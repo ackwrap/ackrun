@@ -304,11 +304,7 @@ void _panelControlsTests() {
       if (file.path.endsWith('ai_workbench_page.dart')) {
         expect(
           usages,
-          unorderedEquals([
-            'Switch(',
-            'AckwrapActionButton(',
-            'showDialog<T>(',
-          ]),
+          unorderedEquals(['AckwrapActionButton(', 'showDialog<T>(']),
         );
       } else {
         expect(usages, isEmpty, reason: file.path);

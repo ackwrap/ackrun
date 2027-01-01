@@ -1351,6 +1351,7 @@ class DesktopSession extends ChangeNotifier {
         _workspaceUpdates.add(event);
       case 'route_rule_subscription.sync':
       case 'route_rule_subscription.sync_all':
+      case 'geo.rules':
       case 'geo.sync':
       case 'geo.sync_all':
         if (page == DesktopPage.routing) _workspaceUpdates.add(event);

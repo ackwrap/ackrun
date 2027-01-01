@@ -702,17 +702,19 @@ class _SourceNodesState extends State<SourceNodes> {
       shrinkWrap: true,
       pinLastColumn: true,
       selected: (index) => _selected.contains(_selectionKey(items[index])),
-      firstHeading: _NodeCheckbox(
-        caption: strings.selectCurrentPage,
-        checked: _pageSelection,
+      firstHeading: AckwrapTableCheckbox(
+        density: AckwrapCheckboxDensity.compact,
+        label: strings.selectCurrentPage,
+        value: _pageSelection,
         onChanged: _canSelect ? (_) => _togglePage() : null,
       ),
       cardHeading: items.isEmpty
           ? null
-          : _NodeCheckbox(
-              caption: strings.selectCurrentPage,
-              showCaption: true,
-              checked: _pageSelection,
+          : AckwrapTableCheckbox(
+              density: AckwrapCheckboxDensity.compact,
+              label: strings.selectCurrentPage,
+              caption: true,
+              value: _pageSelection,
               onChanged: _canSelect ? (_) => _togglePage() : null,
             ),
       columns: [
