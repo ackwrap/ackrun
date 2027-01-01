@@ -1,7 +1,8 @@
 # WebUI contracts
 
-The Vue WebUI serves desktop browsers and mobile management. Follow the
-[platform boundaries](../AGENTS.md#platform-and-data-boundaries) for parity.
+The Vue WebUI serves desktop and mobile browsers. Follow the shared
+[platform boundaries](../AGENTS.md#platform-and-data-boundaries) when
+synchronizing changes with the Flutter desktop panel.
 Use [package.json](package.json) and `package-lock.json` for scripts and versions.
 
 ## Interaction and data

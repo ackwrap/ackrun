@@ -2,7 +2,8 @@
 
 The Flutter panel and tray control a separate Go service. Closing the panel or
 exiting the client must preserve the service and core. Follow the shared
-[platform boundaries](../AGENTS.md#platform-and-data-boundaries).
+[platform boundaries](../AGENTS.md#platform-and-data-boundaries) when
+synchronizing changes with the Vue WebUI.
 
 ## Integration
 
