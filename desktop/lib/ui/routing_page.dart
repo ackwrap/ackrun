@@ -84,7 +84,9 @@ class _RoutingPageState extends State<RoutingPage> {
   void _acceptGeo(List<DesktopGeoRuleSet>? sets) {
     if (!mounted) return;
     if (sets == null) {
-      if (_watched.isNotEmpty) setState(() => _geoReadFailed = true);
+      if (_watched.isNotEmpty || _geoSets.value.isNotEmpty) {
+        setState(() => _geoReadFailed = true);
+      }
       return;
     }
     if (sets.isEmpty && _geoSets.value.isEmpty && _watched.isEmpty) return;
@@ -142,6 +144,8 @@ class _RoutingPageState extends State<RoutingPage> {
       _connectionRevision++;
       _geoKey = GlobalKey<_RoutingGeoSectionState>();
       _geoSets.value = [];
+      _geoReadFailed = false;
+      _checkingGeo = false;
       _watched.clear();
       _rules = null;
       _loadError = null;
@@ -871,6 +875,51 @@ class _RoutingPageState extends State<RoutingPage> {
               ],
             ),
           ),
+          if (_geoSets.value.isNotEmpty) ...[
+            SizedBox(height: mobile ? 10 : 16),
+            _RoutingSection(
+              key: const ValueKey('routing-geo-usage'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: mobile ? 10 : 16,
+                children: [
+                  Row(
+                    spacing: 8,
+                    children: [
+                      const Icon(Icons.layers_outlined, size: 17),
+                      Expanded(
+                        child: Text(
+                          strings.geoReferenced,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      if (!_geoReadFailed)
+                        _GeoPill(
+                          '${strings.geoReady} '
+                          '${_geoSets.value.where((r) => r.status == "ready").length}/${_geoSets.value.length}',
+                        ),
+                    ],
+                  ),
+                  if (_geoReadFailed)
+                    AckwrapNotice(
+                      message: strings.geoReadFailed,
+                      isError: true,
+                      actionLabel: strings.refreshStatus,
+                      onAction: _geoKey.currentState?.reloadRules,
+                    )
+                  else
+                    _GeoSetList(
+                      sets: _geoSets.value,
+                      ruleNames: {
+                        for (final rule in rules ?? const <DesktopRouteRule>[])
+                          rule.id: _ruleName(rule),
+                      },
+                      onRetry: _retryGeo,
+                    ),
+                ],
+              ),
+            ),
+          ],
           SizedBox(height: mobile ? 10 : 16),
           _RoutingSubscriptionsSection(
             key: ObjectKey(widget.api),

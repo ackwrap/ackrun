@@ -120,7 +120,8 @@ const detail = ref<NodeItem | null>(null),
   renameText = ref(""),
   findText = ref(""),
   replaceText = ref(""),
-  deleteOpen = ref(false);
+  deletion = ref<{ ids: number[]; name?: string } | null>(null),
+  deleting = ref(false);
 const toastType = ref<"success" | "error" | "info">("success"),
   selectedNodes = computed(() =>
     nodes.value.filter((n) => selected.value.has(n.id)),
@@ -248,6 +249,7 @@ async function updateNode(
   nodes.value.forEach((n) => {
     if (n.id === id) n[field] = value;
   });
+  if (detail.value?.id === id) detail.value[field] = value;
 }
 async function enabled(n: NodeItem) {
   try {
@@ -374,20 +376,31 @@ async function saveRename() {
   }
 }
 async function remove() {
+  const target = deletion.value;
+  if (!target?.ids.length || deleting.value) return;
+  deleting.value = true;
   try {
-    const r = await api.batchDeleteNodes(selectedIDs.value);
+    const r = await api.batchDeleteNodes(target.ids);
     show(
       translate("删除完成：成功 {0}，失败 {1}", r.success, r.failed),
       r.failed ? "error" : "success",
     );
-    deleteOpen.value = false;
+    deletion.value = null;
     await Promise.all([loadNodes(), loadFacets()]);
   } catch (e: any) {
     show(translate("删除失败: {0}", e.message), "error");
+  } finally {
+    deleting.value = false;
   }
 }
-const address = (n: NodeItem) => `${n.server}:${n.server_port}`,
-  formatUpdatedAt = (value: number) =>
+function address({ server, server_port }: NodeItem) {
+  if (!server || /[\s/@?#]/.test(server)) return "—";
+  if (!server_port) return server;
+  const host =
+    server.includes(":") && !server.startsWith("[") ? `[${server}]` : server;
+  return `${host}:${server_port}`;
+}
+const formatUpdatedAt = (value: number) =>
     value > 0
       ? new Date(value).toLocaleString(displayLocale.value, {
           hourCycle: "h23",
@@ -592,7 +605,7 @@ onMounted(async () => {
           ><button
             class="aw-action-button aw-action-danger"
             :disabled="!selectedNodes.length"
-            @click="deleteOpen = true"
+            @click="deletion = { ids: selectedIDs }"
           >
             <Trash2 :size="14" />{{ translate("批量删除") }}</button
           ><button
@@ -768,11 +781,12 @@ onMounted(async () => {
             {{ translate("订阅：")
             }}{{ node.subscription_name || node.subscription_id }}
           </div>
-          <div>UID：{{ node.uid }}</div>
           <div>
             {{ translate("更新时间") }} · {{ formatUpdatedAt(node.updated_at) }}
           </div>
-          <div class="flex flex-wrap gap-1.5 pt-1">
+          <div
+            class="flex flex-wrap gap-1.5 pt-1 [&>button]:grow [&>button]:basis-[28%]"
+          >
             <button
               class="aw-action-button"
               :class="node.enabled ? 'aw-action-neutral' : 'aw-action-success'"
@@ -801,24 +815,28 @@ onMounted(async () => {
             >
               <Eye :size="14" />{{ translate("详情") }}
             </button>
+            <button
+              class="aw-action-button aw-action-danger"
+              @click="deletion = { ids: [node.id], name: node.name }"
+            >
+              <Trash2 :size="14" />{{ translate("删除") }}
+            </button>
           </div>
         </div>
       </MobileNodeTable>
       <div v-else class="aw-data-table-wrap aw-mobile-table-wrap">
-        <table class="aw-data-table aw-mobile-table min-w-[1384px] table-fixed">
+        <table class="aw-data-table aw-mobile-table min-w-[1392px] table-fixed">
           <colgroup>
             <col class="w-10" />
-            <col class="w-44" />
+            <col class="w-48" />
             <col class="w-20" />
-            <col class="w-40" />
-            <col class="w-20" />
-            <col class="w-28" />
-            <col class="w-20" />
+            <col class="w-56" />
             <col class="w-24" />
-            <col class="w-20" />
             <col class="w-24" />
+            <col class="w-[88px]" />
+            <col class="w-20" />
             <col class="w-36" />
-            <col class="w-60" />
+            <col class="w-[352px]" />
           </colgroup>
           <thead>
             <tr>
@@ -835,11 +853,9 @@ onMounted(async () => {
                   translate('协议'),
                   translate('地址'),
                   translate('订阅'),
-                  'UID',
                   translate('延迟'),
                   translate('状态'),
                   translate('启用'),
-                  translate('首选'),
                   translate('更新时间'),
                   translate('操作'),
                 ]"
@@ -856,7 +872,7 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-if="!nodes.length">
-              <td colspan="12" class="py-14 text-center">
+              <td colspan="10" class="py-14 text-center">
                 {{
                   loading
                     ? translate("加载中...")
@@ -902,14 +918,11 @@ onMounted(async () => {
               >
                 {{ n.subscription_name || n.subscription_id }}
               </td>
-              <td data-label="UID" class="truncate font-mono" :title="n.uid">
-                {{ n.uid.slice(0, 12) }}…
-              </td>
-              <td :data-label="translate('延迟')">
+              <td :data-label="translate('延迟')" class="whitespace-nowrap">
                 <button @click="ping([n.uid])">
                   {{
                     tcping.has(n.uid)
-                      ? translate("测速中...")
+                      ? translate("测速中…")
                       : n.latency_ms > 0
                         ? `${n.latency_ms} ms`
                         : "--"
@@ -926,13 +939,6 @@ onMounted(async () => {
               <td :data-label="translate('启用')">
                 <button @click="enabled(n)">
                   {{ n.enabled ? translate("启用") : translate("禁用") }}
-                </button>
-              </td>
-              <td :data-label="translate('首选')">
-                <button @click="preferred(n)">
-                  <Star :size="12" class="inline" />{{
-                    n.preferred ? translate("首选") : translate("普通")
-                  }}
                 </button>
               </td>
               <td
@@ -965,6 +971,12 @@ onMounted(async () => {
                     @click="detail = n"
                   >
                     <Eye :size="13" />{{ translate("详情") }}
+                  </button>
+                  <button
+                    class="aw-action-button aw-action-danger"
+                    @click="deletion = { ids: [n.id], name: n.name }"
+                  >
+                    <Trash2 :size="13" />{{ translate("删除") }}
                   </button>
                 </div>
               </td>
@@ -1026,7 +1038,7 @@ onMounted(async () => {
         </button>
       </template>
       <template v-if="detail"
-        ><div class="grid gap-3 md:grid-cols-2">
+        ><div class="grid gap-3 [overflow-wrap:anywhere] md:grid-cols-2">
           <div class="md:col-span-2">
             {{ translate("名称：")
             }}<NodeFlagName :name="detail.name" :flag="flags[detail.id]" />
@@ -1038,6 +1050,19 @@ onMounted(async () => {
             {{ translate("订阅：")
             }}{{ detail.subscription_name || detail.subscription_id }}
           </div>
+          <button
+            class="aw-action-button aw-action-neutral justify-self-start"
+            :aria-pressed="detail.preferred"
+            @click="preferred(detail)"
+          >
+            <Star
+              :size="13"
+              :fill="detail.preferred ? 'currentColor' : 'none'"
+            />
+            {{
+              detail.preferred ? translate("取消首选") : translate("设为首选")
+            }}
+          </button>
         </div>
         <pre
           class="mt-4 max-h-[50vh] overflow-auto rounded-md bg-[var(--bg-base)] p-4 text-xs"
@@ -1100,17 +1125,24 @@ onMounted(async () => {
       ></Modal
     >
     <ConfirmDialog
-      :open="deleteOpen"
-      :title="translate('批量删除节点')"
-      :message="
-        translate(
-          '确定删除选中的 {0} 个节点吗？此操作不可恢复。',
-          selectedNodes.length,
-        )
+      :open="!!deletion"
+      :title="
+        deletion?.name != null
+          ? translate('确认删除')
+          : translate('批量删除节点')
       "
+      :message="
+        deletion?.name != null
+          ? translate('确定删除“{0}”吗？', deletion.name)
+          : translate(
+              '确定删除选中的 {0} 个节点吗？此操作不可恢复。',
+              deletion?.ids.length ?? 0,
+            )
+      "
+      danger
       :confirm-text="translate('删除')"
       @confirm="remove"
-      @cancel="deleteOpen = false"
+      @cancel="!deleting && (deletion = null)"
     />
   </div>
 </template>

@@ -253,8 +253,7 @@ class NodeInspectionsApi {
 
 final _host = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,252}$');
 
-// Only the diagnostics view needs the host. Never display a connection URI
-// or other credentials a malformed node might have in its server field.
+// Node rows and diagnostics may display a host, never a connection URI.
 String nodeTraceHost(Object? value) {
   if (value is! String) return '';
   final host = value.trim();

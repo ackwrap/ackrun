@@ -496,19 +496,48 @@ void main() {
       ])..category = 'syncing';
       await tester.pumpWidget(_host(backend.api, dark: width < 640));
       await tester.pumpAndSettle();
+      final usage = _key('routing-geo-usage');
+      Finder inUsage(Finder item) => find.descendant(of: usage, matching: item);
+      expect(usage, findsNothing);
       await _tap(tester, _key('routing-toggle:1'));
       expect(find.textContaining('geosite-example · 37%'), findsOneWidget);
+      expect(inUsage(find.text('37%')), findsOneWidget);
+      expect(inUsage(find.text('已就绪 0/1')), findsOneWidget);
+      expect(inUsage(find.text('Category test')), findsOneWidget);
+      final list = tester.getRect(_key('routing-list-section'));
+      final panel = tester.getRect(usage);
+      expect(panel.left, list.left);
+      expect(panel.right, list.right);
+      expect(panel.top, greaterThan(list.bottom));
+      expect(
+        panel.bottom,
+        lessThan(tester.getRect(_key('routing-subscriptions-section')).top),
+      );
       backend.category = 'failed';
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
-      expect(find.textContaining('请求超时'), findsOneWidget);
-      await _tap(tester, find.text('重试'));
+      expect(inUsage(find.text('请求超时')), findsOneWidget);
+      expect(find.textContaining('geosite-example · 请求超时'), findsOneWidget);
+      await _tap(tester, inUsage(find.byTooltip('重试')));
       expect(backend.category, 'ready');
       expect(find.textContaining('Geo 已就绪'), findsOneWidget);
+      expect(inUsage(find.text('已就绪 1/1')), findsOneWidget);
+      backend.geoError = true;
+      await tester.pumpWidget(
+        _host(backend.api, dark: width < 640, refreshRevision: 1),
+      );
+      await tester.pumpAndSettle();
+      expect(inUsage(find.text('无法读取 Geo 进度')), findsOneWidget);
+      expect(inUsage(find.text('已就绪 1/1')), findsNothing);
+      backend.geoError = false;
+      await _tap(tester, inUsage(find.text('刷新状态')));
+      expect(inUsage(find.text('已就绪 1/1')), findsOneWidget);
       await _tap(tester, _key('routing-geo-disclosure'));
       expect(find.text('数据说明'), findsNothing);
-      await _tap(tester, find.text('分类 1/1'));
       expect(find.text('geosite-example'), findsOneWidget);
+      expect(inUsage(find.text('geosite-example')), findsOneWidget);
+      await _tap(tester, _key('routing-toggle:1'));
+      expect(usage, findsNothing);
       expect(tester.takeException(), isNull);
     });
     testWidgets('Geo progress preserves card layout at $width', (tester) async {
@@ -516,7 +545,18 @@ void main() {
       final backend = _TestBackend([]);
       await tester.pumpWidget(_host(backend.api));
       await tester.pumpAndSettle();
-      await _tap(tester, _key('routing-geo-disclosure'));
+      final header = _key('routing-geo-disclosure');
+      void checkArrow(IconData icon) {
+        final arrow = find.descendant(of: header, matching: find.byIcon(icon));
+        expect(
+          tester.getRect(arrow).right,
+          closeTo(tester.getRect(header).right, 1),
+        );
+      }
+
+      checkArrow(Icons.keyboard_arrow_down);
+      await _tap(tester, header);
+      checkArrow(Icons.keyboard_arrow_up);
       final card = _key('geo-asset:1');
       final before = tester.getRect(card);
       final below = _key('routing-list-section');
@@ -685,6 +725,7 @@ class _TestBackend {
   Object? readError, writeError, subscriptionError;
   Future<void>? writeBarrier;
   bool syncing = false;
+  bool geoError = false;
   String? category;
   int reads = 0, subscriptionReads = 0, geoReads = 0;
 
@@ -713,6 +754,7 @@ class _TestBackend {
     }
     if (method == 'GET' && path.length == 2 && path.last == 'geo') {
       geoReads++;
+      if (geoError) throw StateError('fixture failure');
       return [
         for (final (id, name, type, available) in [
           (1, 'GeoIP', 'geoip', true),

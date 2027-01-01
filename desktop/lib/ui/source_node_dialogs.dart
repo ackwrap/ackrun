@@ -11,10 +11,15 @@ ButtonStyle _nodeDialogButton(BuildContext context, {double width = 52}) =>
     );
 
 class _NodeDetailsDialog extends StatefulWidget {
-  const _NodeDetailsDialog({required this.node, required this.api});
+  const _NodeDetailsDialog({
+    required this.node,
+    required this.api,
+    required this.onPreferred,
+  });
 
   final DesktopNode node;
   final NodeInspectionsApi? api;
+  final VoidCallback? onPreferred;
 
   @override
   State<_NodeDetailsDialog> createState() => _NodeDetailsDialogState();
@@ -63,6 +68,19 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
       focusClose: !canShare,
       title: Text(strings.nodeDetails),
       headerActions: [
+        if (!t.mobile)
+          AckwrapIconAction(
+            label: node.preferred ? strings.undoPriority : strings.setPriority,
+            icon: node.preferred
+                ? Icons.star_rounded
+                : Icons.star_border_rounded,
+            onPressed: _copying || widget.onPreferred == null
+                ? null
+                : () {
+                    Navigator.of(context).pop();
+                    widget.onPreferred!();
+                  },
+          ),
         Tooltip(
           message: strings.copySharedLinkWithLinkSend,
           child: OutlinedButton(
@@ -92,8 +110,14 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
               columns: 2,
               minViewportWidth: 768,
               children: [
-                Text(strings.nodeUid(_shortUid(node))),
-                Text(strings.addressHidden2),
+                Text(
+                  strings.nodeUid(
+                    LibraryNodeActions.supportsUid(node.uid)
+                        ? node.uid
+                        : strings.hidden,
+                  ),
+                ),
+                Text(strings.fieldValue(strings.address, _nodeAddress(node))),
                 Text(strings.agreement2((_nodeProtocol(node)).toString())),
                 Text(strings.subscriptions6((_nodeSource(node)).toString())),
               ],

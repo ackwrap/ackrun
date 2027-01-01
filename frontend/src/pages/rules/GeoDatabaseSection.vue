@@ -8,15 +8,12 @@ import {
   RefreshCw,
   Search,
 } from "lucide-vue-next";
-import GeoSetList from "./GeoSetList.vue";
-import { geoSummary, failedSet, pendingSet } from "./geoRuleSets";
 import Modal from "@/components/ui/Modal.vue";
 import AdaptiveActionBar from "@/components/ui/AdaptiveActionBar.vue";
 import { api } from "@/services/api";
 import type {
   GeoAsset,
   GeoAssetRequest,
-  GeoRuleSet,
   GeoLookupResponse,
   GeoDomainsResponse,
 } from "@/services/types";
@@ -24,7 +21,6 @@ const p = defineProps<{ geoAssets: GeoAsset[]; syncing: boolean }>(),
   emit = defineEmits<{
     syncAll: [];
     syncOne: [GeoAsset];
-    refreshSet: [GeoRuleSet];
     update: [GeoAsset, GeoAssetRequest];
   }>(),
   target = ref(""),
@@ -40,10 +36,6 @@ const p = defineProps<{ geoAssets: GeoAsset[]; syncing: boolean }>(),
   editing = ref<number | null>(null);
 const both = ref(false);
 const queries = ref<Record<number, boolean>>({});
-const sets = computed(() => p.geoAssets.flatMap((a) => a.rule_sets ?? []));
-const needsAttention = computed(() =>
-  sets.value.some((r) => pendingSet(r) || failedSet(r)),
-);
 function shortTime(ms: number) {
   return new Date(ms).toLocaleString(displayLocale.value, {
     month: "2-digit",
@@ -167,7 +159,7 @@ function saveAssetSchedule() {
         <span
           class="flex items-center gap-2 text-xs"
           :class="
-            (failedAssetCount || sets.some(failedSet)) && !syncing
+            failedAssetCount && !syncing
               ? 'text-[var(--color-error)]'
               : 'text-[var(--text-secondary)]'
           "
@@ -177,13 +169,11 @@ function saveAssetSchedule() {
               ? translate("更新中 {0}%", activeSyncProgress)
               : failedAssetCount
                 ? translate("{0} 项更新失败", failedAssetCount)
-                : needsAttention
-                  ? geoSummary(sets)
-                  : translate(
-                      "{0} / {1} 可用",
-                      geoAssets.filter((x) => x.available).length,
-                      geoAssets.length,
-                    ) + (sets.length ? " · " + geoSummary(sets) : "")
+                : translate(
+                    "{0} / {1} 可用",
+                    geoAssets.filter((x) => x.available).length,
+                    geoAssets.length,
+                  )
           }}
           <ChevronDown :size="16" class="disclosure-arrow shrink-0" />
         </span>
@@ -280,22 +270,33 @@ function saveAssetSchedule() {
               <Clock3 :size="13" />{{ translate("自动更新") }}
             </button>
           </AdaptiveActionBar>
-          <div
-            class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]"
-          >
-            <span v-if="x.cached_updated_at"
-              >{{ translate("上次") }}
-              {{ shortTime(x.cached_updated_at) }}</span
+          <div class="mt-2 flex items-center gap-2">
+            <div
+              class="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]"
             >
-            <span v-if="x.next_sync_at"
-              >{{ translate("下次") }} {{ shortTime(x.next_sync_at) }}</span
+              <span v-if="x.cached_updated_at"
+                >{{ translate("上次") }}
+                {{ shortTime(x.cached_updated_at) }}</span
+              >
+              <span v-if="x.next_sync_at"
+                >{{ translate("下次") }} {{ shortTime(x.next_sync_at) }}</span
+              >
+              <span v-else-if="x.sync_mode === 'off'">{{
+                translate("未启用自动更新")
+              }}</span>
+              <span v-if="x.sync_rules === false && x.sync_mode !== 'off'">{{
+                translate("仅新分类")
+              }}</span>
+            </div>
+            <button
+              type="button"
+              class="aw-action-button aw-action-neutral shrink-0"
+              :aria-expanded="!!queries[x.id]"
+              @click="queries[x.id] = !queries[x.id]"
             >
-            <span v-else-if="x.sync_mode === 'off'">{{
-              translate("未启用自动更新")
-            }}</span>
-            <span v-if="x.sync_rules === false && x.sync_mode !== 'off'">{{
-              translate("仅新分类")
-            }}</span>
+              <ChevronDown v-if="queries[x.id]" :size="14" class="rotate-180" />
+              <Search v-else :size="14" />{{ translate("查询") }}
+            </button>
           </div>
           <p
             v-if="x.sync_status === 'failed'"
@@ -315,33 +316,6 @@ function saveAssetSchedule() {
               class="h-full rounded-full bg-[var(--color-info)] transition-[width] duration-200"
               :style="{ width: `${Math.max(2, x.sync_progress || 0)}%` }"
             />
-          </div>
-          <div
-            class="relative mt-3 min-h-11 border-t border-[var(--border-light)] pt-2"
-          >
-            <button
-              type="button"
-              class="aw-action-button aw-action-neutral absolute right-0 top-2"
-              :aria-expanded="!!queries[x.id]"
-              @click="queries[x.id] = !queries[x.id]"
-            >
-              {{ translate("查询")
-              }}<ChevronDown
-                :size="14"
-                :class="{ 'rotate-180': queries[x.id] }"
-              />
-            </button>
-            <details v-if="x.rule_sets?.length">
-              <summary
-                class="mr-24 flex min-h-8 cursor-pointer list-none items-center gap-2 text-xs text-[var(--text-secondary)]"
-              >
-                {{ geoSummary(x.rule_sets) }} <ChevronDown :size="14" />
-              </summary>
-              <GeoSetList
-                :sets="x.rule_sets"
-                @refresh="$emit('refreshSet', $event)"
-              />
-            </details>
           </div>
           <div v-show="queries[x.id]">
             <section

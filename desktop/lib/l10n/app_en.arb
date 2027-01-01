@@ -2431,7 +2431,7 @@
   "nodeNoLongerExists": "Node no longer exists",
   "nodeNumberInvalid": "Node number is invalid.",
   "nodePreview": "Node Preview",
-  "nodePriorityRemoved": "Node priority removed.",
+  "nodePriorityRemoved": "Node removed from preferred nodes.",
   "nodeReadingFailed": "Node reading failed: {arg0}",
   "@nodeReadingFailed": {
     "placeholders": {
@@ -2462,7 +2462,7 @@
       }
     }
   },
-  "nodesHaveBeenPrioritized": "Nodes have been prioritized.",
+  "nodesHaveBeenPrioritized": "Node marked as preferred.",
   "nodesIdentified": "{arg0} nodes identified",
   "@nodesIdentified": {
     "placeholders": {
@@ -3239,7 +3239,7 @@
   "setBuiltInGroup": "Fixed built-in group",
   "setCategories": "Settings categories",
   "setOfRulesTag": "Rule set tag",
-  "setPriority": "Set Priority",
+  "setPriority": "Set as preferred",
   "settings": "Settings",
   "settingsOrConnectionsHaveBeenChanged": "Settings or connections have been changed. Read them again.",
   "settingsSaved": "{arg0} settings saved",
@@ -3780,7 +3780,7 @@
   "unableToStartRemoteTerminalReconnect": "Unable to start remote terminal, please reconnect.",
   "uncached": "Uncached",
   "unconfigurated": "Not configured",
-  "undoPriority": "Undo Priority",
+  "undoPriority": "Remove preference",
   "ungenerated": "Ungenerated",
   "unknown": "Unknown",
   "unknownActions": "Unknown Actions",
@@ -3882,7 +3882,7 @@
     }
   },
   "updating": "Updating",
-  "updatingNodePriority": "Updating node priority…",
+  "updatingNodePriority": "Updating node preference…",
   "updatingState": "Updating state…",
   "updatingSubscriptions": "Updating Subscriptions",
   "upload": "Upload",
@@ -5153,7 +5153,8 @@
   "geoFailed": "Download failed",
   "geoQueue": "Queued",
   "geoPreparing": "Preparing",
-  "geoReferenced": "Referenced categories",
+  "geoReferenced": "Geo categories in use",
+  "geoReferencedBy": "Referenced by",
   "geoSaved": "Rule saved",
   "geoRefreshTags": "Update referenced categories automatically",
   "geoCatchUp": "Catch up once on startup",

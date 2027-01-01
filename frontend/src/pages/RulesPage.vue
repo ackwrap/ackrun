@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { FileJson2 } from "lucide-vue-next";
+import { FileJson2, Layers } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Modal from "@/components/ui/Modal.vue";
 import Toast from "@/components/ui/Toast.vue";
@@ -130,6 +130,9 @@ const show = (s: string, t: "success" | "error" = "success") => {
   );
 const geoSets = computed(() =>
   geoAssets.value.flatMap((a) => a.rule_sets ?? []),
+);
+const readyGeoCount = computed(
+  () => geoSets.value.filter((r) => r.status === "ready").length,
 );
 const watchedIds = ref(new Set<number>());
 const watched = computed(() =>
@@ -903,11 +906,11 @@ onBeforeUnmount(() => {
       <GeoDatabaseSection
         v-if="geoReady"
         :geo-assets="geoAssets"
-        @refresh-set="refreshSet"
         :syncing="isGeoSyncing"
         @sync-all="syncGeo()"
         @sync-one="syncGeo"
-        @update="updateGeo" /><RuleListSection
+        @update="updateGeo" />
+      <RuleListSection
         :geo-sets="geoSets"
         v-if="rulesReady"
         :rules="rules"
@@ -928,6 +931,37 @@ onBeforeUnmount(() => {
         @edit-strategy="openRuleStrategy"
         @remove="pending = $event"
         @detail="detailRule = $event" />
+      <section
+        v-if="geoSets.length"
+        class="space-y-4 rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="flex items-center gap-2 font-semibold">
+            <Layers :size="17" />{{ translate("已用 Geo 分类") }}
+          </h3>
+          <span
+            v-if="!geoReadError"
+            class="text-xs text-[var(--text-secondary)]"
+          >
+            {{ translate("已就绪") }} {{ readyGeoCount }}/{{ geoSets.length }}
+          </span>
+        </div>
+        <div
+          v-if="geoReadError"
+          class="flex items-center justify-between gap-2 text-[var(--color-error)]"
+        >
+          {{ translate("无法读取 Geo 进度") }}
+          <button class="aw-action-button aw-action-neutral" @click="readGeo">
+            {{ translate("重试") }}
+          </button>
+        </div>
+        <GeoSetList
+          v-else
+          :sets="geoSets"
+          :rules="rules"
+          @refresh="refreshSet"
+        />
+      </section>
       <RuleSubscriptionSection
         v-if="subscriptionsReady"
         :subscriptions="subscriptions"

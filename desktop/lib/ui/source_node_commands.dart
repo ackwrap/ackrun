@@ -220,7 +220,7 @@ extension _NodeCommands on _SourceNodesState {
 
   void _deleteNode(DesktopNode node) {
     final api = widget.optionsApi?.nodeActions;
-    if (api == null || !_canChange) return;
+    if (api == null || !_canChange || !_canDeleteNode(node)) return;
     final selection = node.id != null
         ? NodeSelection.ids([node.id!])
         : NodeSelection.uids([node.uid]);
@@ -259,7 +259,11 @@ extension _NodeCommands on _SourceNodesState {
       _dialogs.show<void>(
         context,
         (_) => switch (view) {
-          _NodeView.details => _NodeDetailsDialog(node: node, api: api),
+          _NodeView.details => _NodeDetailsDialog(
+            node: node,
+            api: api,
+            onPreferred: _canChange ? () => _setPreferred(node) : null,
+          ),
           _NodeView.trace => SourceNodeTrace(
             name: _nodeName(node),
             uid: node.uid,

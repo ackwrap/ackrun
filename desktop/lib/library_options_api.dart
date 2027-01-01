@@ -91,6 +91,7 @@ class LibraryNode extends DesktopNode {
     required super.preferred,
     required this.status,
     this.traceHost = '',
+    this.serverPort,
     this.subscriptionId,
     this.updatedAt,
     super.latencyMs,
@@ -98,6 +99,7 @@ class LibraryNode extends DesktopNode {
 
   final LibraryNodeStatus status;
   final String traceHost;
+  final int? serverPort;
   final int? subscriptionId;
   final DateTime? updatedAt;
 }
@@ -442,6 +444,10 @@ class LibraryOptionsApi {
         uid: uid,
         name: nameIsServer ? '' : libraryDisplayLabel(name, ''),
         traceHost: nodeTraceHost(server),
+        serverPort: switch (data['server_port']) {
+          final int port when port > 0 && port <= 65535 => port,
+          _ => null,
+        },
         protocol: _protocol.hasMatch(protocol) ? protocol : '',
         source: libraryDisplayLabel(source, ''),
         enabled: enabled,

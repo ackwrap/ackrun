@@ -10,9 +10,16 @@ String _nodeStatus(DesktopNode node) => switch (node) {
   LibraryNode(:final status) => status.name,
   _ => '--',
 };
-String _shortUid(DesktopNode node) => LibraryNodeActions.supportsUid(node.uid)
-    ? '${node.uid.substring(0, 12)}…'
-    : strings.hidden;
+String _nodeAddress(DesktopNode node) {
+  if (node is! LibraryNode || node.traceHost.isEmpty) return '--';
+  final host = node.traceHost;
+  final port = node.serverPort;
+  if (port == null) return host;
+  return host.contains(':') ? '[$host]:$port' : '$host:$port';
+}
+
+bool _canDeleteNode(DesktopNode node) =>
+    node.id != null || LibraryNodeActions.supportsUid(node.uid);
 
 String _nodeUpdated(DesktopNode node) {
   if (node case LibraryNode(updatedAt: final time?)) {
@@ -30,19 +37,21 @@ class _NodeRow extends StatelessWidget {
   const _NodeRow({
     super.key,
     required this.node,
+    required this.flagCode,
     required this.selected,
     required this.testing,
     this.onSelect,
     this.onEnabled,
-    this.onPreferred,
+    this.onDelete,
     this.onProbe,
     this.onDetails,
   });
 
   final DesktopNode node;
+  final String? flagCode;
   final bool selected, testing;
   final ValueChanged<bool?>? onSelect;
-  final VoidCallback? onEnabled, onPreferred, onProbe;
+  final VoidCallback? onEnabled, onDelete, onProbe;
   final ValueChanged<_NodeView>? onDetails;
 
   Widget _checkbox({bool card = false}) => AckwrapTableCheckbox(
@@ -55,24 +64,15 @@ class _NodeRow extends StatelessWidget {
 
   List<(String, Widget)> _fields(BuildContext context) => [
     (strings.agreement, AckwrapTableText(_nodeProtocol(node))),
-    (strings.address, Text(strings.hidden)),
+    (strings.address, AckwrapTableText(_nodeAddress(node))),
     (strings.subscriptions5, AckwrapTableText(_nodeSource(node))),
-    (
-      'UID',
-      Text(
-        _shortUid(node),
-        style: const TextStyle(fontFamily: 'monospace'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    ),
     (
       strings.delay,
       _statusButton(
         context,
         _SourceNodesState._probeLabel,
         testing
-            ? strings.speeding
+            ? strings.testingLatency
             : node.latencyMs == null
             ? '--'
             : '${node.latencyMs} ms',
@@ -89,16 +89,6 @@ class _NodeRow extends StatelessWidget {
         onEnabled,
       ),
     ),
-    (
-      strings.preferred,
-      _statusButton(
-        context,
-        node.preferred ? strings.undoPriority : strings.setPriority,
-        node.preferred ? strings.preferred : strings.normal,
-        onPreferred,
-        icon: Icons.star_border,
-      ),
-    ),
     (strings.updateTime, AckwrapTableText(_nodeUpdated(node))),
   ];
 
@@ -106,39 +96,37 @@ class _NodeRow extends StatelessWidget {
     BuildContext context,
     String tooltip,
     String text,
-    VoidCallback? action, {
-    IconData? icon,
-  }) => Align(
+    VoidCallback? action,
+  ) => Align(
     alignment: AlignmentDirectional.centerStart,
     child: Tooltip(
       message: tooltip,
       child: OutlinedButton(
         onPressed: action,
         style: ackwrapButtonStyle(context, size: AckwrapButtonSize.table),
-        child: icon == null
-            ? Text(text, maxLines: 1, overflow: TextOverflow.ellipsis)
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 3,
-                children: [
-                  Icon(icon, size: 12),
-                  Flexible(
-                    child: Text(
-                      text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
+        child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
     ),
   );
 
+  static bool get _english => desktopLocale.languageCode == 'en';
+  static int get actionColumnWidth => _english ? 368 : 304;
+  static double get _shortActionWidth => _english ? 76 : 61;
+
   static List<(_NodeView, String, IconData, double)> get _actionLabels => [
-    (_NodeView.trace, strings.routeTracking, Icons.route_outlined, 85.0),
+    (
+      _NodeView.trace,
+      strings.routeTracking,
+      Icons.route_outlined,
+      _english ? 105.0 : 85.0,
+    ),
     (_NodeView.exit, strings.iP, Icons.language_outlined, 74.0),
-    (_NodeView.details, strings.details, Icons.visibility_outlined, 61.0),
+    (
+      _NodeView.details,
+      strings.details,
+      Icons.visibility_outlined,
+      _shortActionWidth,
+    ),
   ];
 
   List<Widget> _actions({bool card = false, bool compactWidth = false}) => [
@@ -150,6 +138,14 @@ class _NodeRow extends StatelessWidget {
         compactCard: card,
         onPressed: onDetails == null ? null : () => onDetails!(kind),
       ),
+    _NodeRowAction(
+      label: strings.delete,
+      icon: Icons.delete_outline,
+      width: compactWidth ? _shortActionWidth - 2 : _shortActionWidth,
+      variant: AckwrapButtonVariant.dangerAction,
+      compactCard: card,
+      onPressed: onDelete,
+    ),
   ];
 
   Widget _tableActions() => LayoutBuilder(
@@ -157,10 +153,10 @@ class _NodeRow extends StatelessWidget {
       final scale = MediaQuery.textScalerOf(context);
       final needed =
           _actionLabels.fold(
-            0.0,
+            scale.scale(_shortActionWidth),
             (sum, action) => sum + scale.scale(action.$4),
           ) +
-          12;
+          18;
       final tight = constraints.maxWidth < needed;
       return Wrap(
         spacing: tight ? 4 : 6,
@@ -172,7 +168,13 @@ class _NodeRow extends StatelessWidget {
 
   List<Widget> cells(BuildContext context) => [
     _checkbox(),
-    AckwrapTableText(_nodeName(node)),
+    Row(
+      spacing: 5,
+      children: [
+        if (flagCode case final code?) AckwrapCountryFlag(code),
+        Expanded(child: AckwrapTableText(_nodeName(node))),
+      ],
+    ),
     for (final (_, value) in _fields(context)) value,
     _tableActions(),
   ];
@@ -180,6 +182,7 @@ class _NodeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AckwrapTableCard(
     selected: selected,
+    leading: flagCode == null ? null : AckwrapCountryFlag(flagCode!),
     title: _nodeName(node),
     trailing: _checkbox(card: true),
     fields: [
@@ -203,6 +206,7 @@ class _NodeRowAction extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.width,
+    this.variant = AckwrapButtonVariant.secondary,
     required this.compactCard,
     required this.onPressed,
   });
@@ -210,6 +214,7 @@ class _NodeRowAction extends StatelessWidget {
   final String label;
   final IconData icon;
   final double width;
+  final AckwrapButtonVariant variant;
   final bool compactCard;
   final VoidCallback? onPressed;
 
@@ -222,6 +227,7 @@ class _NodeRowAction extends StatelessWidget {
       label: label,
       tooltip: label,
       icon: icon,
+      variant: variant,
       size: AckwrapButtonSize.row,
       spacing: 5,
       onPressed: onPressed,
@@ -365,7 +371,8 @@ class _MobileNodeTable extends StatefulWidget {
   const _MobileNodeTable({
     super.key,
     required this.mobileDialogs,
-    required this.mobileActions,
+    required this.swipeActions,
+    required this.flagCodes,
     required this.onDelete,
     required this.items,
     this.offset = 0,
@@ -382,7 +389,8 @@ class _MobileNodeTable extends StatefulWidget {
   });
 
   final SourceDialogScope? mobileDialogs;
-  final LibraryNodeActions? mobileActions;
+  final bool swipeActions;
+  final Map<String, String> flagCodes;
   final ValueChanged<DesktopNode>? onDelete;
   final List<DesktopNode> items;
   final int offset;
@@ -407,39 +415,6 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
   static const _actionColWidth = 64.0;
 
   DesktopNode? _expanded;
-  Map<String, String> _flags = const {};
-
-  @override
-  void initState() {
-    super.initState();
-    _loadFlags();
-  }
-
-  Future<void> _loadFlags() async {
-    final api = widget.mobileActions;
-    if (api == null) return;
-    final items = widget.items;
-    final names = {
-      for (final node in items)
-        if (node.name.isNotEmpty &&
-            AckwrapCountryFlag.firstCodeInText(node.name) == null)
-          node.name,
-    };
-    final missing = names.where((name) => !_flags.containsKey(name)).toList();
-    if (missing.isEmpty) return;
-    try {
-      final flags = await api.inferFlags(missing);
-      if (!mounted || widget.items != items || widget.mobileActions != api) {
-        return;
-      }
-      setState(() {
-        _flags = {..._flags, ...flags}
-          ..removeWhere((name, _) => !names.contains(name));
-      });
-    } catch (_) {
-      // A failed flag lookup must not block the node list or its actions.
-    }
-  }
 
   static bool _sameNode(DesktopNode a, DesktopNode b) {
     if (identical(a, b)) return true;
@@ -463,11 +438,6 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
   @override
   void didUpdateWidget(_MobileNodeTable oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.mobileActions != oldWidget.mobileActions) _flags = const {};
-    if (widget.items != oldWidget.items ||
-        widget.mobileActions != oldWidget.mobileActions) {
-      _loadFlags();
-    }
     if (oldWidget.offset != widget.offset) {
       _expanded = null;
       return;
@@ -493,7 +463,7 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
   Future<void> _showActions(DesktopNode node, SourceDialogScope dialogs) async {
     if (dialogs.isOpen) return;
     final navigator = Navigator.of(context, rootNavigator: true);
-    final flag = AckwrapCountryFlag.codeForEmoji(_flags[node.name] ?? '');
+    final flag = widget.flagCodes[node.name];
     final route = mobileActionSheetRoute<ValueChanged<DesktopNode>>(
       context,
       sheetKey: const ValueKey('node-action-sheet'),
@@ -555,10 +525,8 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
     final scale = MediaQuery.textScalerOf(context);
     final headerHeight = math.max(34.0, scale.scale(30));
     final delayColWidth = math.max(_delayColWidth, scale.scale(_delayColWidth));
-    final actionColWidth = math.max(
-      _actionColWidth,
-      scale.scale(_actionColWidth),
-    );
+    final actions = widget.mobileDialogs == null ? 34.0 : _actionColWidth;
+    final actionColWidth = math.max(actions, scale.scale(actions));
     final zh = desktopLocale.languageCode == 'zh';
     final headStyle = theme.textTheme.labelSmall?.copyWith(
       color: t.secondary,
@@ -667,7 +635,10 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
     final status = _nodeStatus(node);
     final unavailable = status == 'unavailable';
     final name = _nodeName(node);
-    final flag = AckwrapCountryFlag.codeForEmoji(_flags[node.name] ?? '');
+    final flag = widget.flagCodes[node.name];
+    final delete = widget.onDelete != null && _canDeleteNode(node)
+        ? () => widget.onDelete!(node)
+        : null;
     final latencyText = isTesting
         ? strings.speeding
         : node.latencyMs != null && node.latencyMs! > 0
@@ -694,21 +665,17 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
       children: [
         _NodeSwipeActions(
           trailingWidth: delayColWidth + actionColWidth,
-          onProbe: widget.mobileActions != null && canProbe
+          onProbe: widget.swipeActions && canProbe
               ? () => widget.onProbe!(node)
               : null,
-          onDelete:
-              widget.onDelete != null &&
-                  (node.id != null || LibraryNodeActions.supportsUid(node.uid))
-              ? () => widget.onDelete!(node)
-              : null,
+          onDelete: widget.swipeActions ? delete : null,
           child: ColoredBox(
             color: isSelected
                 ? t.amberSoft.withValues(alpha: t.dark ? .14 : .28)
                 : Colors.transparent,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                minHeight: widget.mobileActions == null ? 44 : 48,
+                minHeight: widget.swipeActions ? 48 : 44,
               ),
               child: Row(
                 children: [
@@ -824,33 +791,36 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Semantics(
-                          button: true,
-                          enabled: canPreferred,
-                          toggled: node.preferred,
-                          label: node.preferred
-                              ? strings.undoPriority
-                              : strings.setPriority,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: canPreferred
-                                ? () => widget.onPreferred!(node)
-                                : null,
-                            child: SizedBox(
-                              width: 30,
-                              height: 38,
-                              child: Icon(
-                                node.preferred
-                                    ? Icons.star_rounded
-                                    : Icons.star_border_rounded,
-                                size: 17,
-                                color: !canPreferred
-                                    ? t.disabled
-                                    : (node.preferred ? t.accent : t.tertiary),
+                        if (widget.mobileDialogs != null)
+                          Semantics(
+                            button: true,
+                            enabled: canPreferred,
+                            toggled: node.preferred,
+                            label: node.preferred
+                                ? strings.undoPriority
+                                : strings.setPriority,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: canPreferred
+                                  ? () => widget.onPreferred!(node)
+                                  : null,
+                              child: SizedBox(
+                                width: 30,
+                                height: 38,
+                                child: Icon(
+                                  node.preferred
+                                      ? Icons.star_rounded
+                                      : Icons.star_border_rounded,
+                                  size: 17,
+                                  color: !canPreferred
+                                      ? t.disabled
+                                      : (node.preferred
+                                            ? t.accent
+                                            : t.tertiary),
+                                ),
                               ),
                             ),
                           ),
-                        ),
                         Semantics(
                           button: true,
                           expanded: widget.mobileDialogs == null
@@ -898,13 +868,8 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                   AckwrapFlagText(_nodeSource(node)),
                 ),
                 AckwrapMobileDetailItem(
-                  'UID',
-                  Text(
-                    _shortUid(node),
-                    style: const TextStyle(fontFamily: 'monospace'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  strings.address,
+                  Text(_nodeAddress(node)),
                 ),
                 AckwrapMobileDetailItem(
                   strings.updateTime,
@@ -929,6 +894,13 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                         ? null
                         : () => widget.onDetails!(node, kind),
                   ),
+                AckwrapActionButton(
+                  label: strings.delete,
+                  icon: Icons.delete_outline,
+                  variant: AckwrapButtonVariant.dangerAction,
+                  size: AckwrapButtonSize.table,
+                  onPressed: delete,
+                ),
               ],
             ),
           ),

@@ -290,6 +290,7 @@ class _Fixture {
     Map<String, Object?>? body,
   }) async {
     final key = path.join('/');
+    if (method == 'POST' && key == 'nodes/flags') return {'items': []};
     if (method != 'GET') writes.add((method, key, body));
     switch ((method, key)) {
       case ('GET', 'node-groups'):

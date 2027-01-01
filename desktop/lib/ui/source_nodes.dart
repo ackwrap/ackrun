@@ -65,6 +65,7 @@ class _SourceNodesState extends State<SourceNodes> {
   final _groupsTabFocus = FocusNode();
   final _policyTabFocus = FocusNode();
   final _selected = <String>{};
+  final _flagCodes = <String, String>{};
   final _filters = <SourceNodeFilter, String>{};
   final _dialogs = SourceDialogScope();
   Timer? _searchDelay;
@@ -125,6 +126,7 @@ class _SourceNodesState extends State<SourceNodes> {
       _facets = null;
       _facetsFailed = false;
       _page = null;
+      _flagCodes.clear();
       _selected.clear();
     }
     if ((_tab == _NodeTab.groups && widget.optionsApi == null) ||
@@ -258,6 +260,7 @@ class _SourceNodesState extends State<SourceNodes> {
           _loading = false;
           _selected.retainAll(page.items.map(_selectionKey));
         });
+        unawaited(_loadFlags(page, version));
         return;
       }
     } catch (_) {
@@ -266,6 +269,33 @@ class _SourceNodesState extends State<SourceNodes> {
         _loading = false;
         _readFailed = true;
       });
+    }
+  }
+
+  Future<void> _loadFlags(DesktopNodePage page, int version) async {
+    final api = widget.optionsApi?.nodeActions;
+    if (api == null) return;
+    final names = {
+      for (final node in page.items)
+        if (node.name.isNotEmpty &&
+            AckwrapCountryFlag.firstCodeInText(node.name) == null)
+          node.name,
+    };
+    _flagCodes.removeWhere((name, _) => !names.contains(name));
+    final missing = names.where((n) => !_flagCodes.containsKey(n)).toList();
+    if (missing.isEmpty) return;
+    try {
+      final flags = await api.inferFlags(missing);
+      if (!mounted || version != _readVersion || flags.isEmpty) return;
+      setState(() {
+        for (final entry in flags.entries) {
+          if (AckwrapCountryFlag.codeForEmoji(entry.value) case final code?) {
+            _flagCodes[entry.key] = code;
+          }
+        }
+      });
+    } catch (_) {
+      // Flag inference is optional. Keep the loaded page usable.
     }
   }
 
@@ -653,14 +683,14 @@ class _SourceNodesState extends State<SourceNodes> {
     final mobile =
         AckwrapTokens.of(context).mobile ||
         SystemVpnScope.maybeOf(context) != null;
+    final canDelete = _canChange && widget.optionsApi != null;
     if (mobile || MediaQuery.sizeOf(context).width < 640) {
       return _MobileNodeTable(
         key: ValueKey(('mobile-node-table', _listRevision)),
         mobileDialogs: mobile ? _dialogs : null,
-        mobileActions: mobile ? widget.optionsApi?.nodeActions : null,
-        onDelete: _canChange && mobile && widget.optionsApi != null
-            ? _deleteNode
-            : null,
+        swipeActions: mobile && widget.optionsApi != null,
+        flagCodes: _flagCodes,
+        onDelete: canDelete ? _deleteNode : null,
         items: items,
         offset: _offset,
         selected: _selected,
@@ -682,11 +712,14 @@ class _SourceNodesState extends State<SourceNodes> {
         // widget diagnostics.
         key: ObjectKey(node),
         node: node,
+        flagCode: _flagCodes[node.name],
         selected: _selected.contains(_selectionKey(node)),
         testing: _testing.contains(node.uid),
         onSelect: _canChange ? (_) => _toggleNode(node) : null,
         onEnabled: _canChange ? () => _setEnabled(node) : null,
-        onPreferred: _canChange ? () => _setPreferred(node) : null,
+        onDelete: canDelete && _canDeleteNode(node)
+            ? () => _deleteNode(node)
+            : null,
         onProbe: _canChange ? () => _probe([node]) : null,
         onDetails: _listActive ? (view) => _openNode(node, view) : null,
       );
@@ -698,7 +731,7 @@ class _SourceNodesState extends State<SourceNodes> {
       rowCount: items.length,
       cellInset: 12,
       cardViewportWidth: 640,
-      minimumWidth: 1384,
+      minimumWidth: 1040.0 + _NodeRow.actionColumnWidth,
       shrinkWrap: true,
       pinLastColumn: true,
       selected: (index) => _selected.contains(_selectionKey(items[index])),
@@ -719,17 +752,15 @@ class _SourceNodesState extends State<SourceNodes> {
             ),
       columns: [
         ('', 40),
-        (strings.name, 176),
+        (strings.name, 192),
         (strings.agreement, 80),
-        (strings.address, 160),
-        (strings.subscriptions5, 80),
-        ('UID', 112),
-        (strings.delay, 80),
-        (strings.status, 96),
+        (strings.address, 224),
+        (strings.subscriptions5, 96),
+        (strings.delay, 96),
+        (strings.status, 88),
         (strings.enable, 80),
-        (strings.preferred, 96),
         (strings.updateTime, 144),
-        (strings.operation, 240),
+        (strings.operation, _NodeRow.actionColumnWidth),
       ],
       cells: (context, index) => row(index).cells(context),
       compactRow: (_, index) => row(index),

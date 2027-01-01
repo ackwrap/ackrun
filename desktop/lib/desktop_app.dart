@@ -789,9 +789,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
             ? WorkspacePageInsets.desktop(
                 constraints.maxWidth,
                 hasRail ? (expanded ? _sidebarWidth : _railWidth) : 0,
-                form:
-                    page == DesktopPage.settings ||
-                    page == DesktopPage.configuration,
+                form: page == DesktopPage.settings,
               )
             : constraints.maxWidth < 640
             ? const EdgeInsets.fromLTRB(10, 8, 10, 12)

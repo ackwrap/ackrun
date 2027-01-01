@@ -1500,6 +1500,16 @@ void main() {
     final content = find.byType(WorkspacePageInsets);
     final core = find.byKey(const ValueKey('dashboard-core'));
 
+    for (final width in [1860.0, 2560.0]) {
+      tester.view.physicalSize = Size(width, 1024);
+      await tester.pumpAndSettle();
+      await _navigate(tester, 'DNS 管理');
+      final dnsInsets = tester.widget<WorkspacePageInsets>(content).value;
+      await _navigate(tester, '配置生成');
+      expect(tester.widget<WorkspacePageInsets>(content).value, dnsInsets);
+    }
+    await _navigate(tester, '控制面板');
+
     for (final width in [1360.0, 637.0]) {
       tester.view.physicalSize = Size(width, 780);
       await tester.pumpAndSettle();
