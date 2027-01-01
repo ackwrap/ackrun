@@ -101,7 +101,52 @@ for releases. Only the signing job receives the release secrets.
 
 ## iOS
 
-On a Mac with Xcode, the iPhoneOS SDK and XcodeGen, complete
+Connect once in Ackwrap to approve the VPN profile. In Shortcuts on iOS 16
+or later, search for Ackwrap to connect, disconnect, toggle, check the
+connection, look up a public IP, change proxy mode or select a node. Changing
+mode briefly reconnects an active VPN. Node selection needs a connected
+proxy and a manual selector.
+
+Add the small or medium Ackwrap widget from the Home Screen. The small
+widget displays one public IP. The medium widget shows both probe results
+and available session totals. IP lookups follow device routing and expose
+the egress IP to the selected probe services (IPIP and ip.sb, falling back
+to ipw.cn and ipify). WidgetKit schedules updates. On iOS 17 or later, tap
+power or refresh in the widget. On iOS 18 or later, add the Ackwrap VPN
+switch from the Control Center gallery.
+
+### Incremental Ad Hoc build
+
+Keep the checkout in a fixed location on the Mac with Xcode 16 or later, XcodeGen,
+Flutter, Go and Python 3.10 or newer on `PATH`. Run from a signed-in Mac
+terminal with the distribution identity in the keychain and three matching
+Ad Hoc profiles installed. Supply a local, manual Ad Hoc export options
+file outside the checkout. Set the team and signing identity, then map
+`org.ackwrap.mobile`, `org.ackwrap.mobile.tunnel` and `org.ackwrap.mobile.widgets`
+to their profiles in `provisioningProfiles`. Use the same App Group and
+registered devices for all three profiles.
+
+```sh
+python3 mobile/build_ios.py --export-options "$HOME/ExportOptions.plist"
+```
+
+The script packages a signed arm64 Release build in `~/Downloads`. It reads
+the app version from `mobile/pubspec.yaml` and increments the highest matching
+build number in the output directory or the pubspec, whichever is higher.
+Use `--build-number` to set it explicitly or `--output-dir` to choose another
+directory. Existing IPAs are preserved. `--offline` uses cached pub packages.
+
+After updating the source, rerun the same command. Keep `mobile/build`,
+`mobile/ios/Artifacts` and `mobile/ios/build` between runs. The first build
+prepares the Flutter Swift package. Subsequent Dart and asset changes use
+Xcode's Flutter assemble phase. Changes to dependencies, SDKs or native
+sources rebuild their affected products. Logs and DerivedData stay under
+`mobile/ios/build/adhoc`. The script does not fetch source changes, register
+devices, install the app or publish it.
+
+### Manual Xcode build
+
+On a Mac with Xcode 16 or later, the iPhoneOS SDK and XcodeGen, complete
 [Flutter setup](#prepare-flutter) and run these commands from the repository root.
 
 ```sh
@@ -115,11 +160,12 @@ xcodegen generate
 The default [project.yml](ios/project.yml) generates `mobile/ios/Ackwrap.xcodeproj`.
 The Flutter app keeps the existing app and tunnel bundle IDs and App Group.
 For an in-place update, keep the same team and identifiers so the app and
-extension continue to use the existing shared data.
+extensions continue to use the existing shared data.
 
-Open the project in Xcode. Sign both the `Ackwrap` app and
-`AckwrapTunnel` extension with a team and provisioning profiles that enable
-Packet Tunnel and the same App Group. Set `ACKWRAP_BUNDLE_ID` and
+Open the project in Xcode. Sign `Ackwrap`, `AckwrapTunnel` and `AckwrapWidgets`
+with the same team and App Group. Enable Packet Tunnel for the app and
+tunnel. The widget extension hosts the Home Screen widgets and Control
+Center switch and only needs App Groups. Set `ACKWRAP_BUNDLE_ID` and
 `ACKWRAP_APP_GROUP` if your registered identifiers differ. Build and run
 the `Ackwrap` scheme in Release mode on an iPhone running iOS 15 or later.
 

@@ -98,16 +98,19 @@ func ValidatedGeositeCodes(data []byte) ([]string, error) {
 	}
 	if reader.datItems == nil {
 		for _, code := range codes {
-			items, err := reader.Read(code)
-			if err != nil {
-				return nil, err
-			}
-			for _, item := range items {
-				if item.Value == "" {
+			// Validate in place. Building a slice of every domain just to
+			// discard it can exceed the packet tunnel's memory budget.
+			buf := bytes.NewBuffer(reader.data[reader.metadataIndex+reader.domainIndex[code]:])
+			for range reader.domainLength[code] {
+				kind, value, err := readGeositeItem(buf)
+				if err != nil {
+					return nil, err
+				}
+				if len(value) == 0 {
 					return nil, fmt.Errorf("invalid geosite entry in %s", code)
 				}
-				if item.Type == GeositeRuleTypeDomainRegex {
-					if _, err := regexp.Compile(item.Value); err != nil {
+				if kind == GeositeRuleTypeDomainRegex {
+					if _, err := regexp.Compile(string(value)); err != nil {
 						return nil, fmt.Errorf("invalid geosite expression in %s: %w", code, err)
 					}
 				}
@@ -135,7 +138,7 @@ func ReadGeositeCategory(path, code string) ([]GeositeItem, error) {
 }
 
 func (r *GeositeReader) readMetadata() error {
-	reader := bytes.NewReader(r.data)
+	reader := bytes.NewBuffer(r.data)
 	version, err := reader.ReadByte()
 	if err != nil {
 		return err
@@ -153,10 +156,11 @@ func (r *GeositeReader) readMetadata() error {
 	domainIndex := make(map[string]int)
 	domainLength := make(map[string]int)
 	for i := 0; i < int(entryLength); i++ {
-		code, err := readString(reader)
+		rawCode, err := readGeositeBytes(reader)
 		if err != nil {
 			return err
 		}
+		code := string(rawCode)
 		codeIndex, err := binary.ReadUvarint(reader)
 		if err != nil {
 			return err
@@ -197,21 +201,20 @@ func (r *GeositeReader) Read(code string) ([]GeositeItem, error) {
 	if !exists {
 		return nil, fmt.Errorf("geosite code %q not exists", code)
 	}
-	reader := bytes.NewReader(r.data[r.metadataIndex+index:])
+	reader := bytes.NewBuffer(r.data[r.metadataIndex+index:])
 	var items []GeositeItem
-	for range r.domainLength[code] {
-		typeByte, err := reader.ReadByte()
+	count := r.domainLength[code]
+	if count > 0 {
+		// Bound the initial allocation even for untrusted category counts.
+		items = make([]GeositeItem, 0, min(count, 128*1024))
+	}
+	for range count {
+		kind, value, err := readGeositeItem(reader)
 		if err != nil {
 			return nil, err
 		}
-		if typeByte > GeositeRuleTypeDomainRegex {
-			return nil, fmt.Errorf("unsupported geosite item type %d", typeByte)
-		}
-		value, err := readString(reader)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, GeositeItem{Type: typeByte, Value: value})
+		// A cached entry must not keep the entire database alive.
+		items = append(items, GeositeItem{Type: kind, Value: string(value)})
 	}
 	return items, nil
 }
@@ -223,17 +226,27 @@ func (r *GeositeReader) Close() error {
 	return nil
 }
 
-func readString(reader *bytes.Reader) (string, error) {
+func readGeositeItem(reader *bytes.Buffer) (GeositeItemType, []byte, error) {
+	kind, err := reader.ReadByte()
+	if err != nil {
+		return 0, nil, err
+	}
+	if kind > GeositeRuleTypeDomainRegex {
+		return 0, nil, fmt.Errorf("unsupported geosite item type %d", kind)
+	}
+	value, err := readGeositeBytes(reader)
+	return kind, value, err
+}
+
+func readGeositeBytes(reader *bytes.Buffer) ([]byte, error) {
 	length, err := binary.ReadUvarint(reader)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if length > uint64(reader.Len()) {
-		return "", io.ErrUnexpectedEOF
+		return nil, io.ErrUnexpectedEOF
 	}
-	data := make([]byte, int(length))
-	_, err = io.ReadFull(reader, data)
-	return string(data), err
+	return reader.Next(int(length)), nil
 }
 
 type GeositeMatcher struct {

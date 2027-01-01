@@ -21,6 +21,7 @@ import (
 	mdns "github.com/miekg/dns"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/dns/transport"
 	"github.com/sagernet/sing-box/log"
@@ -44,6 +45,32 @@ type fakeMobileVPN struct {
 type packetTunnelTestHost struct{ fakeMobileVPN }
 
 func (*packetTunnelTestHost) HasPacketTunnelPath() bool { return true }
+
+func TestPacketTunnelMemoryProtection(t *testing.T) {
+	var options option.Options
+	for _, host := range []MobileVPN{nil, new(fakeMobileVPN), new(androidTestHost)} {
+		newMobilePlatform(host, nil).configurePacketTunnelMemory(&options)
+		if len(options.Services) != 0 {
+			t.Fatal("memory protection must be limited to the iOS packet tunnel")
+		}
+	}
+	platform := newMobilePlatform(new(packetTunnelTestHost), nil)
+	platform.configurePacketTunnelMemory(&options)
+	platform.configurePacketTunnelMemory(&options)
+	if len(options.Services) != 1 || options.Services[0].Type != C.TypeOOMKiller {
+		t.Fatal("expected one pressure monitor for the packet tunnel")
+	}
+	monitor := options.Services[0].Options.(*option.OOMKillerServiceOptions)
+	if !monitor.KillerDisabled {
+		t.Fatal("memory reclamation must not reset the network")
+	}
+	custom := &option.OOMKillerServiceOptions{MemoryLimitOverride: 12345}
+	options.Services[0].Options = custom
+	platform.configurePacketTunnelMemory(&options)
+	if len(options.Services) != 1 || options.Services[0].Options != custom {
+		t.Fatal("an existing memory policy must be preserved")
+	}
+}
 
 type androidTestHost struct {
 	fakeMobileVPN

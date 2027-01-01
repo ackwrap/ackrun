@@ -122,6 +122,13 @@ func (backend *Backend) MeshResumePending() bool {
 	return backend.hasVPN && backend.app.AckTierResumePending()
 }
 
+func (backend *Backend) VPNTrafficTotals() (upload, download int64, ok bool) {
+	if !backend.hasVPN {
+		return 0, 0, false
+	}
+	return backend.app.VPNTrafficTotals()
+}
+
 func (backend *Backend) DisconnectVPN() error {
 	if !backend.hasVPN {
 		return nil

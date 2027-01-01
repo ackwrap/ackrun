@@ -4165,6 +4165,16 @@
   "trafficInsightsOutboundRule": "Outbound & Rule",
   "trafficInsightsConns": "Conns",
   "trafficInsightsTraffic": "Traffic",
+  "trafficInsightDetails": "Traffic details",
+  "trafficInsightConnections": "{count, plural, =1{1 connection} other{{count} connections}}",
+  "@trafficInsightConnections": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "trafficInsightLastExit": "Last outbound",
+  "trafficInsightLastRule": "Last matched rule",
+  "trafficInsightOtherExits": "Other outbounds",
   "trafficInsightsSummarySplit": "Proxy {proxy} · Direct {direct}",
   "@trafficInsightsSummarySplit": {
     "placeholders": {

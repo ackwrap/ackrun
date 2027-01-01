@@ -30,6 +30,7 @@ class VpnController extends ChangeNotifier {
   bool _visible = true;
   int _revision = 0;
   Timer? _startup;
+  StreamSubscription<RealtimeEvent>? _widgetUpdates;
 
   void attach() {
     channel.setMethodCallHandler((call) async {
@@ -150,6 +151,13 @@ class VpnController extends ChangeNotifier {
             DesktopSession(apiFactory ?? _createApi, onOperation: onOperation)
               ..setWindowVisible(_visible)
               ..connect(uri, token);
+        if (_ios) {
+          _widgetUpdates = _session!.workspaceUpdates.listen((event) {
+            if (connected && event.type == 'local.proxy.changed') {
+              unawaited(_refreshWidgets());
+            }
+          });
+        }
       } else {
         _service = next;
         if (suspended && _visible) {
@@ -177,7 +185,19 @@ class VpnController extends ChangeNotifier {
       ? AckwrapApi.managed(readConnection: () async => _service)
       : AckwrapApi(baseUri: uri, token: token);
 
+  Future<void> _refreshWidgets() async {
+    try {
+      await channel.invokeMethod<void>('proxyChanged');
+    } on PlatformException {
+      // The selector change already succeeded. WidgetKit can retry later.
+    } on MissingPluginException {
+      // The Flutter scene is no longer attached.
+    }
+  }
+
   void _detach() {
+    unawaited(_widgetUpdates?.cancel());
+    _widgetUpdates = null;
     _session?.dispose();
     _session = null;
     _service = null;

@@ -35,6 +35,7 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"unsafe"
 
@@ -42,6 +43,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/mobilehost"
 	"github.com/ackwrap/ackrun/internal/service"
+	"github.com/sagernet/sing-box/service/oomkiller"
 )
 
 var host struct {
@@ -72,6 +74,12 @@ func AckwrapStartVPNBackendWithUpdater(dataDir *C.char, context C.uintptr_t, ope
 		return C.CString(`{"error":"VPN callbacks are required"}`)
 	}
 	base := nativeVPN{context: context, open: open, protect: protect, close: close, networks: networks}
+	if base.HasPacketTunnelPath() {
+		// This process embeds box.New directly, bypassing libbox.ReloadSetupOptions.
+		// Apply its iOS extension budget before starting even the management service.
+		debug.SetGCPercent(oomkiller.DefaultAppleNetworkExtensionGCPercent)
+		debug.SetMemoryLimit(oomkiller.DefaultAppleNetworkExtensionMemoryLimit * 4 / 5)
+	}
 	if install != nil {
 		return start(dataDir, nativeMobileVPNUpdater{nativeVPN: base, install: install})
 	}

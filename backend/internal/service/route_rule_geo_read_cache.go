@@ -13,6 +13,7 @@ import (
 
 const geoReadCacheIdle = 5 * time.Minute
 const geoReadCacheMaxBytes = 8 * 1024 * 1024
+const packetTunnelGeoReadCacheMaxBytes = 2 * 1024 * 1024
 const geoReadCacheMaxEntries = 32
 
 type geoReadCacheKey struct {
@@ -129,13 +130,19 @@ func (cache *geoDatabaseReadCache) put(key geoReadCacheKey, info os.FileInfo, va
 		size += len(item.Value)
 	}
 	cache.remove(key)
-	if size > geoReadCacheMaxBytes {
+	// Only retain a small browsing working set in the Network Extension.
+	// A larger category is still returned to the caller in full.
+	budget := geoReadCacheMaxBytes
+	if session := activeMobileVPNSession.Load(); session != nil && hasPacketTunnelPath(session.host) {
+		budget = packetTunnelGeoReadCacheMaxBytes
+	}
+	if size > budget {
 		return
 	}
 	if cache.entries == nil {
 		cache.entries = make(map[geoReadCacheKey]geoReadCacheEntry)
 	}
-	for len(cache.entries) >= geoReadCacheMaxEntries || cache.bytes+size > geoReadCacheMaxBytes {
+	for len(cache.entries) >= geoReadCacheMaxEntries || cache.bytes+size > budget {
 		var oldest geoReadCacheKey
 		var age uint64 = ^uint64(0)
 		for key, entry := range cache.entries {

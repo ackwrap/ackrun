@@ -177,53 +177,73 @@ class _TrafficInsightsDialogState extends State<_TrafficInsightsDialog> {
   Widget build(BuildContext context) {
     final running = _running;
     final rows = _insights?.rows ?? const <TrafficInsightRow>[];
+    const panelKey = ValueKey('traffic-insights-dialog');
+    final mobile = AckwrapTokens.of(context).mobile;
+    final iconStyle = mobile
+        ? IconButton.styleFrom(minimumSize: const Size.square(44))
+        : _panelIconStyle;
+    final headerActions = <Widget>[
+      IconButton(
+        tooltip: strings.trafficInsightsRefresh,
+        icon: const Icon(Icons.refresh_rounded, size: 18),
+        style: iconStyle,
+        onPressed: running && !_insightsLoading && !_insightsClearing
+            ? () => unawaited(_fetchInsights(silent: false))
+            : null,
+      ),
+      IconButton(
+        tooltip: strings.trafficInsightsClear,
+        icon: const Icon(Icons.delete_outline_rounded, size: 18),
+        style: iconStyle,
+        onPressed: running && !_insightsClearing ? _clearInsights : null,
+      ),
+    ];
+    final search = TextField(
+      key: const ValueKey('traffic-insights-search'),
+      decoration: InputDecoration(
+        contentPadding: mobile ? _insightFieldPadding : null,
+        prefixIcon: const Icon(Icons.search_rounded, size: 17),
+        hintText: strings.search,
+      ),
+      onChanged: (value) {
+        _query = value;
+        _searchTimer?.cancel();
+        _searchTimer = Timer(
+          const Duration(milliseconds: 200),
+          () => unawaited(_fetchInsights(silent: true)),
+        );
+      },
+    );
+    final warning = _insightsError != null && rows.isNotEmpty
+        ? Text(
+            strings.trafficInsightsUnavailable,
+            style: TextStyle(color: AckwrapTokens.of(context).error),
+          )
+        : null;
+    if (mobile) {
+      return _mobileInsights(
+        context,
+        panelKey: panelKey,
+        actions: headerActions,
+        search: search,
+        warning: warning,
+        rows: rows,
+      );
+    }
     return AckwrapDialog(
-      panelKey: const ValueKey('traffic-insights-dialog'),
+      panelKey: panelKey,
       size: AckwrapDialogSize.wide,
       autoFocusInput: false,
       title: Text(strings.trafficInsights),
-      headerActions: [
-        IconButton(
-          tooltip: strings.trafficInsightsRefresh,
-          icon: const Icon(Icons.refresh_rounded, size: 18),
-          style: _panelIconStyle,
-          onPressed: running && !_insightsLoading && !_insightsClearing
-              ? () => unawaited(_fetchInsights(silent: false))
-              : null,
-        ),
-        IconButton(
-          tooltip: strings.trafficInsightsClear,
-          icon: const Icon(Icons.delete_outline_rounded, size: 18),
-          style: _panelIconStyle,
-          onPressed: running && !_insightsClearing ? _clearInsights : null,
-        ),
-      ],
+      headerActions: headerActions,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
           _insightsToolbar(context),
-          TextField(
-            key: const ValueKey('traffic-insights-search'),
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search_rounded, size: 17),
-              hintText: strings.search,
-            ),
-            onChanged: (value) {
-              _query = value;
-              _searchTimer?.cancel();
-              _searchTimer = Timer(
-                const Duration(milliseconds: 200),
-                () => unawaited(_fetchInsights(silent: true)),
-              );
-            },
-          ),
-          if (_insightsError != null && rows.isNotEmpty)
-            Text(
-              strings.trafficInsightsUnavailable,
-              style: TextStyle(color: AckwrapTokens.of(context).error),
-            ),
+          search,
+          ?warning,
           if (rows.isEmpty)
             SizedBox(
               height: 200,
@@ -518,23 +538,42 @@ class _ActivityPanelState extends State<_ActivityPanel> {
 }
 
 extension on _TrafficInsightsDialogState {
+  List<(String, String)> get _dimensions => [
+    ('domain', strings.trafficInsightsDimDomain),
+    ('source', strings.trafficInsightsDimSource),
+    ('ip', strings.trafficInsightsDimIp),
+    ('outbound', strings.trafficInsightsDimOutbound),
+  ];
+  List<(String, String)> get _directions => [
+    ('all', strings.trafficInsightsDirAll),
+    ('proxy', strings.trafficInsightsDirProxy),
+    ('direct', strings.trafficInsightsDirDirect),
+    if ((_insights?.summary.blockedConnections ?? 0) > 0 ||
+        _direction == 'block')
+      ('block', strings.trafficInsightsDirBlock),
+  ];
+
+  _QuickRuleCandidate _insightCandidate(TrafficInsightRow row) {
+    final primaryExit = row.exits.firstOrNull;
+    return _QuickRuleCandidate(
+      preferredType: row.dimension == 'source'
+          ? 'process_name'
+          : row.dimension == 'ip'
+          ? 'ip_cidr'
+          : '',
+      domain: row.sampleDomain,
+      ip: row.sampleIP,
+      processName: row.sampleProcess,
+      currentRule: row.latestMatch?.rule ?? '',
+      currentDirection:
+          row.latestMatch?.direction ?? primaryExit?.direction ?? '',
+      currentOutbound: row.latestMatch?.outbound ?? primaryExit?.outbound ?? '',
+    );
+  }
+
   Widget _insightsToolbar(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
-    final dims = [
-      ('domain', strings.trafficInsightsDimDomain),
-      ('source', strings.trafficInsightsDimSource),
-      ('ip', strings.trafficInsightsDimIp),
-      ('outbound', strings.trafficInsightsDimOutbound),
-    ];
-    final dirs = [
-      ('all', strings.trafficInsightsDirAll),
-      ('proxy', strings.trafficInsightsDirProxy),
-      ('direct', strings.trafficInsightsDirDirect),
-      if ((_insights?.summary.blockedConnections ?? 0) > 0 ||
-          _direction == 'block')
-        ('block', strings.trafficInsightsDirBlock),
-    ];
     final summary = _insights?.summary;
 
     Widget filters(
@@ -572,12 +611,12 @@ extension on _TrafficInsightsDialogState {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         filters(
-          dims,
+          _dimensions,
           _dimension,
           (key) => _syncInsightsPolling(dimension: key),
         ),
         filters(
-          dirs,
+          _directions,
           _direction,
           (key) => _syncInsightsPolling(direction: key),
         ),
@@ -691,24 +730,9 @@ extension on _TrafficInsightsDialogState {
             separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (context, index) {
               final row = rows[index];
-              final primaryExit = row.exits.isNotEmpty ? row.exits.first : null;
-              final direction =
-                  row.latestMatch?.direction ?? primaryExit?.direction;
-              final ruleText = row.latestMatch?.rule ?? '';
-              final candidate = _QuickRuleCandidate(
-                preferredType: row.dimension == 'source'
-                    ? 'process_name'
-                    : row.dimension == 'ip'
-                    ? 'ip_cidr'
-                    : '',
-                domain: row.sampleDomain,
-                ip: row.sampleIP,
-                processName: row.sampleProcess,
-                currentRule: ruleText,
-                currentDirection: direction ?? '',
-                currentOutbound:
-                    row.latestMatch?.outbound ?? primaryExit?.outbound ?? '',
-              );
+              final candidate = _insightCandidate(row);
+              final direction = candidate.currentDirection;
+              final ruleText = candidate.currentRule;
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
                 child: Row(
@@ -773,9 +797,9 @@ extension on _TrafficInsightsDialogState {
                                 ),
                                 Flexible(
                                   child: Text(
-                                    row.latestMatch?.outbound ??
-                                        primaryExit?.outbound ??
-                                        '—',
+                                    candidate.currentOutbound.isEmpty
+                                        ? '—'
+                                        : candidate.currentOutbound,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.bodySmall,

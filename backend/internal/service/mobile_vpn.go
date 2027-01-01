@@ -412,7 +412,11 @@ func (platform *mobilePlatform) CreateDefaultInterfaceMonitor(log logger.Logger)
 	return platform.monitor
 }
 func (platform *mobilePlatform) hasPacketTunnelPath() bool {
-	source, ok := platform.host.(interface{ HasPacketTunnelPath() bool })
+	return hasPacketTunnelPath(platform.host)
+}
+
+func hasPacketTunnelPath(host MobileVPN) bool {
+	source, ok := host.(interface{ HasPacketTunnelPath() bool })
 	return ok && source.HasPacketTunnelPath()
 }
 

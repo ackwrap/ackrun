@@ -119,6 +119,34 @@ func (svc *SingboxService) ProbeGroupDelay(ctx context.Context, groupTag, testUR
 	return delays, err
 }
 
+func readCoreTrafficTotals(run *embeddedRun) (int64, int64, error) {
+	core, ok := run.instance.(embeddedRuntimeOps)
+	if !ok {
+		return 0, 0, errCoreRuntimeUnavailable
+	}
+	upload, download, err := core.trafficTotals()
+	if err != nil {
+		return 0, 0, err
+	}
+	if upload < 0 || download < 0 {
+		return 0, 0, errors.New("Core returns invalid flow count")
+	}
+	return upload, download, nil
+}
+
+// TrafficTotals reads the current session without updating monthly accounting.
+// A running core with zero traffic is distinct from an unavailable core.
+func (svc *SingboxService) TrafficTotals() (upload, download int64, ok bool) {
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	run := svc.readyEmbeddedRunLocked()
+	if run == nil || svc.closing.Load() {
+		return 0, 0, false
+	}
+	upload, download, err := readCoreTrafficTotals(run)
+	return upload, download, err == nil
+}
+
 func (svc *SingboxService) sampleCoreTraffic() (store.TrafficSample, error) {
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
@@ -126,16 +154,9 @@ func (svc *SingboxService) sampleCoreTraffic() (store.TrafficSample, error) {
 	if run == nil {
 		return store.TrafficSample{}, nil
 	}
-	core, ok := run.instance.(embeddedRuntimeOps)
-	if !ok {
-		return store.TrafficSample{}, errCoreRuntimeUnavailable
-	}
-	upload, download, err := core.trafficTotals()
+	upload, download, err := readCoreTrafficTotals(run)
 	if err != nil {
 		return store.TrafficSample{}, err
-	}
-	if upload < 0 || download < 0 {
-		return store.TrafficSample{}, errors.New("Core returns invalid flow count")
 	}
 	// Counters and session ID are captured under the same instance lock.
 	return store.TrafficSample{

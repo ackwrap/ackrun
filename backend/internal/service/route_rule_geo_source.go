@@ -628,12 +628,7 @@ func (svc *RouteRuleService) GeneratedGeoRuleSetContentForSource(ctx context.Con
 func geoDatabaseRuleSetSource(kind, code, path string) ([]byte, error) {
 	rule := map[string]any{}
 	if kind == "geoip" {
-		reader, err := geoquery.OpenGeoIP(path)
-		if err != nil {
-			return nil, err
-		}
-		defer reader.Close()
-		prefixes, err := reader.Prefixes(code)
+		prefixes, err := geoquery.ReadGeoIPCategory(path, code)
 		if err != nil {
 			return nil, err
 		}

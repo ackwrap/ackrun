@@ -81,7 +81,7 @@ struct TunnelSettings: Decodable {
 
 final class PacketFlowBridge {
     private let flow: NEPacketTunnelFlow
-    private let queue = DispatchQueue(label: "org.ackwrap.packet-flow")
+    private let queue = DispatchQueue(label: "org.ackwrap.packet-flow", autoreleaseFrequency: .workItem)
     private let ownedDescriptor: Int32
     private let flowDescriptor: Int32
     private let mtu: Int
@@ -190,7 +190,7 @@ final class PacketFlowBridge {
 // associated with the provider, including while the core configuration reloads.
 final class PacketFlowReader {
     private let flow: NEPacketTunnelFlow
-    private let queue = DispatchQueue(label: "org.ackwrap.packet-reader")
+    private let queue = DispatchQueue(label: "org.ackwrap.packet-reader", autoreleaseFrequency: .workItem)
     private var bridge: PacketFlowBridge?
     private var reading = false
 

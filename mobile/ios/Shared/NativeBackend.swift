@@ -1,4 +1,5 @@
 import Foundation
+import NetworkExtension
 
 struct LocalSession: Codable {
     let endpoint: URL
@@ -59,6 +60,44 @@ struct TunnelStartFailure: Codable {
             return zh ? "VPN 扩展无法启动本地管理服务。" : "The VPN extension could not start local management."
         case .core:
             return zh ? "VPN 核心启动失败，请查看应用日志中的 mobile.vpn 错误。" : "VPN core startup failed. Check mobile.vpn in the app log."
+        }
+    }
+}
+
+// A normal stop has a reason. A killed provider may never get stopTunnel.
+// Keep only the lifecycle marker and the system's numeric code across launches.
+enum TunnelExit {
+    private static let group = Bundle.main.object(forInfoDictionaryKey: "AckwrapAppGroup") as? String
+    private static let defaults = group.flatMap(UserDefaults.init(suiteName:))
+    private static let key = "vpn.providerStop"
+    private static let running = -1
+
+    static func started() { defaults?.set(running, forKey: key) }
+    static func stopped(_ reason: NEProviderStopReason) { defaults?.set(reason.rawValue, forKey: key) }
+
+    static func consume() -> Int? {
+        guard let code = defaults?.object(forKey: key) as? Int else { return nil }
+        defaults?.removeObject(forKey: key)
+        return code
+    }
+
+    static func message(_ code: Int) -> String? {
+        let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        if code == running {
+            return zh ? "上次 VPN 连接已中断，未收到停止原因。" : "The last VPN connection ended without a reported reason."
+        }
+        guard let reason = NEProviderStopReason(rawValue: code) else { return nil }
+        switch reason {
+        case .noNetworkAvailable, .unrecoverableNetworkChange:
+            return zh ? "网络不可用或切换网络后 VPN 未能恢复。" : "The VPN lost its network or could not recover after a network change."
+        case .sleep:
+            return zh ? "系统在设备休眠时断开了 VPN。" : "The system disconnected the VPN during sleep."
+        case .idleTimeout:
+            return zh ? "VPN 因空闲超时断开。" : "The VPN disconnected after an idle timeout."
+        case .providerFailed, .connectionFailed, .internalError, .configurationFailed:
+            return zh ? "系统停止了 VPN（原因码 \(code)）。" : "The system stopped the VPN (reason \(code))."
+        default:
+            return nil
         }
     }
 }

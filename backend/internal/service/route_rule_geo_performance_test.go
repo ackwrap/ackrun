@@ -72,6 +72,33 @@ func TestGeoReadCacheReusesAndInvalidatesFileIdentity(t *testing.T) {
 	}
 }
 
+func TestPacketTunnelGeoReadCacheBudget(t *testing.T) {
+	previous := activeMobileVPNSession.Load()
+	defer activeMobileVPNSession.Store(previous)
+	path := filepath.Join(t.TempDir(), "geo.db")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	value := strings.Repeat("x", packetTunnelGeoReadCacheMaxBytes)
+	for _, host := range []MobileVPN{nil, new(androidTestHost), new(packetTunnelTestHost)} {
+		activeMobileVPNSession.Store(newMobileVPNSession(host))
+		var cache geoDatabaseReadCache
+		got, err := cache.load(geoReadCacheKey{path: path, kind: "geosite"}, func() (geoReadCacheValue, error) {
+			return geoReadCacheValue{codes: []string{value}}, nil
+		})
+		if cache.sweep != nil {
+			cache.sweep.Stop()
+		}
+		if err != nil || len(got.codes) != 1 || got.codes[0] != value {
+			t.Fatal("cache budget changed the result")
+		}
+		_, packetTunnel := host.(*packetTunnelTestHost)
+		if (cache.bytes == 0) != packetTunnel {
+			t.Fatalf("wrong retention for host %T: %d bytes", host, cache.bytes)
+		}
+	}
+}
+
 func TestGeoReadCacheBoundsAndDoesNotCacheFailures(t *testing.T) {
 	var cache geoDatabaseReadCache
 	path := filepath.Join(t.TempDir(), "geo.dat")

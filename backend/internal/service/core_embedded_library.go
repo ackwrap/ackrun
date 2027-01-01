@@ -84,6 +84,23 @@ func decodeEmbeddedOptions(ctx context.Context, data []byte) (context.Context, o
 	return ctx, options, err
 }
 
+// Match libbox's extension pressure monitor, but don't tear down active
+// connections when reclaiming memory. Respect an explicitly configured service.
+func (platform *mobilePlatform) configurePacketTunnelMemory(options *option.Options) {
+	if !platform.hasPacketTunnelPath() {
+		return
+	}
+	for _, svc := range options.Services {
+		if svc.Type == C.TypeOOMKiller {
+			return
+		}
+	}
+	options.Services = append(options.Services, option.Service{
+		Type:    C.TypeOOMKiller,
+		Options: &option.OOMKillerServiceOptions{KillerDisabled: true},
+	})
+}
+
 func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level, line string)) (EmbeddedCoreInstance, error) {
 	ctx, options, err := decodeEmbeddedOptions(ctx, data)
 	if err != nil {
@@ -113,6 +130,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		platform = newMobilePlatform(lib.mobileVPN, lib.mobileSession)
 		ctx = singservice.ContextWith[adapter.PlatformInterface](ctx, platform)
 		platform.configureRoute(&options)
+		platform.configurePacketTunnelMemory(&options)
 	}
 	if options.Route != nil {
 		legacy := hasLegacyManagedRuleSets(options.Route)

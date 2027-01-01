@@ -367,6 +367,10 @@ func (app *Application) ConnectVPN() error {
 	return nil
 }
 
+func (app *Application) VPNTrafficTotals() (upload, download int64, ok bool) {
+	return app.singbox.TrafficTotals()
+}
+
 func (app *Application) DisconnectVPN() error {
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:ackwrap_desktop/dashboard_probe_api.dart';
 import 'package:ackwrap_desktop/desktop_app.dart';
+import 'package:ackwrap_desktop/desktop_preferences.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -404,6 +405,108 @@ void main() {
   );
 
   testWidgets(
+    'Phone traffic insights shows totals and opens details before quick rules',
+    (tester) async {
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _withDashboard(
+        tester,
+        (fixture) async {
+          await _until(tester, '流量聚合');
+          await _tap(tester, _key('open-traffic-insights'));
+          await _until(tester, 'api.example.com');
+          tester.view.physicalSize = const Size(390, 844);
+          await tester.pumpAndSettle();
+
+          final dialog = _key('traffic-insights-dialog');
+          final row = _key('insight-row-api.example.com');
+          const rule = 'domain_suffix=[example.com] => route(proxy)';
+          expect(tester.getSize(dialog).width, 390);
+          expect(
+            find.descendant(of: row, matching: find.textContaining('3 条连接')),
+            findsOneWidget,
+          );
+          final dimensionBox = tester.getRect(
+            find.descendant(
+              of: dialog,
+              matching: find.byType(AckwrapSelect<String>),
+            ),
+          );
+          final searchBox = tester.getRect(_key('traffic-insights-search'));
+          expect(dimensionBox.center.dy, closeTo(searchBox.center.dy, 1));
+          expect(dimensionBox.height, closeTo(searchBox.height, 1));
+          expect(
+            find
+                .descendant(of: row, matching: find.text('5.86 KB'))
+                .hitTestable(),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: dialog, matching: find.text(rule)),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: dialog, matching: find.text('HK-01')),
+            findsNothing,
+          );
+
+          await _tap(
+            tester,
+            find.descendant(of: dialog, matching: find.text('代理')).first,
+          );
+          await _waitFor(
+            tester,
+            () => fixture.insightQueries.last['direction'] == 'proxy',
+            'proxy traffic filter',
+          );
+          await _tap(tester, find.text('按域名'));
+          await _tap(tester, find.text('按来源'));
+          await _waitFor(
+            tester,
+            () => fixture.insightQueries.last['dimension'] == 'source',
+            'group traffic by source',
+          );
+          expect(fixture.insightQueries.last['direction'], 'proxy');
+          await _until(tester, 'api.example.com');
+          tester.view.physicalSize = const Size(340, 760);
+          tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+          await tester.pumpAndSettle();
+          await _tap(tester, row);
+          final details = _key('traffic-insight-details');
+          expect(
+            find.descendant(of: details, matching: find.text('4.69 KB')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: details, matching: find.text('1.17 KB')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: details, matching: find.textContaining(rule)),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: details,
+              matching: find.textContaining('HK-01'),
+            ),
+            findsWidgets,
+          );
+          await _tap(tester, _key('insight-quick-rule-api.example.com'));
+          await _until(tester, '快速新增分流规则');
+          await tester.pumpAndSettle();
+          expect(details, findsNothing);
+          expect(
+            tester.widget<TextField>(_key('quick-rule-value')).controller!.text,
+            'api.example.com',
+          );
+        },
+        running: true,
+        mobile: true,
+      );
+    },
+  );
+
+  testWidgets(
     'Traffic insights saves once and delegates automatic publication to the service',
     (tester) async {
       await _withDashboard(tester, (fixture) async {
@@ -608,12 +711,20 @@ void main() {
 const _token = 'synthetic-dashboard-token';
 const _private = 'private synthetic server detail';
 
+class _PhoneDisplay extends DesktopDisplayPreference {
+  _PhoneDisplay() : super(null);
+
+  @override
+  AckwrapDensity get density => AckwrapDensity.mobile;
+}
+
 Future<void> _withDashboard(
   WidgetTester tester,
   Future<void> Function(_DashboardFixture) scenario, {
   bool noConfig = false,
   bool legacy = false,
   bool running = false,
+  bool mobile = false,
 }) async {
   tester.view
     ..devicePixelRatio = 1
@@ -635,6 +746,7 @@ Future<void> _withDashboard(
       AckwrapDesktopApp(
         initialEndpoint: endpoint.toString(),
         initialToken: _token,
+        displayPreference: mobile ? _PhoneDisplay() : null,
         probe: DashboardProbeApi(
           uriFor: (target) => endpoint.replace(path: '/probe/${target.name}'),
         ).run,

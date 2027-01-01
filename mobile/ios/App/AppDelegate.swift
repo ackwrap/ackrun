@@ -7,7 +7,7 @@ final class AppDelegate: FlutterAppDelegate {}
 
 final class SceneDelegate: FlutterSceneDelegate {
     private let engine = FlutterEngine(name: "Ackwrap")
-    private let vpn = VPNController()
+    private let vpn = VPNController.shared
     private var channel: FlutterMethodChannel?
 
     override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
@@ -24,6 +24,9 @@ final class SceneDelegate: FlutterSceneDelegate {
             case "connect": self.vpn.connect()
             case "disconnect": self.vpn.disconnect()
             case "retry": self.vpn.retry()
+            case "proxyChanged":
+                WidgetBridge.reload()
+                return result(nil)
             default: return result(FlutterMethodNotImplemented)
             }
             result(self.snapshot(self.vpn.state))

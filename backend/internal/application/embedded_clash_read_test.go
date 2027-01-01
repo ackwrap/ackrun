@@ -92,6 +92,9 @@ func TestEmbeddedClashReadsUseTheCurrentInstance(t *testing.T) {
 		}
 	}
 	writeConfig("first-fixture", "")
+	if _, _, ok := f.app.VPNTrafficTotals(); ok {
+		t.Fatal("stopped core returned VPN traffic")
+	}
 	f.api(http.MethodGet, "/clash/proxies", nil, bridgeAdminToken, http.StatusBadGateway)
 	f.api(http.MethodPost, "/core/start", nil, bridgeAdminToken, http.StatusOK)
 	f.api(http.MethodGet, "/clash/proxies", nil, clashSecret, http.StatusUnauthorized)
@@ -105,6 +108,9 @@ func TestEmbeddedClashReadsUseTheCurrentInstance(t *testing.T) {
 	if err := json.Unmarshal(body, &connections); err != nil || connections.DownloadTotal == nil ||
 		connections.UploadTotal == nil || string(connections.Connections) != "[]" {
 		t.Fatalf("invalid connections snapshot: %v", err)
+	}
+	if up, down, ok := f.app.VPNTrafficTotals(); !ok || up != *connections.UploadTotal || down != *connections.DownloadTotal {
+		t.Fatal("native counters and the connection snapshot disagree")
 	}
 	f.api(http.MethodDelete, "/clash/connections", nil, bridgeAdminToken, http.StatusNotFound)
 	f.api(http.MethodGet, "/clash/configs", nil, bridgeAdminToken, http.StatusNotFound)
