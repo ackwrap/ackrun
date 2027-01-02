@@ -11,7 +11,7 @@ on:
         type: string
         default: "1.6.9"
       publish:
-        description: "Publish to GitHub Releases, attaching macOS installers as they finish (main only)"
+        description: "Publish to GitHub Releases, attaching macOS and iOS packages as they finish (main only)"
         type: boolean
         default: false
       android:
@@ -525,11 +525,11 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [openwrt, desktop, ios, android_sign]
+    needs: [openwrt, desktop, android_sign]
     # The optional signing job is skipped for ordinary desktop/OpenWrt releases.
     if: >-
       !cancelled() && inputs.publish && github.ref == 'refs/heads/main' &&
-      needs.openwrt.result == 'success' && needs.desktop.result == 'success' && needs.ios.result == 'success' &&
+      needs.openwrt.result == 'success' && needs.desktop.result == 'success' &&
       (!inputs.android || needs.android_sign.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -543,7 +543,7 @@ jobs:
       - name: Download initial release artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: 'ackwrap-${{ inputs.version }}-{openwrt-amd64,openwrt-arm64,windows-amd64,linux-amd64,ios-arm64-unsigned,android}'
+          pattern: 'ackwrap-${{ inputs.version }}-{openwrt-amd64,openwrt-arm64,windows-amd64,linux-amd64,android}'
           merge-multiple: true
           path: dist
 
@@ -568,7 +568,6 @@ jobs:
             "dist/ackwrap_${VERSION}_windows_amd64.exe"
             "dist/ackwrap_${VERSION}_linux_amd64.deb"
             "dist/ackwrap_${VERSION}_linux_amd64.rpm"
-            "dist/ackwrap_${VERSION}_ios_arm64_unsigned.xcarchive.zip"
           )
           if [[ "$ANDROID" == true ]]; then
             assets+=("dist/ackwrap_${VERSION}_android_flutter_"{arm64-v8a,x86_64}_beta.apk)
@@ -630,14 +629,15 @@ jobs:
     permissions:
       contents: write
     env:
-      ARCH: arm64
-    steps: &attach-macos
-      - name: Download macOS installer
+      ARTIFACT: macos-arm64
+      PACKAGE: macos_arm64.pkg
+    steps: &attach-apple
+      - name: Download Apple package
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: ackwrap-${{ inputs.version }}-macos-${{ env.ARCH }}
+          name: ackwrap-${{ inputs.version }}-${{ env.ARTIFACT }}
           path: dist
-      - name: Attach installer to the published release
+      - name: Attach package to the published release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -645,8 +645,8 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${VERSION}"
-          file="dist/ackwrap_${VERSION}_macos_${ARCH}.pkg"
-          [[ -s "$file" ]] || { echo "Missing installer: $file" >&2; exit 1; }
+          file="dist/ackwrap_${VERSION}_${PACKAGE}"
+          [[ -s "$file" ]] || { echo "Missing package: $file" >&2; exit 1; }
           commit="$(gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha)"
           [[ "$commit" == "$GITHUB_SHA" ]] || { echo "Tag $tag points to another commit" >&2; exit 1; }
           release="$(gh api "repos/$GH_REPO/releases/tags/$tag")"
@@ -676,5 +676,21 @@ jobs:
     permissions:
       contents: write
     env:
-      ARCH: amd64
-    steps: *attach-macos
+      ARTIFACT: macos-amd64
+      PACKAGE: macos_amd64.pkg
+    steps: *attach-apple
+
+  publish_ios:
+    name: Attach unsigned iOS arm64 archive
+    needs: [release, ios]
+    if: >-
+      !cancelled() && inputs.publish && github.ref == 'refs/heads/main' &&
+      needs.release.result == 'success' && needs.ios.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      ARTIFACT: ios-arm64-unsigned
+      PACKAGE: ios_arm64_unsigned.xcarchive.zip
+    steps: *attach-apple

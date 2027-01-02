@@ -122,9 +122,9 @@ Each push to `devel` cancels obsolete runs of [Test devel](.github/workflows/dev
 
 Every build still checks the OpenWrt toolchain and backend, builds each requested package and verifies the Windows and Linux installers. Published Android APKs also require signing and verification.
 
-For publication, include English release notes in `.github/release-notes/<version>.md` on `main`, using the version without `v`. The [release helper](build_release.py) (`python build_release.py <version>`) dispatches that workflow on `main` with **`publish=true`** and signed Android beta APKs by default. Append `--no-android` to skip Android. Once OpenWrt, Windows, Linux, the [unsigned arm64 iOS archive](mobile/README.md#unsigned-ios-archive) and any requested Android signing pass, the publication job verifies or creates the `v<version>` tag and publishes those packages.
+For publication, include English release notes in `.github/release-notes/<version>.md` on `main`, using the version without `v`. The [release helper](build_release.py) (`python build_release.py <version>`) dispatches that workflow on `main` with **`publish=true`** and signed Android beta APKs by default. Append `--no-android` to skip Android. Once OpenWrt, Windows, Linux and any requested Android signing pass, the publication job verifies or creates the `v<version>` tag and publishes those packages.
 
-The arm64 and amd64 macOS jobs start independently after input validation. Each installer is attached as soon as its build succeeds and the release is published. A queued or failed macOS installer job leaves the other platforms available. Retry the failed job to add the missing installer. The upload checks the tag against the workflow commit and never replaces an existing asset.
+The arm64 and amd64 macOS installers and the [unsigned arm64 iOS archive](mobile/README.md#unsigned-ios-archive) build independently. Each package is attached as soon as its build succeeds and the release is published. A queued or failed Apple job leaves the other platforms available. Retry the failed job to add the missing package. The upload checks the tag against the workflow commit and never replaces an existing asset. For a standalone archive without publication, select **Build the unsigned iOS archive only** and leave **Publish** off.
 
 ## Project layout
 
