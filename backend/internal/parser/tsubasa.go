@@ -13,6 +13,7 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/protocol/tsubasa"
+	transport "github.com/ackwrap/ackrun/internal/protocol/tsubasa/transport"
 )
 
 // Only protocol settings can come from a share link. In particular a query
@@ -26,7 +27,52 @@ var tsubasaFields = map[string]string{
 	"calibrate": "bool", "calibrate_sizes": "sizes", "calibrate_min": "int", "calibrate_max": "int",
 	"calibrate_repeat": "int", "calibrate_timeout": "string", "calibrate_interval": "string", "pmtu": "bool",
 	"obfs": "bool", "obfs_prefix": "string", "autotune": "string", "look": "string", "look_name": "string",
-	"hello": "string", "rests": "bool", "hop": "string",
+	"hello": "string", "rests": "bool", "hop": "string", "renew_flows": "bool", "ports": "ports",
+}
+
+// Official links contain a list of individual ports. Mihomo configurations
+// also allow ranges. Bound the expansion and preserve the priority order.
+func tsubasaPorts(value any) ([]uint16, error) {
+	items, ok := value.([]any)
+	if !ok {
+		items = []any{value}
+	}
+	var ports []uint16
+	for _, item := range items {
+		list := strings.ReplaceAll(fmt.Sprint(item), "/", ",")
+		for part := range strings.SplitSeq(list, ",") {
+			first, last, ranged := strings.Cut(part, "-")
+			lo, err := strconv.ParseUint(strings.TrimSpace(first), 10, 16)
+			if err != nil || lo == 0 {
+				return nil, errors.New("invalid Tsubasa port")
+			}
+			hi := lo
+			if ranged {
+				hi, err = strconv.ParseUint(strings.TrimSpace(last), 10, 16)
+			}
+			if err != nil || hi < lo || hi-lo+1 > uint64(transport.MaxClientPorts-len(ports)) {
+				return nil, errors.New("invalid Tsubasa port range")
+			}
+			for p := lo; p <= hi; p++ {
+				ports = append(ports, uint16(p))
+			}
+		}
+	}
+	if len(ports) == 0 {
+		return nil, errors.New("empty Tsubasa port list")
+	}
+	// The transport checks duplicates when validating the complete config.
+	return ports, nil
+}
+
+func validTsubasaTunnelIP(value string) bool {
+	first, second, dual := strings.Cut(value, ",")
+	a, err := netip.ParsePrefix(strings.TrimSpace(first))
+	if err != nil || !dual {
+		return err == nil
+	}
+	b, err := netip.ParsePrefix(strings.TrimSpace(second))
+	return err == nil && a.Addr().Is4() && b.Addr().Is6()
 }
 
 func tsubasaKey(key string) string {
@@ -92,13 +138,17 @@ func parseTsubasa(raw string) (*model.ParsedNode, error) {
 		}
 		v := values[0]
 		switch key {
-		case "via", "ports", "server_ports":
-			node.UnsupportedReason = "Tsubasa relay chains and restricted server ports are not supported"
+		case "via":
+			node.UnsupportedReason = "Tsubasa relay chains are not supported"
 			continue
+		case "ports":
+			if strings.ContainsAny(v, "-/") {
+				return nil, errors.New("invalid Tsubasa port list")
+			}
 		case "ip":
 			// This assigns an inner address in VPN mode. Streams never create
 			// an IP interface. Preserve the original URI for re-sharing.
-			if _, err := netip.ParsePrefix(v); err != nil {
+			if !validTsubasaTunnelIP(v) {
 				return nil, errors.New("invalid Tsubasa tunnel address")
 			}
 			continue
@@ -116,6 +166,7 @@ func parseTsubasa(raw string) (*model.ParsedNode, error) {
 	}
 	if node.UnsupportedReason == "" {
 		node.UnsupportedReason = normalizeTsubasaNode(cfg)
+		node.ServerPort = getInt(cfg, "server_port")
 	}
 	data, err := json.Marshal(cfg)
 	if err != nil {
@@ -139,8 +190,10 @@ func normalizeClashTsubasa(cfg, proxy map[string]any) string {
 				value = boolOrString(value)
 			}
 		case "network", "transport":
-		case "ports", "server_ports", "via":
-			return "Tsubasa relay chains and restricted server ports are not supported"
+		case "server_ports":
+			return "Tsubasa requires ports instead of server_ports"
+		case "via":
+			return "Tsubasa relay chains are not supported"
 		default:
 			if _, known := tsubasaFields[key]; !known {
 				continue
@@ -166,6 +219,14 @@ func normalizeTsubasaNode(cfg map[string]any) string {
 	for key, value := range cfg {
 		kind, ok := tsubasaFields[key]
 		if !ok {
+			continue
+		}
+		if kind == "ports" {
+			ports, err := tsubasaPorts(value)
+			if err != nil {
+				return "Invalid Tsubasa ports"
+			}
+			cfg[key] = ports
 			continue
 		}
 		if list, ok := value.([]any); ok && (kind == "sizes" || kind == "list") {
@@ -235,6 +296,12 @@ func normalizeTsubasaNode(cfg map[string]any) string {
 		return "Invalid Tsubasa server, credentials or transport settings"
 	}
 	// One representation for UID calculation, sharing and sing-box generation.
+	if len(node.Ports) != 0 {
+		cfg["server_port"] = int(node.Ports[0])
+	}
+	if node.LookName != "" {
+		cfg["look_name"] = strings.Join(tsubasa.SplitLookNames(node.LookName), ",")
+	}
 	delete(cfg, "udp")
 	delete(cfg, "network")
 	if node.UDP != nil && !*node.UDP {

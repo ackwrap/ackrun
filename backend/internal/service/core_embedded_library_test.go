@@ -262,6 +262,12 @@ func TestTsubasaConcurrentRenewal(t *testing.T) {
 }
 
 func TestEmbeddedTsubasaStreams(t *testing.T) {
+	t.Run("single", func(t *testing.T) { checkTsubasaStreams(t, false) })
+	t.Run("ports", func(t *testing.T) { checkTsubasaStreams(t, true) })
+}
+
+func checkTsubasaStreams(t *testing.T, multiPort bool) {
+	t.Helper()
 	probe := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// URLTest discards sub-millisecond responses.
 		time.Sleep(3 * time.Millisecond)
@@ -303,7 +309,19 @@ func TestEmbeddedTsubasaStreams(t *testing.T) {
 	go func() { done <- server.Serve(udp) }()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	node, err := parser.ParseProxyURI(fmt.Sprintf("tsubasa://fixture-only@relay.invalid:%d?paths=2&fec=true&mtu=1280#fixture", udp.LocalAddr().(*net.UDPAddr).Port))
+	port := udp.LocalAddr().(*net.UDPAddr).Port
+	endpoint := fmt.Sprintf("relay.invalid:%d?", port)
+	if multiPort {
+		// Only the second allowed port responds. The URI authority must not
+		// override the port list or prevent the handshake from finishing.
+		silent, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer silent.Close()
+		endpoint = fmt.Sprintf("relay.invalid:1?ports=%d,%d&", silent.LocalAddr().(*net.UDPAddr).Port, port)
+	}
+	node, err := parser.ParseProxyURI("tsubasa://fixture-only@" + endpoint + "paths=2&fec=true&mtu=1280#fixture")
 	if err != nil || node.UnsupportedReason != "" {
 		t.Fatal("fixture was not imported")
 	}
@@ -466,9 +484,9 @@ func TestEmbeddedTsubasaPolicyReload(t *testing.T) {
 func TestTsubasaDiagnosticAndPreview(t *testing.T) {
 	cfg := map[string]any{
 		"type": "tsubasa", "servers": []any{"backup.invalid:443", "[2001:db8::2]:1234"},
-		"also": []string{"192.0.2.2:443", "2001:db8::3"}, "look_name": "site.invalid",
+		"also": []string{"192.0.2.2:443", "2001:db8::3"}, "look_name": "one.invalid,two.invalid three.invalid",
 	}
-	const message = "backup.invalid [2001:db8::2]:1234 2001:db8::2 192.0.2.2 2001:db8::3 site.invalid"
+	const message = "backup.invalid [2001:db8::2]:1234 2001:db8::2 192.0.2.2 2001:db8::3 three.invalid two.invalid one.invalid"
 	for _, line := range []string{embeddedDiagnostic(message, cfg), redactConfigValuesFromMessage(message, cfg)} {
 		if strings.Contains(line, "invalid") || strings.Contains(line, "db8") || strings.Contains(line, "192.0.") {
 			t.Fatal("Tsubasa diagnostic exposed a connection value")
@@ -484,7 +502,10 @@ func TestTsubasaDiagnosticAndPreview(t *testing.T) {
 }
 
 func TestEmbeddedTsubasaValidation(t *testing.T) {
-	for _, options := range []string{`"paths":2`, `"password":"fixture","paths":17`, `"password":"fixture","look":"quic","obfs":true`, `"password":"fixture","keep_alive":"-1s"`} {
+	for _, options := range []string{
+		`"paths":2`, `"password":"fixture","paths":17`, `"password":"fixture","look":"quic","obfs":true`, `"password":"fixture","keep_alive":"-1s"`,
+		`"password":"fixture","ports":[443,443]`, `"password":"fixture","ports":[0]`, `"password":"fixture","ports":[1,2,3,4,5,6,7,8,9]`,
+	} {
 		raw := fmt.Appendf(nil, `{"outbounds":[{"type":"tsubasa","server":"127.0.0.1","server_port":15300,%s}]}`, options)
 		if err := checkEmbeddedConfig(NewEmbeddedCore(), raw); err == nil {
 			t.Fatal("accepted invalid Tsubasa options")

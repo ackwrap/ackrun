@@ -35,7 +35,8 @@ func parseSingboxJSON(body []byte) []model.ParsedNode {
 		if typ == "ssh" && port == 0 {
 			port = 22
 		}
-		if typ == "" || server == "" || port == 0 || isSingboxLogicalOutbound(typ) {
+		hasTsubasaPorts := typ == "tsubasa" && outbound["ports"] != nil
+		if typ == "" || server == "" || port == 0 && !hasTsubasaPorts || isSingboxLogicalOutbound(typ) {
 			continue
 		}
 		name := firstNonEmpty(getString(outbound, "tag"), getString(outbound, "name"), server)
@@ -57,6 +58,7 @@ func parseSingboxJSON(body []byte) []model.ParsedNode {
 		}
 		if typ == "tsubasa" {
 			unsupportedReason = normalizeTsubasaNode(normalized)
+			port = getInt(normalized, "server_port")
 		}
 		if typ == "hysteria" || typ == "hysteria2" {
 			if ports, err := NormalizeHysteriaPortRanges(normalized["server_ports"]); err != nil {

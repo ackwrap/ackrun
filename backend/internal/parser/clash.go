@@ -36,10 +36,14 @@ func parseClashYAML(body []byte) []model.ParsedNode {
 			port = 22
 			proxy["port"] = port
 		}
-		if name == "" || typ == "" || server == "" || port == 0 {
+		hasTsubasaPorts := normalizedType == "tsubasa" && proxy["ports"] != nil
+		if name == "" || typ == "" || server == "" || port == 0 && !hasTsubasaPorts {
 			continue
 		}
 		normalized, unsupportedReason := normalizeClashProxy(proxy, normalizedType)
+		if hasTsubasaPorts {
+			port = getInt(normalized, "server_port")
+		}
 		rawJSON, _ := json.Marshal(normalized)
 		nodes = append(nodes, model.ParsedNode{
 			Name:              name,

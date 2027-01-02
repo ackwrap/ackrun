@@ -60,7 +60,7 @@ func TestTsubasaManualImportAndShare(t *testing.T) {
 	}
 	defer db.Close()
 	svc := NewNodeService(db)
-	const original = "tsubasa://fixture@relay.invalid:443?ip=192.0.2.1%2F24&paths=2#Streams"
+	const original = "tsubasa://fixture@relay.invalid:443?ip=192.0.2.1%2F24%2C2001%3Adb8%3A%3A1%2F64&paths=2&ports=8443%2C9443#Streams"
 	req := model.NodeImportRequest{Content: original + "\ntsubasa://fixture@relay.invalid:443?via=unsupported#Relay"}
 	preview, err := svc.ImportPreview(req)
 	if err != nil || len(preview.Items) != 1 || preview.Items[0].Name != "Streams" {
@@ -71,7 +71,7 @@ func TestTsubasaManualImportAndShare(t *testing.T) {
 		t.Fatal("unexpected number of Tsubasa nodes imported")
 	}
 	nodes, err := db.ListNodesBySubscription(resp.SubscriptionID)
-	if err != nil || len(nodes) != 1 || nodes[0].UID != preview.Items[0].UID || nodes[0].Type != "tsubasa" {
+	if err != nil || len(nodes) != 1 || nodes[0].UID != preview.Items[0].UID || nodes[0].Type != "tsubasa" || nodes[0].ServerPort != 8443 {
 		t.Fatal("stored Tsubasa node differs from preview")
 	}
 	share, err := svc.Share(nodes[0].ID)
