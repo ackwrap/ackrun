@@ -650,8 +650,22 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Node List (63)'), findsOneWidget);
+    expect(find.text('All subscriptions'), findsWidgets);
+    final table = tester.widget<AckwrapTable>(find.byType(AckwrapTable));
+    expect(
+      table.columns.map((column) => column.$1),
+      containsAll([
+        'Protocol',
+        'Subscription',
+        'Latency',
+        'Enabled',
+        'Updated',
+      ]),
+    );
+    expect(table.minimumWidth, table.columns.fold<int>(0, (s, c) => s + c.$2));
     final buttons = [
-      for (final label in ['Route Trace', 'Exit IP', 'Details', 'Delete'])
+      for (final label in ['Traceroute', 'Exit IP', 'Details', 'Delete'])
         find.widgetWithText(OutlinedButton, label).first,
     ];
     for (final button in buttons) {

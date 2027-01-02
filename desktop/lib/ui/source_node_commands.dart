@@ -312,13 +312,18 @@ class _NodeActionBar extends StatelessWidget {
     _ => action.label,
   };
 
-  Widget _label(_NodeCommand action) => Row(
+  Widget _label(_NodeCommand action, {TextStyle? style}) => Row(
     mainAxisSize: MainAxisSize.min,
     spacing: 6,
     children: [
       Icon(action.icon, size: 14),
       Flexible(
-        child: Text(action.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: Text(
+          action.label,
+          style: style,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     ],
   );
@@ -329,10 +334,28 @@ class _NodeActionBar extends StatelessWidget {
     final theme = Theme.of(context);
     final mobile = SystemVpnScope.maybeOf(context) != null;
     final scale = MediaQuery.textScalerOf(context);
-    final toolbarWidth = actions.keys.fold<double>(
-      0,
-      (sum, action) => sum + scale.scale(action.width) + 8,
-    );
+    const size = AckwrapButtonSize.action;
+    final english = desktopLocale.languageCode == 'en';
+    final style = ackwrapButtonStyle(
+      context,
+      size: size,
+    ).textStyle?.resolve({});
+    final widths = {
+      for (final action in actions.keys)
+        action: english
+            ? TextPainter.computeWidth(
+                    text: TextSpan(text: action.label, style: style),
+                    textDirection: Directionality.of(context),
+                    textScaler: scale,
+                  ).ceilToDouble() +
+                  2 * size.inset +
+                  20 // icon and gap
+            : scale.scale(action.width),
+    };
+    final toolbarWidth = widths.values.fold<double>(0, (sum, w) => sum + w + 8);
+    final menuWidth = english
+        ? widths.values.fold<double>(0, math.max) + 16
+        : scale.scale(142).clamp(142.0, 280.0);
     final title = Semantics(
       header: true,
       child: Text(
@@ -383,10 +406,7 @@ class _NodeActionBar extends StatelessWidget {
                                 size: AckwrapButtonSize.action,
                               ).copyWith(
                                 fixedSize: WidgetStatePropertyAll(
-                                  Size(
-                                    scale.scale(entry.key.width),
-                                    t.controlHeight(32),
-                                  ),
+                                  Size(widths[entry.key]!, t.controlHeight(32)),
                                 ),
                               ),
                           onPressed: entry.value,
@@ -421,9 +441,7 @@ class _NodeActionBar extends StatelessWidget {
                 menuPadding: const EdgeInsets.all(8),
                 position: PopupMenuPosition.under,
                 offset: const Offset(0, 8),
-                constraints: BoxConstraints.tightFor(
-                  width: scale.scale(142).clamp(142.0, 280.0),
-                ),
+                constraints: BoxConstraints.tightFor(width: menuWidth),
                 onSelected: (action) => actions[action]?.call(),
                 itemBuilder: (_) => [
                   for (final entry in actions.entries)
@@ -449,7 +467,10 @@ class _NodeActionBar extends StatelessWidget {
                           ),
                           child: Align(
                             alignment: AlignmentDirectional.centerStart,
-                            child: _label(entry.key),
+                            child: _label(
+                              entry.key,
+                              style: english ? style : null,
+                            ),
                           ),
                         ),
                       ),

@@ -13,17 +13,13 @@ const p = withDefaults(
 );
 const emit = defineEmits<{ pageChange: [number]; pageSizeChange: [number] }>();
 const start = computed(() => (p.total ? (p.page - 1) * p.pageSize + 1 : 0));
+const end = computed(() => Math.min(p.total, p.page * p.pageSize));
 </script>
 <template>
   <div
     class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border-default)] px-3 py-3 text-sm"
   >
-    <span
-      >{{ translate("显示") }} {{ start }}-{{
-        Math.min(total, page * pageSize)
-      }}
-      {{ translate("/ 共") }} {{ total }} {{ translate("条") }}</span
-    >
+    <span>{{ translate("显示 {0}-{1} / 共 {2} 条", start, end, total) }}</span>
     <div class="flex flex-wrap items-center gap-2">
       <select
         :aria-label="translate('每页条数')"
@@ -41,9 +37,9 @@ const start = computed(() => (p.total ? (p.page - 1) * p.pageSize + 1 : 0));
         </option></select
       ><button :disabled="page <= 1" @click="emit('pageChange', page - 1)">
         {{ translate("上一页") }}</button
-      ><span
-        >{{ translate("第") }} {{ page }} / {{ totalPages }}
-        {{ translate("页") }}</span
+      ><span class="whitespace-nowrap">{{
+        translate("第 {0} / {1} 页", page, totalPages)
+      }}</span
       ><button
         :disabled="page >= totalPages"
         @click="emit('pageChange', page + 1)"

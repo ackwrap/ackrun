@@ -1416,6 +1416,7 @@
   "managesPostSubscriptionNodesAndControls": "管理订阅解析后的节点，控制是否参与后续配置生成。",
   "managesSavedSshHostsAndConnections": "通过 MCP 客户端管理已保存的 SSH 主机和连接。",
   "manual": "手动",
+  "manualImport": "手动导入",
   "manualNodeSelectionSelected": "手动选择节点（已选择 {arg0} 个）",
   "manualNodes": " · {arg0} 个手动节点",
   "manualSelection": "手动选择",

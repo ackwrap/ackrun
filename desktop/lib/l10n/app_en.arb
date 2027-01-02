@@ -606,8 +606,8 @@
   "backupSavedByServiceAndCan": "The backup is saved by the service and can be reused on the same day.",
   "backupSelectedConfiguration": "Backup selected configuration",
   "base64RulesSharingCode": "Base64 Rules Sharing Code",
-  "batchEnable": "Batch Enable",
-  "batchNameChanges": "Batch name changes ({arg0})",
+  "batchEnable": "Enable selected",
+  "batchNameChanges": "Rename nodes ({arg0})",
   "@batchNameChanges": {
     "placeholders": {
       "arg0": {
@@ -615,10 +615,10 @@
       }
     }
   },
-  "batchRemove": "Batch Remove",
-  "batchRemoveNode": "Batch Remove Node",
-  "batchSharing": "Batch Sharing",
-  "batchSharingNode": "Batch Sharing Node ({arg0})",
+  "batchRemove": "Delete selected",
+  "batchRemoveNode": "Delete selected nodes",
+  "batchSharing": "Share selected",
+  "batchSharingNode": "Share nodes ({arg0})",
   "@batchSharingNode": {
     "placeholders": {
       "arg0": {
@@ -639,7 +639,7 @@
   "block": "Block",
   "blockingWhileCoreRecovers": "Blocking direct connections while the core recovers",
   "builtNodeGroup": "Built-in node group",
-  "bulkDisable": "Bulk Disable",
+  "bulkDisable": "Disable selected",
   "businessRuleProxyGroupName": "Business Rule / proxy group Name",
   "byDefaultAutomaticallyGroupGroupsBy": "By default, automatically group the groups by geographical area, adding new nodes, importing and subscriptions to update automatically grouping; supports custom nodes",
   "bypassPingToRealIps": "Route ping to real IPs directly",
@@ -656,7 +656,7 @@
     }
   },
   "canNotCheckUpdateTryAgain": "Can not check update. Please try again.",
-  "canNotCopyThisMessageNode": "Can not copy this message: node sharing link",
+  "canNotCopyThisMessageNode": "Could not copy the node link.",
   "canNotDeleteSubscriptionsTryAgain": "Can not delete subscriptions, please try again.",
   "canNotModifyThisMessage": "Can not modify this message.",
   "canNotOpenMessage": "Can not open message",
@@ -750,9 +750,9 @@
   "cannotSaveUpdatedSettingsCheckAcceleration": "Cannot save the updated settings. Please check the acceleration method and mirror address and try again.",
   "cannotSelectConfigurationFileMayHave": "Cannot select configuration. File may have been removed or not verified. Please refresh and try again.",
   "cannotUpdateFilterRulesRefreshAnd": "Cannot update filter rules. Please refresh and try again.",
-  "changeName": "Change Name",
+  "changeName": "Rename",
   "changeNameOfRuleToExisting": "Change the name of the rule to the existing rule or strategy.",
-  "changeOfNameByLine": "Change of name by line",
+  "changeOfNameByLine": "One name per line",
   "changeProxyPolicyBindingInWebui": "Please change the proxy policy binding in WebUI.",
   "changedAtUnknownTime": "Changed at unknown time",
   "checkAckwrapUpdate": "Check Ackwrap Update",
@@ -985,9 +985,9 @@
   "copyPreview": "Copy Preview",
   "copyProxyAddress": "Copy proxy address",
   "copyReleaseNotesLinkFailed": "Could not copy the release notes link.",
-  "copySharedLinkWithLinkSend": "Copy a shared link with a link, please send it only to someone you can trust.",
+  "copySharedLinkWithLinkSend": "Copy a link containing connection credentials. Share it only with people you trust.",
   "copySharingCode": "Copy Sharing Code",
-  "copySuccessfulLinks": "Copy Successful Links ({arg0})",
+  "copySuccessfulLinks": "Copy available links ({arg0})",
   "@copySuccessfulLinks": {
     "placeholders": {
       "arg0": {
@@ -1205,7 +1205,7 @@
   "defaultOutbound": "Default Outbound",
   "defaultServer": "Default Server",
   "defaultsToSyncEvery30Minutes": "Defaults to sync every 30 minutes; supports 30 m, 1h.",
-  "delay": "Delay",
+  "delay": "Latency",
   "delete": "Delete",
   "delete2": "Delete {arg0}",
   "@delete2": {
@@ -1295,7 +1295,7 @@
       }
     }
   },
-  "determinesToDeleteSelectedNodesAll": "Determines to delete the selected {arg0} nodes? All entries of the same UID will be affected and cannot be withdrawn. The subscription node is recommended to disable.",
+  "determinesToDeleteSelectedNodesAll": "Delete the selected nodes ({arg0})? This cannot be undone. Deleting by UID affects all entries with that UID. For subscription nodes, consider disabling them instead.",
   "@determinesToDeleteSelectedNodesAll": {
     "placeholders": {
       "arg0": {
@@ -1490,7 +1490,7 @@
   "enableTunAndMixedAccessSimultaneously": "Enable TUN and Mixed access simultaneously",
   "enableTunVirtualWebCardEntry": "Enable TUN Virtual Web Card Entry",
   "enabled": "Enabled",
-  "enabledPreferred": "Enabled: {arg0} Preferred: {arg1}",
+  "enabledPreferred": "Enabled: {arg0} · Preferred: {arg1}",
   "@enabledPreferred": {
     "placeholders": {
       "arg0": {
@@ -1537,7 +1537,7 @@
   "enterIpv4OrIpv6CidrWith": "Enter IPv4 or IPv6 CIDR with prefix length.",
   "enterJsonFieldMapWithCountry": "Enter the JSON field map with country or country_code.",
   "enterJsonFilenameNotIncludingPath": "Please enter the .json filename (not including path, up to 128 characters).",
-  "enterLineNameForEachSelected": "Enter a line name for each selected node.",
+  "enterLineNameForEachSelected": "Enter one name per line for each selected node.",
   "enterManagementAddress": "Enter the local management address, such as http://127.0.0.1:8080.",
   "enterManagementPort": "Include the Ackwrap management port, for example 127.0.0.1:8080.",
   "enterMatchingValueForExclusion": "Enter the matching value for the exclusion.",
@@ -1712,7 +1712,7 @@
   "finalProfileDeSensitizationPreview": "Final Profile (De-sensitization Preview)",
   "finalRules": "Final rules",
   "finalStrategy": "Final strategy",
-  "findReplace": "Find Replace",
+  "findReplace": "Find and replace",
   "findText": "Find Text",
   "fingerprintToBeConfirmed": "Fingerprint to be confirmed.",
   "fingerprintTrusted": "Fingerprint trusted.",
@@ -1731,7 +1731,7 @@
   "flowUse": "Usage",
   "follow": "Follow",
   "following": "Following",
-  "followingNodesSharingFailedAndSuccessful": "The following nodes sharing failed, and successful links could be tried again or reproduced only:",
+  "followingNodesSharingFailedAndSuccessful": "Could not generate links for the nodes below. Retry or copy the available links.",
   "forAccurateDomainNamesReturnTo": "For accurate domain names, return to fixed IPv4/IPv6, without requesting upstream DNS; take precedence over the normal DNS rules and FakeIP.",
   "forExample203113024": "For example, 203.113.0/24, available space",
   "forExampleGeolocationCn": "For example, geolocation-!cn",
@@ -1753,7 +1753,7 @@
   "fromNodesNodesAndProxyGroups": "From nodes, nodes and proxy groups",
   "fromRulesManagementAndProxyGroup": "From the rules management and proxy group",
   "fromRunningModeAndLocalListening": "From running mode and local listening settings",
-  "fullConfigurationContainsConnectionInformationAnd": "Full configuration contains connection information and the desktop is not shown.",
+  "fullConfigurationContainsConnectionInformationAnd": "The full configuration is hidden because it includes connection details.",
   "fullDomainName": "Exact domain",
   "generalSettings": "General",
   "enableNodeFirst": "Add a subscription or a node manually, then enable at least one node.",
@@ -1767,7 +1767,7 @@
   "generateReferenceRulesSimultaneously": "Generate reference rules simultaneously",
   "generateShareCode": "Generate share code",
   "generateToken": "Generate Token",
-  "generatedSuccessfulFailed": "Generated: {arg0} successful, {arg1} failed",
+  "generatedSuccessfulFailed": "Links generated: {arg0} · Failed: {arg1}",
   "@generatedSuccessfulFailed": {
     "placeholders": {
       "arg0": {
@@ -1780,7 +1780,7 @@
   },
   "generating": "Generating…",
   "generatingAndValidatingConfiguration": "Generating and validating configuration…",
-  "generatingSharedLinks": "Generating shared links: {arg0}/ {arg1}",
+  "generatingSharedLinks": "Generating links: {arg0}/{arg1}",
   "@generatingSharedLinks": {
     "placeholders": {
       "arg0": {
@@ -2078,7 +2078,7 @@
   "likeApiExampleCom": "Like api.example.com",
   "likePravate": "Like Pravate.",
   "linuxNetworkTakeover": "Linux Network Takeover",
-  "listOfNodes": "List of Nodes ({arg0})",
+  "listOfNodes": "Node List ({arg0})",
   "@listOfNodes": {
     "placeholders": {
       "arg0": {
@@ -2134,14 +2134,15 @@
   "manageAddresses": "Management address",
   "manageLocalNetwork": "Manage TUN and network settings on the computer running Ackwrap.",
   "manageOpenWrtNetwork": "Manage transparent proxying and DNS takeover on the router. System firewall rules are managed in LuCI.",
-  "managePreferred": "Manage Preferred",
+  "managePreferred": "Manage preferences",
   "manageSubscriptionsNodesGroupingRulesDns": "Manage subscriptions, nodes, grouping, rules, DNS, configuration and core run through MCP.",
   "management": "Management",
   "managementInterfaceNotValidForCall": "The management interface is not valid for the call or parameter.",
   "managesExternalSubscriptionSourcesForSubscriptions": "Manages external subscription sources for subscriptions to synchronous nodes from third parties",
-  "managesPostSubscriptionNodesAndControls": "Manages the post-subscription nodes and controls participation in follow-up configuration generation.",
+  "managesPostSubscriptionNodesAndControls": "Choose which nodes to include in generated configurations.",
   "managesSavedSshHostsAndConnections": "Manages saved SSH hosts and connections through the MCP client.",
   "manual": "Manual",
+  "manualImport": "Manual import",
   "manualNodeSelectionSelected": "Manual Node Selection ({arg0} selected)",
   "@manualNodeSelectionSelected": {
     "placeholders": {
@@ -2296,7 +2297,7 @@
   "newSyncResultUnavailable": "No new sync result yet. Refresh the status to check again.",
   "newVersionFound": "New version found",
   "newVersionFoundCanBeAutomatically": "An automatic update is available.",
-  "nextPage": "Next page",
+  "nextPage": "Next",
   "nextSubscriptionExpiry": "Next Subscription Expiry",
   "night": "Night",
   "noAccelerationContinent": "No download mirror",
@@ -2442,7 +2443,7 @@
   },
   "nodeSelectedManuallyAndPriorityGiven": "Node is selected manually and priority is given, and the following dynamic filter conditions are not matched",
   "nodeSource": "Node Source",
-  "nodeSpeed": "Node Latency Test",
+  "nodeSpeed": "Test latency",
   "nodeUid": "UID: {uid}",
   "@nodeUid": {
     "placeholders": {
@@ -2451,7 +2452,7 @@
       }
     }
   },
-  "nodeSpeedMeasurementExecutedByBack": "Node speed measurement (executed by the back end of the machine)",
+  "nodeSpeedMeasurementExecutedByBack": "Test latency from this device",
   "nodes": "Nodes",
   "nodes2": "Node count",
   "nodesHaveBeenDeleted": "{arg0} nodes have been deleted.",
@@ -2471,7 +2472,7 @@
       }
     }
   },
-  "nonPreferred": "Non-preferred",
+  "nonPreferred": "Not preferred",
   "none": "None",
   "normal": "Normal",
   "notAvailable": "{arg0} (not available)",
@@ -2485,7 +2486,7 @@
   "notAvailable2": "(not available)",
   "notAvailable3": "Not available",
   "notAvailable4": "No subscriptions available",
-  "notAvailable5": "Not available",
+  "notAvailable5": "Unavailable",
   "notAvailableForTimeBeing": "No protocols available",
   "notAvailableHostsStaticMap": "Not available Hosts static map",
   "notAvailableOnline": "Not available online",
@@ -2687,7 +2688,7 @@
   "policyGroupOrNodeNameInvalid": "The policy group or node name is invalid.",
   "port": "Port",
   "preferred": "Preferred",
-  "preferredStatus": "Preferred Status",
+  "preferredStatus": "Preference",
   "prepareToStartTracking": "Preparing trace…",
   "preset": "Preset {arg0}",
   "@preset": {
@@ -2703,7 +2704,7 @@
   "previewFinalProfile": "Preview Final Profile",
   "previewing": "Previewing…",
   "previousOperationHasNotBeenCompleted": "The previous operation has not been completed.",
-  "previousPage": "Previous page",
+  "previousPage": "Prev",
   "privateKey": "Private Key",
   "privateKeyPassword": "Private key password",
   "processName": "Process Name",
@@ -2793,7 +2794,7 @@
   "readingGeosite": "Reading GeoSite",
   "readingLogHistory": "Reading log history…",
   "readingMatchingNodes": "Reading matching nodes…",
-  "readingNode": "Reading node…",
+  "readingNode": "Loading nodes…",
   "readingNodeEntranceFailed": "Could not read the node entry: {arg0}",
   "@readingNodeEntranceFailed": {
     "placeholders": {
@@ -2924,7 +2925,7 @@
   "restoreLatestBackup": "Restore the latest backup.",
   "resultsOfNewUpdateNotYet": "The results of the new update are not yet read, please update the status check.",
   "retrace": "Retrace",
-  "retryStatistics": "Retry Statistics",
+  "retryStatistics": "Retry",
   "returnList": "Back to list",
   "returnMode": "Return Mode",
   "returnToAddress": "Return to Address",
@@ -2935,8 +2936,8 @@
   "routeRuleCannotBeDeleted": "The route rule cannot be deleted.",
   "routeRulesCanBeManagedBy": "The route rules can be managed by connecting to the server.",
   "routeRulesCanOnlyBeViewed": "The route rules can only be viewed.",
-  "routeTracking": "Route Trace",
-  "routeTracking2": "Route tracking . {arg0}",
+  "routeTracking": "Traceroute",
+  "routeTracking2": "Traceroute · {arg0}",
   "@routeTracking2": {
     "placeholders": {
       "arg0": {
@@ -3109,7 +3110,7 @@
   "searchConnections": "Search connections",
   "searchLogContents": "Search log contents",
   "searchLogCtrlF": "Search Log (Ctrl+F)",
-  "searchNameAddressUid": "Search name / address / UID",
+  "searchNameAddressUid": "Search by name, address or UID",
   "searchNameOrMatchingValue": "Search name or matching value",
   "searchNodeGroup": "Search Node Group",
   "searchNodeName": "Search Node Name",
@@ -3138,7 +3139,7 @@
   "selectReferenceNodeGroup": "Select the reference node group",
   "selectServer": "Please select Server",
   "selectServerThatHasBeenEnabled": "Select the server that has been enabled.",
-  "selectSpeedAfterNodeYouCan": "Select the speed after the node; you can also click separately on the delay in each row.",
+  "selectSpeedAfterNodeYouCan": "Select nodes to test, or click a node’s latency to test it individually.",
   "selectSshHostForAllDisplays": "Select the SSH host for all displays",
   "selectSupportedDnsPolicy": "Please select a supported DNS policy.",
   "selectTargetNode": "Select Target Node",
@@ -3198,7 +3199,7 @@
       }
     }
   },
-  "selection2": "Selection {arg0}",
+  "selection2": "Select {arg0}",
   "@selection2": {
     "placeholders": {
       "arg0": {
@@ -3260,8 +3261,8 @@
   "share": "Share",
   "shareCodeContainsHostAndConnection": "The share code contains host and connection documents and is encrypted by sharing passwords.",
   "shareCodeGeneratedAndCanBe": "The share code is generated and can be copied.",
-  "shareLinks": "Share Links",
-  "shareLinksContainNodeConnectionsPasswords": "Share links contain node connections passwords, which are sent to trusted persons only. Each link is used directly for batch import.",
+  "shareLinks": "Copy link",
+  "shareLinksContainNodeConnectionsPasswords": "These links contain node passwords. Share them only with people you trust. For bulk import, use one link per line.",
   "shareLinksHiddenClickCopyTo": "Share links ({arg0}) are hidden. Click Copy to write to the clipboard.",
   "@shareLinksHiddenClickCopyTo": {
     "placeholders": {
@@ -3270,7 +3271,7 @@
       }
     }
   },
-  "shareLinksWithLinksSendThem": "Share links with links, please send them to trusted persons only.",
+  "shareLinksWithLinksSendThem": "Links include connection details. Share them only with people you trust.",
   "shareSelection": "Share Selection ({arg0})",
   "@shareSelection": {
     "placeholders": {
@@ -3279,7 +3280,7 @@
       }
     }
   },
-  "sharedLinkHasBeenCopiedSend": "The shared link has been copied. Please send it only to the trusted person.",
+  "sharedLinkHasBeenCopiedSend": "Link copied. Share it only with people you trust.",
   "sharing": "Sharing…",
   "sharingPassword": "Sharing password",
   "sharingPasswordEnteredTwiceInconsistent": "The sharing password entered twice is inconsistent.",
@@ -3329,7 +3330,7 @@
   "specifiesWhichTrafficBypassesTransparencyAgent": "Specifies which traffic bypasses the transparency agent; it does not select proxy nodes for the equipment and is not equivalent to system firewall release.",
   "specifyFixedNode": "Specify fixed node",
   "speedMeasurementAddressUsedConsistentlyWith": "The speed measurement address is used consistently with the interval \"Setting → General function → Connectivity Speed\".",
-  "speedOfNodesCompletedToBe": "Speed of nodes completed: {arg0}/ {arg1} to be reached.",
+  "speedOfNodesCompletedToBe": "Latency test complete. Reachable nodes: {arg0}/{arg1}.",
   "@speedOfNodesCompletedToBe": {
     "placeholders": {
       "arg0": {
@@ -3433,13 +3434,13 @@
   "strategyNameFollowsRule": "The name is tied to the rule. The backend verifies it again when you save.",
   "streamableHttpAddress": "Streamable HTTP Address",
   "stretchToBottom": "Pinned last",
-  "submitingSubscriptionSync": "Submiting subscription sync…",
+  "submitingSubscriptionSync": "Starting subscription sync…",
   "submitted": "Submitted",
   "submittedButFailedToVerifyStorage": "Submitted but failed to verify the storage results.",
   "submittedButNotConfirmedFromList": "Submitted but not confirmed from the list, please check the draft when the window is closed.",
   "submittingSynchronizationRequest": "Submitting Synchronization Request…",
   "subscription": "Subscription",
-  "subscriptionAll": "Subscription All",
+  "subscriptionAll": "All subscriptions",
   "subscriptionLinks": "Subscription Links",
   "subscriptionName": "Subscription Name",
   "subscriptionNotFoundRefresh": "The subscription no longer exists. Refresh and try again.",
@@ -3480,8 +3481,8 @@
     }
   },
   "subscriptions4": "Subscriptions",
-  "subscriptions5": "Subscriptions",
-  "subscriptions6": "Subscriptions: {arg0}",
+  "subscriptions5": "Subscription",
+  "subscriptions6": "Subscription: {arg0}",
   "@subscriptions6": {
     "placeholders": {
       "arg0": {
@@ -3797,10 +3798,10 @@
   "unrecognizedIpResponse": "Could not recognize the IP address response.",
   "unselected": "Unselected",
   "unset": "Unset",
-  "untiedResults": "Untied results.",
+  "untiedResults": "No results to display.",
   "unverified": "Unverified",
   "update": "Update",
-  "update2": "Update: {arg0}",
+  "update2": "Updated: {arg0}",
   "@update2": {
     "placeholders": {
       "arg0": {
@@ -3835,7 +3836,7 @@
   "updateSettings": "Update Settings",
   "updateSettingsSaveUnconfirmed": "Could not confirm the save. Reload update settings.",
   "updateSubscriptions": "Update Subscriptions",
-  "updateTime": "Update Time",
+  "updateTime": "Updated",
   "appUpdateConfirmTitle": "Install Ackwrap update?",
   "appUpdateConfirmBody": "The connected OpenWrt backend will install the available update and restart. The management connection will be temporarily unavailable.",
   "appUpdateConfirmBodyDesktop": "Save your work first. The update will close the panel, tray and SSH sessions on the target computer and restart the service. Proxy traffic may pause briefly. Settings and local data will be kept.",

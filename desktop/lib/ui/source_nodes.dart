@@ -655,7 +655,10 @@ class _SourceNodesState extends State<SourceNodes> {
                 actionLabel: strings.tryAgain,
                 onAction: _refresh,
               ),
-            _buildList(_page?.items ?? const []),
+            LayoutBuilder(
+              builder: (_, constraints) =>
+                  _buildList(_page?.items ?? const [], constraints.maxWidth),
+            ),
             _buildPagination(_page?.total ?? 0),
           ],
         ),
@@ -663,7 +666,7 @@ class _SourceNodesState extends State<SourceNodes> {
     );
   }
 
-  Widget _buildList(List<DesktopNode> items) {
+  Widget _buildList(List<DesktopNode> items, double maxWidth) {
     final empty = Padding(
       padding: EdgeInsets.symmetric(
         vertical: MediaQuery.sizeOf(context).width < 640 ? 24 : 56,
@@ -725,13 +728,28 @@ class _SourceNodesState extends State<SourceNodes> {
       );
     }
 
+    final english = _NodeRow._english;
+    final compact =
+        english && maxWidth < MediaQuery.textScalerOf(context).scale(1252);
+    final columns = [
+      ('', english ? 32 : 40),
+      (strings.name, english ? 156 : 192),
+      (strings.agreement, english ? 72 : 80),
+      (strings.address, english ? 136 : 224),
+      (strings.subscriptions5, english ? 100 : 96),
+      (strings.delay, english ? 82 : 96),
+      (strings.status, 88),
+      (english ? strings.enabled : strings.enable, english ? 86 : 80),
+      (strings.updateTime, compact ? 84 : 144),
+      (strings.operation, compact ? 272 : _NodeRow.actionColumnWidth),
+    ];
     return AckwrapTable(
       listKey: ValueKey((_listRevision, _offset)),
       rowKey: (index) => ObjectKey(items[index]),
       rowCount: items.length,
-      cellInset: 12,
+      cellInset: english ? 6 : 12,
       cardViewportWidth: 640,
-      minimumWidth: 1040.0 + _NodeRow.actionColumnWidth,
+      minimumWidth: columns.fold<double>(0, (sum, column) => sum + column.$2),
       shrinkWrap: true,
       pinLastColumn: true,
       selected: (index) => _selected.contains(_selectionKey(items[index])),
@@ -750,18 +768,7 @@ class _SourceNodesState extends State<SourceNodes> {
               value: _pageSelection,
               onChanged: _canSelect ? (_) => _togglePage() : null,
             ),
-      columns: [
-        ('', 40),
-        (strings.name, 192),
-        (strings.agreement, 80),
-        (strings.address, 224),
-        (strings.subscriptions5, 96),
-        (strings.delay, 96),
-        (strings.status, 88),
-        (strings.enable, 80),
-        (strings.updateTime, 144),
-        (strings.operation, _NodeRow.actionColumnWidth),
-      ],
+      columns: columns,
       cells: (context, index) => row(index).cells(context),
       compactRow: (_, index) => row(index),
       empty: empty,

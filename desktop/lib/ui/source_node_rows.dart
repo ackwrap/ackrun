@@ -5,10 +5,12 @@ String _nodeName(DesktopNode node) =>
 String _nodeProtocol(DesktopNode node) =>
     sourceLabel(node.protocol, strings.unknownProtocol);
 String _nodeSource(DesktopNode node) =>
-    sourceLabel(node.source, strings.unknownSource);
-String _nodeStatus(DesktopNode node) => switch (node) {
-  LibraryNode(:final status) => status.name,
-  _ => '--',
+    nodeSubscriptionLabel(node.source, strings.unknownSource);
+String _nodeStatus(DesktopNode node, {bool mobile = false}) => switch (node) {
+  LibraryNode(status: LibraryNodeStatus.available) => strings.available2,
+  LibraryNode(status: LibraryNodeStatus.unavailable) => strings.notAvailable5,
+  LibraryNode() => mobile ? strings.notTested : strings.unknown,
+  _ => mobile ? strings.notTested : '--',
 };
 String _nodeAddress(DesktopNode node) {
   if (node is! LibraryNode || node.traceHost.isEmpty) return '--';
@@ -81,15 +83,22 @@ class _NodeRow extends StatelessWidget {
     ),
     (strings.status, Text(_nodeStatus(node))),
     (
-      strings.enable,
+      _english ? strings.enabled : strings.enable,
       _statusButton(
         context,
         node.enabled ? strings.disableNode : strings.enableNode,
-        node.enabled ? strings.enable : strings.disableAction,
+        node.enabled
+            ? (_english ? strings.enabled : strings.enable)
+            : (_english ? strings.disabledStatus : strings.disableAction),
         onEnabled,
       ),
     ),
-    (strings.updateTime, AckwrapTableText(_nodeUpdated(node))),
+    (
+      strings.updateTime,
+      _english
+          ? Text(_nodeUpdated(node))
+          : AckwrapTableText(_nodeUpdated(node)),
+    ),
   ];
 
   Widget _statusButton(
@@ -110,7 +119,7 @@ class _NodeRow extends StatelessWidget {
   );
 
   static bool get _english => desktopLocale.languageCode == 'en';
-  static int get actionColumnWidth => _english ? 368 : 304;
+  static int get actionColumnWidth => _english ? 356 : 304;
   static double get _shortActionWidth => _english ? 76 : 61;
 
   static List<(_NodeView, String, IconData, double)> get _actionLabels => [
@@ -133,20 +142,26 @@ class _NodeRow extends StatelessWidget {
     for (final (kind, text, icon, width) in _actionLabels)
       _NodeRowAction(
         label: text,
-        icon: icon,
-        width: compactWidth ? width - 2 : width,
+        icon: compactWidth && _english ? null : icon,
+        width: _actionWidth(width, compactWidth),
         compactCard: card,
         onPressed: onDetails == null ? null : () => onDetails!(kind),
       ),
     _NodeRowAction(
       label: strings.delete,
-      icon: Icons.delete_outline,
-      width: compactWidth ? _shortActionWidth - 2 : _shortActionWidth,
+      icon: compactWidth && _english ? null : Icons.delete_outline,
+      width: _actionWidth(_shortActionWidth, compactWidth),
       variant: AckwrapButtonVariant.dangerAction,
       compactCard: card,
       onPressed: onDelete,
     ),
   ];
+
+  double _actionWidth(double width, bool compact) {
+    if (!compact) return width;
+    // Compact English actions omit the 13 px icon and its 5 px gap.
+    return width - 2 - (_english ? 18 : 0);
+  }
 
   Widget _tableActions() => LayoutBuilder(
     builder: (context, constraints) {
@@ -212,7 +227,7 @@ class _NodeRowAction extends StatelessWidget {
   });
 
   final String label;
-  final IconData icon;
+  final IconData? icon;
   final double width;
   final AckwrapButtonVariant variant;
   final bool compactCard;
@@ -633,19 +648,20 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
     final canProbe = !isTesting && widget.onProbe != null;
     final canPreferred = widget.onPreferred != null;
     final status = _nodeStatus(node);
-    final unavailable = status == 'unavailable';
+    final unavailable =
+        node is LibraryNode && node.status == LibraryNodeStatus.unavailable;
     final name = _nodeName(node);
     final flag = widget.flagCodes[node.name];
     final delete = widget.onDelete != null && _canDeleteNode(node)
         ? () => widget.onDelete!(node)
         : null;
     final latencyText = isTesting
-        ? strings.speeding
+        ? strings.testingLatency
         : node.latencyMs != null && node.latencyMs! > 0
         ? '${node.latencyMs} ms'
         : unavailable
-        ? (zh ? '失败' : 'Fail')
-        : (zh ? '测速' : 'Ping');
+        ? (zh ? '失败' : 'Failed')
+        : (zh ? '测速' : 'Test');
     final latencyColor = isTesting
         ? t.secondary
         : widget.onProbe == null
@@ -732,7 +748,8 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                                 children: [
                                   if (!node.enabled)
                                     TextSpan(
-                                      text: '${strings.disableAction} · ',
+                                      text:
+                                          '${zh ? strings.disableAction : strings.disabledStatus} · ',
                                       style: TextStyle(color: t.error),
                                     ),
                                   TextSpan(
@@ -741,7 +758,7 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                                   ),
                                 ],
                               ),
-                              maxLines: 1,
+                              maxLines: zh ? 1 : 2,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 fontSize: 11,

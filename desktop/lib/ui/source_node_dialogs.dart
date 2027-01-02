@@ -137,15 +137,7 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
                     children: [
                       Text(strings.configureSummary),
                       Text(
-                        strings.status2(
-                          t.mobile
-                              ? switch (_nodeStatus(node)) {
-                                  'available' => strings.available2,
-                                  'unavailable' => strings.notAvailable5,
-                                  _ => strings.notTested,
-                                }
-                              : _nodeStatus(node),
-                        ),
+                        strings.status2(_nodeStatus(node, mobile: t.mobile)),
                       ),
                       Text(
                         strings.enabledPreferred(

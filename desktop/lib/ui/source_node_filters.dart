@@ -6,6 +6,9 @@ import 'source_widgets.dart';
 import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
 
+String nodeSubscriptionLabel(String value, String fallback) =>
+    value == '手动导入' ? strings.manualImport : sourceLabel(value, fallback);
+
 enum SourceNodeFilter { subscription, protocol, status, enabled, preferred }
 
 class SourceNodeFilters extends StatefulWidget {
@@ -40,7 +43,10 @@ class _SourceNodeFiltersState extends State<SourceNodeFilters> {
       strings.subscriptionAll,
       {
         for (final item in subscriptions)
-          item.value: sourceLabel(item.label, strings.unnamedSubscription),
+          item.value: nodeSubscriptionLabel(
+            item.label,
+            strings.unnamedSubscription,
+          ),
       },
     );
     final protocol = _field(SourceNodeFilter.protocol, strings.allProtocols, {
@@ -184,22 +190,28 @@ class _SourceNodeFiltersState extends State<SourceNodeFilters> {
           builder: (context, constraints) {
             final viewport = MediaQuery.sizeOf(context).width;
             final scale = MediaQuery.textScalerOf(context);
+            final fields = [
+              subscription,
+              protocol,
+              status,
+              if (desktopLocale.languageCode == 'en') ...[
+                enabled,
+                preferred,
+              ] else
+                toggles,
+            ];
             final wide =
                 viewport >= 1280 && constraints.maxWidth >= scale.scale(1080);
             if (wide) {
               const gap = 12.0;
-              final unit = (constraints.maxWidth - 5 * gap) / 6;
+              final unit =
+                  (constraints.maxWidth - (fields.length + 1) * gap) /
+                  (fields.length + 2);
               return Row(
                 spacing: gap,
                 children: [
                   SizedBox(width: unit * 2 + gap, child: widget.search),
-                  for (final filter in [
-                    subscription,
-                    protocol,
-                    status,
-                    toggles,
-                  ])
-                    Expanded(child: filter),
+                  for (final filter in fields) Expanded(child: filter),
                 ],
               );
             }
@@ -207,13 +219,7 @@ class _SourceNodeFiltersState extends State<SourceNodeFilters> {
               columns: 2,
               minViewportWidth: 768,
               minColumnWidth: 218,
-              children: [
-                widget.search,
-                subscription,
-                protocol,
-                status,
-                toggles,
-              ],
+              children: [widget.search, ...fields],
             );
           },
         ),
@@ -244,10 +250,7 @@ class _SourceNodeFiltersState extends State<SourceNodeFilters> {
           for (final (value, label) in [
             ('', strings.all2((widget.facets!.total).toString())),
             for (final item in options)
-              (
-                item.value,
-                '${sourceLabel(item.label, strings.unnamed)} (${item.count})',
-              ),
+              (item.value, '${_facetLabel(filter, item)} (${item.count})'),
           ])
             AckwrapChoice(
               label: label,
@@ -260,6 +263,11 @@ class _SourceNodeFiltersState extends State<SourceNodeFilters> {
       ),
     ],
   );
+
+  String _facetLabel(SourceNodeFilter filter, LibraryNodeFacet item) =>
+      filter == SourceNodeFilter.subscription
+      ? nodeSubscriptionLabel(item.label, strings.unnamed)
+      : sourceLabel(item.label, strings.unnamed);
 
   Widget _field(
     SourceNodeFilter filter,
@@ -285,7 +293,9 @@ class _SourceNodeFiltersState extends State<SourceNodeFilters> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final tight =
-            constraints.maxWidth < MediaQuery.textScalerOf(context).scale(100);
+            constraints.maxWidth <
+            MediaQuery.textScalerOf(context)
+                .scale(desktopLocale.languageCode == 'en' ? 152 : 100);
         final placeholder = Text(
           label,
           maxLines: 1,

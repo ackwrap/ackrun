@@ -55,6 +55,7 @@ import type {
 import { writeClipboardText } from "@/utils/clipboard";
 
 const isNarrowViewport = useNarrowViewport();
+const english = computed(() => displayLocale.value === "en");
 const MobileNodeTable = defineAsyncComponent(
   () => import("./nodes/MobileNodeTable.vue"),
 );
@@ -393,6 +394,28 @@ async function remove() {
     deleting.value = false;
   }
 }
+const manualSource = computed(
+  () => subscriptions.value.find((s) => s.url === "manual://local")?.id,
+);
+function subscriptionLabel(id: number, name: string) {
+  return id === manualSource.value ? translate("手动导入") : name || String(id);
+}
+function toggleLabel(enabled: boolean) {
+  if (!english.value) return enabled ? "禁用" : "启用";
+  return enabled ? translate("禁用节点") : translate("启用节点");
+}
+function nodeStatus(status: string) {
+  switch (status) {
+    case "available":
+      return translate("可用");
+    case "unavailable":
+      return translate("不可用");
+    case "unknown":
+      return translate("未知");
+    default:
+      return status;
+  }
+}
 function address({ server, server_port }: NodeItem) {
   if (!server || /[\s/@?#]/.test(server)) return "—";
   if (!server_port) return server;
@@ -515,7 +538,7 @@ onMounted(async () => {
         >
           <div class="w-max max-w-full">
             <h2 class="font-semibold text-[var(--text-primary)]">
-              {{ translate("节点列表 (") }}{{ total }})
+              {{ translate("节点列表 ({0})", total) }}
             </h2>
             <p class="text-xs text-[var(--text-secondary)]">
               {{
@@ -666,14 +689,19 @@ onMounted(async () => {
               :class="['aw-filter-chip', !set.current && 'active']"
               @click="filter(set.target, '')"
             >
-              {{ translate("全部 (") }}{{ facetsTotal }})</button
+              {{ translate("全部 ({0})", facetsTotal) }}</button
             ><button
               v-for="x in set.items"
               :key="x.value"
               :class="['aw-filter-chip', set.current === x.value && 'active']"
               @click="filter(set.target, x.value)"
             >
-              {{ x.label }} ({{ x.count }})
+              {{
+                set.target === "subscription"
+                  ? subscriptionLabel(Number(x.value), x.label)
+                  : x.label
+              }}
+              ({{ x.count }})
             </button>
           </div>
         </div>
@@ -681,14 +709,20 @@ onMounted(async () => {
       <div
         id="node-filters"
         v-show="!isNarrowViewport || filtersOpen"
-        class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6"
+        class="mb-4 grid gap-3 md:grid-cols-2"
+        :class="
+          english
+            ? 'xl:grid-cols-[minmax(0,2fr)_minmax(150px,1fr)_repeat(4,minmax(0,1fr))] [&_select]:!pr-2'
+            : 'xl:grid-cols-6'
+        "
       >
         <input
           v-if="!isNarrowViewport"
           v-model="keyword"
           :placeholder="translate('搜索名称 / 地址 / UID')"
           :aria-label="translate('搜索名称 / 地址 / UID')"
-          class="aw-input xl:col-span-2"
+          class="aw-input"
+          :class="{ 'xl:col-span-2': !english }"
         /><select
           v-model="subscriptionID"
           class="aw-input"
@@ -696,7 +730,7 @@ onMounted(async () => {
         >
           <option value="">{{ translate("全部订阅") }}</option>
           <option v-for="s in subscriptions" :key="s.id" :value="s.id">
-            {{ s.name }}
+            {{ subscriptionLabel(s.id, s.name) }}
           </option></select
         ><select
           v-model="typeFilter"
@@ -717,7 +751,11 @@ onMounted(async () => {
           <option value="available">{{ translate("可用") }}</option>
           <option value="unavailable">{{ translate("不可用") }}</option>
         </select>
-        <div class="grid grid-cols-2 gap-2">
+        <div
+          :class="
+            english ? 'contents' : 'grid grid-cols-2 gap-2 [&>select]:!px-1'
+          "
+        >
           <select
             v-model="enabledFilter"
             class="aw-input"
@@ -767,6 +805,7 @@ onMounted(async () => {
         :loading="loading"
         :selected="selected"
         :tcping="tcping"
+        :subscription-label="subscriptionLabel"
         @toggle="toggle"
         @toggle-all="toggleAll"
         @ping="ping([$event])"
@@ -776,10 +815,17 @@ onMounted(async () => {
           <div class="font-semibold text-[var(--text-primary)]">
             {{ node.name }}
           </div>
-          <div>{{ node.type }} · {{ address(node) }} · {{ node.status }}</div>
           <div>
-            {{ translate("订阅：")
-            }}{{ node.subscription_name || node.subscription_id }}
+            {{ node.type }} · {{ address(node) }} ·
+            {{ nodeStatus(node.status) }}
+          </div>
+          <div>
+            {{
+              translate(
+                "订阅：{0}",
+                subscriptionLabel(node.subscription_id, node.subscription_name),
+              )
+            }}
           </div>
           <div>
             {{ translate("更新时间") }} · {{ formatUpdatedAt(node.updated_at) }}
@@ -795,7 +841,7 @@ onMounted(async () => {
               <PowerOff v-if="node.enabled" :size="14" /><Power
                 v-else
                 :size="14"
-              />{{ node.enabled ? translate("禁用") : translate("启用") }}
+              />{{ toggleLabel(node.enabled) }}
             </button>
             <button
               class="aw-action-button aw-action-neutral"
@@ -824,19 +870,32 @@ onMounted(async () => {
           </div>
         </div>
       </MobileNodeTable>
-      <div v-else class="aw-data-table-wrap aw-mobile-table-wrap">
-        <table class="aw-data-table aw-mobile-table min-w-[1392px] table-fixed">
+      <div v-else class="aw-data-table-wrap aw-mobile-table-wrap @container">
+        <table
+          class="aw-data-table aw-mobile-table table-fixed"
+          :class="
+            english
+              ? 'min-w-[1018px] [&_td]:!px-1.5 [&_th]:!px-1.5'
+              : 'min-w-[1392px]'
+          "
+        >
           <colgroup>
-            <col class="w-10" />
-            <col class="w-48" />
-            <col class="w-20" />
-            <col class="w-56" />
+            <col :class="english ? 'w-[30px]' : 'w-10'" />
+            <col :class="english ? 'w-[146px]' : 'w-48'" />
+            <col :class="english ? 'w-[66px]' : 'w-20'" />
+            <col :class="english ? 'w-[124px] @min-[1184px]:w-36' : 'w-56'" />
             <col class="w-24" />
-            <col class="w-24" />
-            <col class="w-[88px]" />
-            <col class="w-20" />
-            <col class="w-36" />
-            <col class="w-[352px]" />
+            <col :class="english ? 'w-20' : 'w-24'" />
+            <col :class="english ? 'w-[84px]' : 'w-[88px]'" />
+            <col :class="english ? 'w-[82px]' : 'w-20'" />
+            <col
+              :class="english ? 'w-[82px] @min-[1184px]:w-[134px]' : 'w-36'"
+            />
+            <col
+              :class="
+                english ? 'w-[228px] @min-[1184px]:w-[308px]' : 'w-[352px]'
+              "
+            />
           </colgroup>
           <thead>
             <tr>
@@ -914,9 +973,11 @@ onMounted(async () => {
               <td
                 :data-label="translate('订阅')"
                 class="truncate"
-                :title="String(n.subscription_name || n.subscription_id)"
+                :title="
+                  subscriptionLabel(n.subscription_id, n.subscription_name)
+                "
               >
-                {{ n.subscription_name || n.subscription_id }}
+                {{ subscriptionLabel(n.subscription_id, n.subscription_name) }}
               </td>
               <td :data-label="translate('延迟')" class="whitespace-nowrap">
                 <button @click="ping([n.uid])">
@@ -932,9 +993,9 @@ onMounted(async () => {
               <td
                 :data-label="translate('状态')"
                 class="truncate"
-                :title="n.status"
+                :title="nodeStatus(n.status)"
               >
-                {{ n.status }}
+                {{ nodeStatus(n.status) }}
               </td>
               <td :data-label="translate('启用')">
                 <button @click="enabled(n)">
@@ -943,7 +1004,7 @@ onMounted(async () => {
               </td>
               <td
                 :data-label="translate('更新时间')"
-                class="truncate"
+                :class="english ? 'whitespace-normal' : 'truncate'"
                 :title="formatUpdatedAt(n.updated_at)"
               >
                 {{ formatUpdatedAt(n.updated_at) }}
@@ -951,7 +1012,12 @@ onMounted(async () => {
               <td
                 class="aw-mobile-actions sticky right-0 z-[1] whitespace-nowrap bg-[var(--bg-surface)]"
               >
-                <div class="flex items-center gap-1.5">
+                <div
+                  class="flex items-center gap-1.5"
+                  :class="{
+                    '[&>button]:!px-1 @max-[1184px]:[&_svg]:hidden': english,
+                  }"
+                >
                   <button
                     class="aw-action-button aw-action-neutral"
                     :title="translate('追踪到节点服务器的网络路由')"
@@ -1040,15 +1106,22 @@ onMounted(async () => {
       <template v-if="detail"
         ><div class="grid gap-3 [overflow-wrap:anywhere] md:grid-cols-2">
           <div class="md:col-span-2">
-            {{ translate("名称：")
-            }}<NodeFlagName :name="detail.name" :flag="flags[detail.id]" />
+            {{ translate("名称：") }}
+            <NodeFlagName :name="detail.name" :flag="flags[detail.id]" />
           </div>
-          <div>UID：{{ detail.uid }}</div>
-          <div>{{ translate("地址：") }}{{ address(detail) }}</div>
-          <div>{{ translate("协议：") }}{{ detail.type }}</div>
+          <div>{{ translate("UID：{0}", detail.uid) }}</div>
+          <div>{{ translate("地址：{0}", address(detail)) }}</div>
+          <div>{{ translate("协议：{0}", detail.type) }}</div>
           <div>
-            {{ translate("订阅：")
-            }}{{ detail.subscription_name || detail.subscription_id }}
+            {{
+              translate(
+                "订阅：{0}",
+                subscriptionLabel(
+                  detail.subscription_id,
+                  detail.subscription_name,
+                ),
+              )
+            }}
           </div>
           <button
             class="aw-action-button aw-action-neutral justify-self-start"
