@@ -129,7 +129,11 @@ class DesktopSession extends ChangeNotifier {
 
   bool get supportsAutoApply => _connection?.reconcile != null;
 
-  void _updateReconcile(_Connection connection, Map<String, dynamic> state) {
+  void _updateReconcile(
+    _Connection connection,
+    Map<String, dynamic> state, {
+    bool announce = true,
+  }) {
     if (!_current(connection) || state['status'] is! String) return;
     connection.reviewSequence++;
     final previous = connection.reconcile;
@@ -137,13 +141,23 @@ class DesktopSession extends ChangeNotifier {
     if (state['status'] == 'succeeded' &&
         (previous?['status'] != 'succeeded' ||
             previous?['proxy_mode'] != state['proxy_mode'])) {
-      if (previous != null) {
+      // Core commands and the updater already report their own result.
+      final reason = state['reason'];
+      if (announce &&
+          previous != null &&
+          !(reason is String && reason.startsWith('core.'))) {
         final message = switch (state['applied']) {
           'hot' => strings.configHotApplied,
           'restart' => strings.configRestartApplied,
           _ => null,
         };
-        if (message != null) {
+        if (message != null && message != connection.visibleApplyNotice) {
+          // Match the lifetime of a success toast in AckwrapToastHost.
+          connection.visibleApplyNotice = message;
+          connection.applyNoticeTimer?.cancel();
+          connection.applyNoticeTimer = Timer(const Duration(seconds: 3), () {
+            connection.visibleApplyNotice = null;
+          });
           onOperation?.call((message: message, succeeded: true));
         }
       }
@@ -172,7 +186,7 @@ class DesktopSession extends ChangeNotifier {
     try {
       final state = await send('GET', const ['config', 'reconcile']);
       if (id == connection.reviewSequence && state is Map<String, dynamic>) {
-        _updateReconcile(connection, state);
+        _updateReconcile(connection, state, announce: false);
       }
     } on ApiException catch (error) {
       if (error.statusCode == 404 &&
@@ -1462,6 +1476,7 @@ class DesktopSession extends ChangeNotifier {
     previous.fallback?.cancel();
     previous.dashboardPoll?.cancel();
     previous.usagePoll?.cancel();
+    previous.applyNoticeTimer?.cancel();
     previous.clearGroupProbes();
     previous.clearLogs();
     _dropEvents(previous);
@@ -1605,6 +1620,8 @@ class _Connection {
   final Uri? endpoint;
   final DesktopApi api;
   Map<String, dynamic>? reconcile;
+  String? visibleApplyNotice;
+  Timer? applyNoticeTimer;
   int reviewSequence = 0;
   bool readingReview = false;
   bool submittingReview = false;

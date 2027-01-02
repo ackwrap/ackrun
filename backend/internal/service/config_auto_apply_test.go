@@ -2,11 +2,13 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/netip"
 	"os"
 	"testing"
 
+	"github.com/ackwrap/ackrun/internal/buildinfo"
 	"github.com/ackwrap/ackrun/internal/model"
 	box "github.com/sagernet/sing-box"
 )
@@ -150,6 +152,143 @@ func (wifiPolicyFixture) replacePolicy([]byte, func() error, func(netip.Addr, st
 func TestLivePolicyDiscoveredWiFiRequiresRestartApproval(t *testing.T) {
 	t.Run("explicit review", func(t *testing.T) { checkWiFiRestart(t, false) })
 	t.Run("manual restart", func(t *testing.T) { checkWiFiRestart(t, true) })
+}
+
+func restartReviewFixture(t *testing.T) (*SingboxService, *ConfigGeneratorService, *ConfigReconcileService) {
+	t.Helper()
+	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) {
+		return autoPolicyFixture{}, nil
+	}})
+	db := openTestStore(t)
+	core.store = db
+	if err := db.SetInboundMode("mixed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(core.paths.ConfigPath); err != nil {
+		t.Fatal(err)
+	}
+	g := NewConfigGeneratorService(db, core.paths, core)
+	svc := NewConfigReconcileService(g, NewRealtimeService())
+	t.Cleanup(svc.Close)
+	svc.reconcile("bootstrap")
+	if _, err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = core.Shutdown() })
+	if err := db.SetLogSettings(&model.LogSettings{Level: "debug"}); err != nil {
+		t.Fatal(err)
+	}
+	svc.reconcile("settings")
+	if pending := svc.State(); !pending.restartOnly() {
+		t.Fatalf("missing restart review: %+v", pending)
+	}
+	return core, g, svc
+}
+
+func TestRepeatedRestartReviewDoesNotNotifyAgain(t *testing.T) {
+	core, g, svc := restartReviewFixture(t)
+	pending := svc.State()
+	rt := svc.realtime
+	client := newRealtimeClient(nil)
+	rt.clients[nil] = client
+	svc.Trigger("settings")
+	svc.runPending()
+	if got := svc.State(); got.Revision != pending.Revision || len(client.send) != 0 {
+		t.Fatalf("identical review was replayed: %+v, events=%d", got, len(client.send))
+	}
+	svc.Close()
+	svc = NewConfigReconcileService(g, rt)
+	defer svc.Close()
+	if svc.State().Revision != pending.Revision {
+		t.Fatal("duplicate trigger lost the persisted review")
+	}
+	// The log change is still pending when another setting is saved.
+	if err := g.store.SetNTPSettings(&model.NTPSettings{
+		Enabled: true, Server: "time.example", ServerPort: 123, Interval: "30m",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc.Trigger("ntp")
+	svc.runPending()
+	got := svc.State()
+	if got.Revision == pending.Revision || !got.restartOnly() || len(client.send) != 1 {
+		t.Fatalf("new review not announced exactly once: %+v, events=%d", got, len(client.send))
+	}
+	starts := 0
+	core.SetStartHooks(nil, func(context.Context) error { starts++; return nil })
+	state, err := svc.Resolve(got.Revision)
+	if err != nil || starts != 1 || state.Status != "succeeded" || state.Applied != "restart" || svc.waiting != nil {
+		t.Fatalf("two edits should need one approval and one restart: %+v, starts=%d, err=%v", state, starts, err)
+	}
+	if !bytes.Contains(core.embeddedRun.config, []byte("debug")) || !bytes.Contains(core.embeddedRun.config, []byte("time.example")) {
+		t.Fatal("the single approval did not publish both edits")
+	}
+}
+
+func TestRestartReviewOnDaemonStart(t *testing.T) {
+	original := buildinfo.Version
+	t.Cleanup(func() { buildinfo.Version = original })
+	for _, name := range []string{"upgrade", "same version", "changed", "reverted", "failed start", "unwritable review", "legacy"} {
+		t.Run(name, func(t *testing.T) {
+			buildinfo.Version = "1.6.9"
+			if name == "legacy" {
+				buildinfo.Version = ""
+			}
+			core, g, svc := restartReviewFixture(t)
+			pending := svc.State()
+			applied := core.embeddedRun.config
+			svc.Close()
+			if _, err := core.stop("simulate service replacement"); err != nil {
+				t.Fatal(err)
+			}
+			if name != "same version" {
+				buildinfo.Version = "v1.6.10"
+			}
+			if name == "changed" || name == "reverted" {
+				level := "warn"
+				if name == "reverted" {
+					level = "info"
+				}
+				if err := g.store.SetLogSettings(&model.LogSettings{Level: level, Timestamp: true}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			revived := NewConfigReconcileService(g, nil)
+			defer revived.Close()
+			if name == "unwritable review" {
+				revived.path = t.TempDir() // a file cannot replace a directory
+			}
+			core.SetConfigReconciler(revived)
+			starts := 0
+			core.SetStartHooks(nil, func(context.Context) error {
+				starts++
+				if name == "failed start" && starts == 1 {
+					return errors.New("synthetic launch failure")
+				}
+				return nil
+			})
+			if err := core.StartIfConfigured(true); err != nil || !core.IsRunning() {
+				t.Fatalf("service recovery: %v", err)
+			}
+			state := revived.State()
+			upgrade := name == "upgrade" || name == "legacy"
+			wantStarts := 1
+			if name == "failed start" {
+				wantStarts = 2
+			}
+			if bytes.Equal(core.embeddedRun.config, applied) == upgrade || starts != wantStarts {
+				t.Fatalf("wrong running configuration or launch count: %d, %+v", starts, state)
+			}
+			switch {
+			case upgrade || name == "reverted":
+				if state.Status != "succeeded" || state.Revision != "" {
+					t.Fatalf("obsolete restart review: %+v", state)
+				}
+			case !state.restartOnly() || (state.Revision != pending.Revision) != (name == "changed"):
+				t.Fatalf("wrong pending revision: %+v", state)
+			}
+		})
+	}
 }
 
 func checkWiFiRestart(t *testing.T, manual bool) {

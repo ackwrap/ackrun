@@ -172,6 +172,7 @@ func New(options Options) (*Application, error) {
 	settingsSvc.SetModeDependencies(singboxSvc, configGenSvc)
 	settingsSvc.SetConnectivitySettingsHook(proxyCollectionSvc.RefreshHealthCheckJobs)
 	reconcileSvc := service.NewConfigReconcileService(configGenSvc, realtimeSvc)
+	singboxSvc.SetConfigReconciler(reconcileSvc)
 	coreRestartSvc := service.NewCoreRestartScheduler(db, singboxSvc, configGenSvc, realtimeSvc)
 	appUpdateSvc := service.NewAppUpdateService(db, options.Paths, singboxSvc, realtimeSvc)
 	if updater, ok := options.MobileVPN.(service.MobileAppUpdater); ok {

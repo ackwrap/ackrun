@@ -257,6 +257,79 @@ void main() {
     expect(api.coreWrites, isEmpty);
   });
 
+  testWidgets('one restart reports success only once', (tester) async {
+    final api = _ReviewApi()
+      ..runtime = _runtime('running')
+      ..remote = {
+        'status': 'confirmation_required',
+        'revision': 'restart',
+        'changes': {'restart': true},
+      };
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    expect(find.text('配置需重启核心，等待确认'), findsOneWidget);
+    api.writeCore = (action) async {
+      expect(action, CoreAction.restart);
+      api.remote = {'status': 'succeeded', 'applied': 'restart'};
+      api.emit(
+        RealtimeEvent(
+          type: 'config.reconcile',
+          reconcile: {...api.remote!, 'reason': 'core.restart'},
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+    };
+    await _chooseCoreAction(tester, '重启核心');
+    await tester.pumpAndSettle();
+    expect(find.text('查看变更'), findsNothing);
+    expect(find.text('重启核心成功。'), findsOneWidget);
+    expect(find.text('配置已生效，核心已重启'), findsNothing);
+  });
+
+  testWidgets('pending edits share one approval and reloads do not stack', (
+    tester,
+  ) async {
+    final api = _ReviewApi();
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    for (final revision in ['log', 'log-and-ntp']) {
+      api.emit(
+        RealtimeEvent(
+          type: 'config.reconcile',
+          reconcile: {
+            'status': 'confirmation_required',
+            'revision': revision,
+            'changes': {'restart': true},
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('查看变更'), findsOneWidget);
+    }
+    await tester.tap(find.text('查看变更'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认并重启核心'));
+    await tester.pumpAndSettle();
+    expect(api.approvals, ['log-and-ntp']);
+    expect(find.text('查看变更'), findsNothing);
+    for (final reason in ['rules', 'dns']) {
+      for (final status in ['started', 'succeeded']) {
+        api.emit(
+          RealtimeEvent(
+            type: 'config.reconcile',
+            reconcile: {
+              'status': status,
+              'reason': reason,
+              if (status == 'succeeded') 'applied': 'hot',
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('配置已生效，核心未重启'), findsOneWidget);
+    }
+  });
+
   testWidgets('Restart-only review omits unrelated device counts', (
     tester,
   ) async {

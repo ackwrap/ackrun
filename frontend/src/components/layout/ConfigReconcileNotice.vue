@@ -9,7 +9,7 @@ import type { ConfigReconcileState } from "@/services/types";
 
 const props = defineProps<{
   connected: boolean;
-  event?: ConfigReconcileState;
+  event?: ConfigReconcileState & { reason?: string };
 }>();
 const state = ref<ConfigReconcileState>();
 const reviewing = ref("");
@@ -19,7 +19,7 @@ const requestError = ref(false);
 let sequence = 0;
 let refreshing = false;
 
-function update(next: ConfigReconcileState) {
+function update(next: ConfigReconcileState, announce = true) {
   if (!next?.status) return;
   if (
     next.status === "succeeded" &&
@@ -30,8 +30,14 @@ function update(next: ConfigReconcileState) {
       new CustomEvent("ackwrap:proxy-mode", { detail: next.proxy_mode }),
     );
   }
-  if (next.status !== "succeeded") result.value = "";
-  else if (state.value && state.value.status !== "succeeded") {
+  // Leave the visible toast in place until it dismisses. A second reload
+  // should not add another copy while the first is still on screen.
+  if (
+    next.status === "succeeded" &&
+    announce &&
+    state.value &&
+    state.value.status !== "succeeded"
+  ) {
     if (next.applied === "hot")
       result.value = translate("配置已生效，核心未重启");
     if (next.applied === "restart")
@@ -48,7 +54,7 @@ async function refresh(force = false) {
   const id = ++sequence;
   try {
     const next = await api.getConfigReconcile();
-    if (sequence === id) update(next);
+    if (sequence === id) update(next, false);
   } catch {
     /* Older services may not support status queries. */
   } finally {
@@ -69,7 +75,8 @@ watch(
   () => props.event,
   (next) => {
     if (next) {
-      update(next);
+      // Core commands and the updater already report their own result.
+      update(next, !next.reason?.startsWith("core."));
       if (next.status === "started" && !props.connected) void refresh();
     }
   },

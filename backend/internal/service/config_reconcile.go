@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ackwrap/ackrun/internal/buildinfo"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 )
@@ -27,6 +29,7 @@ type reconcileRecord struct {
 	ConfigReconcileState
 	Waiting *ConfigReconcileState `json:"waiting,omitempty"`
 	Queued  bool                  `json:"queued,omitempty"`
+	Version string                `json:"version,omitempty"`
 }
 
 // Intent is local to a single run. Restoring a pending review must never
@@ -37,6 +40,7 @@ const (
 	reconcileApply reconcileIntent = iota
 	reconcileReview
 	reconcileRestart
+	reconcileParked
 )
 
 type ConfigReconcileState struct {
@@ -53,9 +57,10 @@ type ConfigReconcileState struct {
 
 // ConfigReconcileService coalesces data mutations into one validated config update.
 type ConfigReconcileService struct {
-	state   ConfigReconcileState
-	waiting *ConfigReconcileState // guarded by mu
-	path    string
+	state           ConfigReconcileState
+	waiting         *ConfigReconcileState // guarded by mu
+	path            string
+	upgradeRevision string // only the restart review inherited from an older release
 
 	generator configReconcileGenerator
 	settings  *SettingsService
@@ -102,6 +107,15 @@ func (state ConfigReconcileState) manualPending() bool {
 	return (state.Selected || state.ProxyMode != "") && (state.Status == "confirmation_required" || state.Status == "failed")
 }
 
+func (state ConfigReconcileState) restartOnly() bool {
+	return state.Status == "confirmation_required" && state.Revision != "" && !state.Stopped &&
+		state.ProxyMode == "" && state.Changes != nil && state.Changes.restartOnly()
+}
+
+func reconcileVersion() string {
+	return strings.TrimPrefix(strings.TrimSpace(buildinfo.Version), "v")
+}
+
 // A crash may occur between recording an automatic result and restoring
 // a parked manual review. Never use that review as a database approval.
 func (svc *ConfigReconcileService) restore(record reconcileRecord) {
@@ -124,6 +138,13 @@ func (svc *ConfigReconcileService) restore(record reconcileRecord) {
 		} else {
 			svc.state = retry
 		}
+	}
+	// Older releases did not stamp the private review file. Subsequent
+	// recoveries within one release must never authorize a new draft.
+	current := reconcileVersion()
+	if svc.state.restartOnly() && isSingboxVersion(current) &&
+		(record.Version == "" || isSingboxVersion(record.Version) && compareSingboxVersions(record.Version, current) < 0) {
+		svc.upgradeRevision = svc.state.Revision
 	}
 }
 
@@ -168,7 +189,7 @@ func (svc *ConfigReconcileService) runPending() {
 	pending := svc.State()
 	if pending.manualPending() {
 		svc.setWaiting(&pending)
-		_, next, _ := svc.execute(strings.Join(reasons, ","), false, "", reconcileApply)
+		_, next, _ := svc.execute(strings.Join(reasons, ","), false, "", reconcileParked)
 		if next.Status != "succeeded" {
 			svc.setWaiting(&next)
 		} else {
@@ -274,13 +295,46 @@ func (svc *ConfigReconcileService) Start(core *SingboxService) (*model.ActionRes
 	return reply, err
 }
 
+// startUpgrade runs under runMu and lifecycleMu. Return false only when
+// starting the previous snapshot is still safe.
+func (svc *ConfigReconcileService) startUpgrade(core *SingboxService) (bool, error) {
+	pending := svc.State()
+	generator, ok := svc.generator.(*ConfigGeneratorService)
+	if !ok || !pending.restartOnly() || pending.Revision != svc.upgradeRevision {
+		return false, nil
+	}
+	plan, err := generator.upgradeLaunch(core, pending)
+	if err != nil || plan == nil {
+		logging.Info("config.reconcile", "Upgrade review no longer matches; restoring applied configuration")
+		return false, nil
+	}
+	// Stamp the new version before starting. A crash must recover the last
+	// applied snapshot instead of repeatedly attempting the same candidate.
+	svc.mu.Lock()
+	saved := svc.persist(pending)
+	svc.mu.Unlock()
+	if !saved {
+		return false, nil
+	}
+	logging.Info("config.reconcile", "Starting upgraded core with pending restart-only configuration")
+	_, err = core.startAndSync(plan)
+	if err == nil {
+		svc.publish(ConfigReconcileState{Status: "succeeded", Applied: "restart", Selected: pending.Selected}, "core.upgrade")
+		return true, nil
+	}
+	if plan.published || core.IsRunning() || core.closing.Load() || errors.Is(err, errAckTierExit) {
+		return true, err
+	}
+	logging.Error("config.reconcile", "Upgrade configuration failed to start; restoring applied configuration")
+	return false, nil
+}
+
 // Restart applies an outstanding restart-only review through the same
 // revision checks as Resolve. Other reviews stay pending across a restart
 // of the applied snapshot. Scheduled restarts never enter this path.
 func (svc *ConfigReconcileService) Restart(core *SingboxService) (*model.ActionResponse, error) {
 	pending := svc.State()
-	if pending.Status != "confirmation_required" || pending.Revision == "" || pending.Stopped ||
-		pending.ProxyMode != "" || pending.Changes == nil || !pending.Changes.restartOnly() {
+	if !pending.restartOnly() {
 		return core.Restart()
 	}
 	svc.runMu.Lock()
@@ -349,7 +403,15 @@ func (svc *ConfigReconcileService) execute(reason string, selected bool, revisio
 	started := false
 	reply, err := svc.generator.publishChanges(selected, revision, &state, func() {
 		started = true
-		svc.publish(state, reason)
+		// Keep the open review stable during a background recheck. Still
+		// journal the operation so interruption cannot lose the queued edit.
+		if intent == reconcileParked || revision == "" && svc.State().Status == "confirmation_required" {
+			svc.mu.Lock()
+			svc.persist(state)
+			svc.mu.Unlock()
+		} else {
+			svc.publish(state, reason)
+		}
 	})
 	if intent == reconcileRestart && !started && err != nil {
 		// The core stopped before we took the lifecycle lock. Keep the
@@ -384,35 +446,44 @@ func (svc *ConfigReconcileService) execute(reason string, selected bool, revisio
 	default:
 		state.Status = "succeeded"
 	}
-	svc.publish(state, reason)
+	if intent != reconcileParked {
+		svc.publish(state, reason)
+	}
 	return reply, state, err
 }
 
 // Persist only the pending intent and summary. Reopening never grants approval.
-func (svc *ConfigReconcileService) persist(state ConfigReconcileState) {
+func (svc *ConfigReconcileService) persist(state ConfigReconcileState) bool {
 	if svc.path == "" {
-		return
+		return false
 	}
 	var err error
 	if (state.Status == "succeeded" || state.Status == "idle") && svc.waiting == nil && len(svc.reasons) == 0 {
 		err = os.Remove(svc.path)
 		if os.IsNotExist(err) {
-			return
+			return true
 		}
 	} else {
-		data, _ := json.Marshal(reconcileRecord{state, svc.waiting, len(svc.reasons) > 0})
+		data, _ := json.Marshal(reconcileRecord{
+			ConfigReconcileState: state, Waiting: svc.waiting, Queued: len(svc.reasons) > 0, Version: reconcileVersion(),
+		})
 		err = writePrivateStateFile(svc.path, data)
 	}
 	if err != nil {
 		logging.Error("config.reconcile", "Could not persist reconciliation state: %v", err)
 	}
+	return err == nil
 }
 
 func (svc *ConfigReconcileService) publish(state ConfigReconcileState, reason string) {
 	svc.mu.Lock()
+	duplicate := state.Status == "confirmation_required" && reflect.DeepEqual(svc.state, state)
 	svc.state = state
 	svc.persist(state)
 	svc.mu.Unlock()
+	if duplicate {
+		return
+	}
 	logging.Info("config.reconcile", "Configuration %s (%s)", state.Status, reason)
 	if svc.realtime != nil {
 		svc.realtime.Broadcast("config.reconcile", struct {

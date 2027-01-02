@@ -56,8 +56,8 @@ func (svc *SingboxService) waitForAckTierExit(autoStart bool) {
 	var timer *time.Timer
 	var warned bool
 	timer = time.AfterFunc(interval, func() {
-		svc.lifecycleMu.Lock()
-		defer svc.lifecycleMu.Unlock()
+		finish := svc.beginAutoStart()
+		defer finish()
 		if svc.exitRetry != timer {
 			return
 		}

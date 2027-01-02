@@ -110,6 +110,41 @@ func publicationChanges(before, after *coreConfigSnapshot, selected bool) (Devic
 	return changes, nil
 }
 
+func (s *ConfigGeneratorService) publicationCandidate(core *SingboxService, before *coreConfigSnapshot, selected bool) (*coreLaunchConfig, string, error) {
+	if selected {
+		plan, err := core.prepareCoreLaunch(true)
+		return plan, "selection", err
+	}
+	candidate, err := s.automaticSnapshot(before)
+	if err != nil {
+		return nil, "", err
+	}
+	plan, err := core.checkCoreLaunch(candidate)
+	return plan, "database", err
+}
+
+// Called with the core stopped under lifecycleMu. Rebuild the exact review
+// against the last applied baseline, including the device protection setting.
+func (s *ConfigGeneratorService) upgradeLaunch(core *SingboxService, pending ConfigReconcileState) (*coreLaunchConfig, error) {
+	before, err := readAppliedCoreConfig(s.paths)
+	if err != nil || before == nil || before.NarrowAfterStart {
+		return nil, err
+	}
+	plan, operation, err := s.publicationCandidate(core, before, pending.Selected)
+	if err != nil {
+		return nil, err
+	}
+	changes, err := publicationChanges(before, plan.snapshot, pending.Selected)
+	if err != nil || changes != (DeviceConfigChanges{}) || plan.switchProtection {
+		return nil, err
+	}
+	revision, err := s.approvalRevision(operation+":restart", before, plan.snapshot, "")
+	if err != nil || revision != pending.Revision {
+		return nil, err
+	}
+	return plan, nil
+}
+
 func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, state *ConfigReconcileState, onStart func()) (*model.ActionResponse, error) {
 	core, ok := s.singbox.(*SingboxService)
 	if !ok || core == nil {
@@ -127,20 +162,7 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 		if err != nil {
 			return nil, err
 		}
-		operation := "database"
-		if selected {
-			operation = "selection"
-		}
-		var plan *coreLaunchConfig
-		if selected {
-			plan, err = core.prepareCoreLaunch(true)
-		} else {
-			candidate, genErr := s.automaticSnapshot(before)
-			if genErr != nil {
-				return nil, genErr
-			}
-			plan, err = core.checkCoreLaunch(candidate)
-		}
+		plan, operation, err := s.publicationCandidate(core, before, selected)
 		if err != nil {
 			return nil, err
 		}

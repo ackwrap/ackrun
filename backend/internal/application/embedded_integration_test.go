@@ -18,6 +18,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/ackwrap/ackrun/internal/buildinfo"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
 	"github.com/ackwrap/ackrun/internal/service"
@@ -25,6 +26,9 @@ import (
 
 func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	const coreVersion = "1.14.12"
+	originalVersion := buildinfo.Version
+	buildinfo.Version = "1.6.9"
+	t.Cleanup(func() { buildinfo.Version = originalVersion })
 	dataDir := t.TempDir()
 	t.Setenv("ACKWRAP_DATA_DIR", dataDir)
 	legacyDir := filepath.Join(dataDir, "unusable-legacy-bin")
@@ -59,7 +63,7 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 		config := fmt.Sprintf(`{
 			"log":{"level":"info"},
 			"inbounds":[{"type":"mixed","tag":"mixed","listen":"127.0.0.1","listen_port":%d}],
-			"outbounds":[{"type":"direct","tag":"direct"}],
+			"outbounds":[{"type":"direct","tag":"direct"},{"type":"selector","tag":"proxy","outbounds":["direct"]}],
 			"route":{"final":"direct"},
 			"experimental":{"clash_api":{"external_controller":%q}%s},
 			"services":[{"type":"api","tag":"ackwrap-runtime-api","listen":"127.0.0.1","listen_port":9097,"secret":%q}]
@@ -201,6 +205,39 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	writeConfig(mixedPort, "")
 	request(http.MethodPost, "/core/restart", http.StatusOK)
 	assertRunning()
+
+	// A package upgrade already interrupts the core. Start the reviewed
+	// listener directly, without ever binding the previous port again.
+	upgraded := reserveEmbeddedTestPort(t)
+	newAddr, newPort := upgraded.Addr().String(), upgraded.Addr().(*net.TCPAddr).Port
+	_ = upgraded.Close()
+	writeConfig(newPort, "")
+	request(http.MethodPost, "/core/reload-config", http.StatusConflict)
+	if err := app.Close(); err != nil {
+		t.Fatal(err)
+	}
+	occupied, err := net.Listen("tcp", mixedAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+	buildinfo.Version = "1.6.10"
+	reopened, err := New(Options{Paths: p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app = reopened
+	if err := app.StartCoreIfConfigured(); err != nil {
+		t.Fatal(err)
+	}
+	mixedAddr, mixedPort = newAddr, newPort
+	assertRunning()
+	if state := app.reconcile.State(); state.Status != "succeeded" || state.Revision != "" {
+		t.Fatalf("upgrade left a pending restart: %+v", state)
+	}
+	if _, err := os.Stat(p.ConfigReconcilePath()); !os.IsNotExist(err) {
+		t.Fatal("completed upgrade review survived on disk")
+	}
 	request(http.MethodPost, "/core/stop", http.StatusOK)
 	if reset := request(http.MethodDelete, insightsPath, http.StatusConflict); !strings.Contains(reset, `"code":"CORE_NOT_READY"`) {
 		t.Fatal("resetting a stopped core did not return the readiness error")

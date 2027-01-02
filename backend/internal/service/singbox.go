@@ -59,6 +59,7 @@ type SingboxService struct {
 	embeddedCallUntil    atomic.Pointer[time.Time]
 	lastError            string
 	beforeStart          func() error
+	reconciler           *ConfigReconcileService
 	afterStart           func(context.Context) error
 	beforeStop           func()
 	transitionGuard      coreTransitionGuard
@@ -355,11 +356,47 @@ func (svc *SingboxService) markStarted(response *model.ActionResponse) (*model.A
 	return response, nil
 }
 
+// SetConfigReconciler is wired before daemon startup and any deferred retries.
+func (svc *SingboxService) SetConfigReconciler(reconciler *ConfigReconcileService) {
+	svc.reconciler = reconciler
+}
+
+// Match the order used by manual starts. A parked review can acquire
+// lifecycleMu again, so refresh it after releasing the core lock.
+func (svc *SingboxService) beginAutoStart() func() {
+	r := svc.reconciler
+	if r == nil {
+		svc.lifecycleMu.Lock()
+		return svc.lifecycleMu.Unlock
+	}
+	r.runMu.Lock()
+	svc.lifecycleMu.Lock()
+	pending := r.State()
+	check := pending.restartOnly() && !svc.IsRunning()
+	return func() {
+		svc.mu.Lock()
+		started := check && svc.readyEmbeddedRunLocked() != nil
+		svc.mu.Unlock()
+		svc.lifecycleMu.Unlock()
+		defer r.runMu.Unlock()
+		if !started {
+			return
+		}
+		r.upgradeRevision = ""
+		if r.State().Status != "succeeded" {
+			if _, _, err := r.execute("refresh after recovery", pending.Selected, "", reconcileReview); err != nil {
+				return
+			}
+		}
+		r.resumeWaiting()
+	}
+}
+
 // StartIfConfigured is a daemon-start action, not a command from a client.
 // Serialize it with manual stop/start so a stale read cannot undo a stop.
 func (svc *SingboxService) StartIfConfigured(autoStart bool) error {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	finish := svc.beginAutoStart()
+	defer finish()
 	return svc.startIfConfiguredLocked(autoStart)
 }
 
@@ -374,7 +411,7 @@ func (svc *SingboxService) startIfConfiguredLocked(autoStart bool) error {
 		if err := svc.prepareStartConfig(); err != nil {
 			return err
 		}
-		_, err := svc.startAppliedCore()
+		err := svc.startRestoredCore()
 		if errors.Is(err, errAckTierExit) && !svc.IsRunning() {
 			svc.waitForAckTierExit(autoStart)
 			return nil
@@ -418,6 +455,17 @@ func (svc *SingboxService) startIfConfiguredLocked(autoStart bool) error {
 		return svc.reportEmbeddedFailure(err)
 	}
 	return nil
+}
+
+func (svc *SingboxService) startRestoredCore() error {
+	r := svc.reconciler
+	if r != nil && r.upgradeRevision != "" {
+		if handled, err := r.startUpgrade(svc); handled {
+			return err
+		}
+	}
+	_, err := svc.startAppliedCore()
+	return err
 }
 
 func startIfConfigured(isRunning func() bool, activeConfig func() (string, bool, error), start func() error) error {
