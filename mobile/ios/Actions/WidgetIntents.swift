@@ -3,9 +3,10 @@ import Foundation
 
 // VPN configuration belongs to the containing app. ForegroundContinuableIntent
 // selects that process without bringing up a Flutter scene for each change.
+#if ACKWRAP_APP
 @available(iOS 17, *)
-@available(iOSApplicationExtension, unavailable)
 extension SetVPNIntent: ForegroundContinuableIntent {}
+#endif
 
 @available(iOS 18, *)
 extension SetVPNIntent: SetValueIntent {}
