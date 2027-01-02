@@ -76,11 +76,11 @@ Leave **Include Android beta APKs** selected to analyze and test the mobile app
 and build one Flutter APK each for `arm64-v8a` and `x86_64`.
 CI passes the workflow run number as `-PackwrapVersionCode`. Local builds default to `1`.
 
-For local release-mode testing, run `gradle :app:assembleRelease -PackwrapVersion=1.6.8`
+For local release-mode testing, run `gradle :app:assembleRelease -PackwrapVersion=1.6.9`
 from `mobile/android`. Copy the two `Ackwrap-Flutter-<abi>-release-unsigned.apk`
 files from `mobile/build/app/outputs/apk/release/` to
-`unsigned/ackwrap_1.6.8_android_flutter_<abi>_beta.apk` at the repository root.
-From that root run `VERSION=1.6.8 bash packaging/sign-android.sh test`.
+`unsigned/ackwrap_1.6.9_android_flutter_<abi>_beta.apk` at the repository root.
+From that root run `VERSION=1.6.9 bash packaging/sign-android.sh test`.
 The signed APKs go to `dist/`. Both ABIs reuse the local
 `mobile/android/.test-signing/ackwrap-test.p12`, created only when missing.
 Keep that ignored directory private and outside build cleanup. Use the same
