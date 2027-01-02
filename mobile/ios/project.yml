@@ -101,6 +101,7 @@ targets:
         INFOPLIST_FILE: Tunnel/Info.plist
         CODE_SIGN_ENTITLEMENTS: Shared/Ackwrap.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
     dependencies:
       - target: AckwrapCore
         embed: false

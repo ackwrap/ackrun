@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Incremental, distribution-signed Ackwrap IPA for registered iPhones."""
+"""Build an unsigned arm64 Xcode archive or a locally signed Ad Hoc IPA."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 
 
 MOBILE = Path(__file__).resolve().parent
@@ -181,9 +182,15 @@ def verify(app, version, number, team):
             raise RuntimeError(f"Unexpected version or bundle ID in {target.name}")
         if info.get("CFBundleExecutable") != name or not (target / name).is_file():
             raise RuntimeError(f"Missing or unexpected executable in {target.name}")
-        if (name == "AckwrapWidgets" and info.get("NSExtension", {}).get("NSExtensionPointIdentifier")
-                != "com.apple.widgetkit-extension"):
+        point = info.get("NSExtension", {}).get("NSExtensionPointIdentifier")
+        if name == "AckwrapWidgets" and point != "com.apple.widgetkit-extension":
             raise RuntimeError("Expected a WidgetKit extension in AckwrapWidgets.appex")
+        if team is None:
+            if name == "AckwrapTunnel" and point != "com.apple.networkextension.packet-tunnel":
+                raise RuntimeError("Expected a VPN extension in AckwrapTunnel.appex")
+            if (target / "_CodeSignature").exists() or "LC_CODE_SIGNATURE" in output("otool", "-l", target / name):
+                raise RuntimeError(f"Unexpected signature in {target.name}")
+            continue
         profile = plistlib.loads(subprocess.check_output([
             "security", "cms", "-D", "-i", target / "embedded.mobileprovision",
         ]))
@@ -205,7 +212,8 @@ def verify(app, version, number, team):
             raise RuntimeError(f"Check the Ad Hoc profiles for {target.name}")
         devices = allowed
         groups = shared
-    run("signature", ["codesign", "--verify", "--strict", "--deep", app])
+    if team is not None:
+        run("signature", ["codesign", "--verify", "--strict", "--deep", app])
     for path in app.rglob("*"):
         if not path.is_file() or path.is_symlink():
             continue
@@ -216,15 +224,47 @@ def verify(app, version, number, team):
                 raise RuntimeError(f"Unexpected architecture in {path.name}")
 
 
+def unsigned_archive(version, number, destination, command):
+    # Regenerate from the public spec. A later Ad Hoc build must regenerate too.
+    (CACHE / "xcodegen.cache").unlink(missing_ok=True)
+    run("project", ["xcodegen", "generate", "--spec", "project.yml"], IOS)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        archive = Path(tmp) / "Ackwrap.xcarchive"
+        run("archive", [
+            *command, "-archivePath", archive, f"FLUTTER_APPLICATION_PATH={MOBILE}",
+            "ENABLE_USER_SCRIPT_SANDBOXING=NO", "CODE_SIGNING_ALLOWED=NO",
+            "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY=", "DEVELOPMENT_TEAM=",
+            "archive",
+        ], IOS)
+        props = plistlib.loads((archive / "Info.plist").read_bytes())["ApplicationProperties"]
+        if (props.get("ApplicationPath") != "Applications/Ackwrap.app"
+                or props.get("SigningIdentity") or props.get("Team")):
+            raise RuntimeError("Expected an unsigned Ackwrap application archive")
+        if any(p.suffix.lower() in {".mobileprovision", ".provisionprofile", ".p12", ".p8", ".pfx", ".cer", ".key"}
+               for p in archive.rglob("*")):
+            raise RuntimeError("Unexpected signing material in Xcode archive")
+        verify(archive / "Products/Applications/Ackwrap.app", version, number, None)
+        package = Path(tmp) / destination.name
+        run("zip", ["ditto", "-c", "-k", "--norsrc", "--keepParent", archive, package])
+        with zipfile.ZipFile(package) as zipped:
+            if "Ackwrap.xcarchive/Info.plist" not in zipped.namelist() or zipped.testzip() is not None:
+                raise RuntimeError("Invalid Xcode archive ZIP")
+        os.link(package, destination)
+
+
 def package(version, number, destination, options):
-    project(options)
-    derived = CACHE / "DerivedData"
-    run("xcode", [
+    derived = CACHE / ("ArchiveDerivedData" if options is None else "DerivedData")
+    command = [
         "xcodebuild", "-project", "Ackwrap.xcodeproj", "-scheme", "Ackwrap",
         "-configuration", "Release", "-destination", "generic/platform=iOS",
         "-derivedDataPath", derived, "-disableAutomaticPackageResolution", "ARCHS=arm64",
-        f"MARKETING_VERSION={version}", f"CURRENT_PROJECT_VERSION={number}", "build",
-    ], IOS)
+        f"MARKETING_VERSION={version}", f"CURRENT_PROJECT_VERSION={number}",
+    ]
+    if options is None:
+        unsigned_archive(version, number, destination, command)
+        return
+    project(options)
+    run("xcode", [*command, "build"], IOS)
 
     # Xcode has already signed the app, extensions and frameworks for Ad Hoc.
     # Package the signed Release product without a clean archive or re-signing.
@@ -241,29 +281,47 @@ def package(version, number, destination, options):
         os.link(ipa, destination)
 
 
-def build(args):
-    start = time.monotonic()
-    options = plistlib.loads(args.export_options.read_bytes())
+def signing_options(path):
+    options = plistlib.loads(path.read_bytes())
     if options["method"] not in ("ad-hoc", "release-testing") or options["signingStyle"] != "manual":
         raise ValueError("Expected manual Ad Hoc signing settings")
     profiles = options.get("provisioningProfiles", {})
     for bundle in PROFILE_BUNDLES.values():
         if not profiles.get(bundle, "").strip():
             raise ValueError(f"Missing Ad Hoc profile for {bundle} in provisioningProfiles")
+    if not options["teamID"].strip():
+        raise ValueError("Expected a signing team in ExportOptions.plist")
+    return options
+
+
+def build(args):
+    start = time.monotonic()
     version_line = (MOBILE / "pubspec.yaml").read_text()
     match = re.search(r"^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$", version_line, re.M)
     if not match:
         raise ValueError("Expected version: x.y.z+number in mobile/pubspec.yaml")
-    version = match[1]
     folder = args.output_dir.expanduser().resolve()
     folder.mkdir(parents=True, exist_ok=True)
-    prefix = f"Ackwrap-{version}-iOS-Flutter-Build"
-    previous = [int(m[1]) for p in folder.glob(f"{prefix}*-AdHoc.ipa")
-                if (m := re.fullmatch(r"(\d+)-AdHoc\.ipa", p.name[len(prefix):]))]
-    number = args.build_number if args.build_number is not None else max([int(match[2]), *previous]) + 1
+    number = args.build_number
+    if args.unsigned_archive is not None:
+        options = None
+        version = args.unsigned_archive
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version):
+            raise ValueError("Expected a release version without the v prefix")
+        if number is None:
+            number = int(match[2])
+        destination = folder / f"ackwrap_{version}_ios_arm64_unsigned.xcarchive.zip"
+    else:
+        options = signing_options(args.export_options)
+        version = match[1]
+        prefix = f"Ackwrap-{version}-iOS-Flutter-Build"
+        previous = [int(m[1]) for p in folder.glob(f"{prefix}*-AdHoc.ipa")
+                    if (m := re.fullmatch(r"(\d+)-AdHoc\.ipa", p.name[len(prefix):]))]
+        if number is None:
+            number = max([int(match[2]), *previous]) + 1
+        destination = folder / f"{prefix}{number}-AdHoc.ipa"
     if number < 1:
         raise ValueError("Build number must be positive")
-    destination = folder / f"{prefix}{number}-AdHoc.ipa"
     if destination.exists():
         raise FileExistsError(destination)
     print(f"Ackwrap {version} Build {number} · iPhone arm64", flush=True)
@@ -272,15 +330,16 @@ def build(args):
         core = pool.submit(backend, version, sdk)
         flutter(sdk, args.offline)
         core.result()
-    package(version, number, destination, options)
+    package(version.split("-", 1)[0], number, destination, options)
     print(f"Verified {destination} in {time.monotonic() - start:.1f}s")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--export-options", type=Path, required=True,
-                        help="Local manual Ad Hoc ExportOptions.plist")
-    parser.add_argument("--build-number", type=int, help="Default: next available build number")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--export-options", type=Path, help="Local manual Ad Hoc ExportOptions.plist")
+    mode.add_argument("--unsigned-archive", metavar="VERSION", help="Create an unsigned .xcarchive.zip")
+    parser.add_argument("--build-number", type=int, help="Override the archive or Ad Hoc build number")
     parser.add_argument("--output-dir", type=Path, default=Path.home() / "Downloads")
     parser.add_argument("--offline", action="store_true", help="Use the local Flutter package cache")
     args = parser.parse_args()

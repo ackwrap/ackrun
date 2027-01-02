@@ -115,6 +115,25 @@ to ipw.cn and ipify). WidgetKit schedules updates. On iOS 17 or later, tap
 power or refresh in the widget. On iOS 18 or later, add the Ackwrap VPN
 switch from the Control Center gallery.
 
+### Unsigned iOS archive
+
+The release workflow builds `ackwrap_<version>_ios_arm64_unsigned.xcarchive.zip`
+on a macOS runner. The ZIP contains the Release Xcode archive for physical
+iPhones, including the VPN extension, widgets and debug symbols. CI uses
+no Apple signing identity or provisioning profiles. The archive cannot be
+installed directly. Sign the app and both extensions with matching profiles
+and capabilities as described in [Manual Xcode build](#manual-xcode-build).
+
+To build the same archive on a Mac with the tools listed below, run from the
+repository root:
+
+```sh
+python3 mobile/build_ios.py --unsigned-archive 1.6.9 --output-dir dist
+```
+
+CI sets the build number to the release workflow run number. Local archives
+default to the number in `mobile/pubspec.yaml`. Use `--build-number` to override it.
+
 ### Incremental Ad Hoc build
 
 Keep the checkout in a fixed location on the Mac with Xcode 16 or later, XcodeGen,
