@@ -18,6 +18,13 @@ Ackwrap embeds sing-box in a Go service. The Vue WebUI and native Flutter panel 
 - Before switching branches, merging, pulling, rebasing or updating submodules, check initialized submodules' HEAD and status and `git diff --submodule=log` for their paths. Include the nested upstream on older `sing-box-wrap/` branches. Never update or forcibly clean a dirty submodule or remove a checkout with local work.
 - `sing-box/` is read-only. Changes to [Ackwrap patches](core/README.md), the upstream pin or a legacy wrapper require explicit core authorization. `acktier/` is a separate pinned dependency; preserve its local work and pin during unrelated tasks.
 
+## CI/CD and merges
+
+- Once a merge is authorized and reviewed, merge directly. Do not trigger a new CI run or wait for optional checks just to merge. Respect required branch protections.
+- On a failure, including runner allocation failure or timeout, retry only the failed job and its blocked dependents in the original run. If several jobs failed, use **Re-run failed jobs**. Never use **Re-run all jobs** or dispatch a full build to recover from a partial failure.
+- Preserve successful binaries across retries. If a fix changes the commit, compare build inputs and rebuild only affected targets. Reuse unaffected artifacts after checking their source run, version, architecture, signing requirements and digest. If failures repeat, diagnose the cause before retrying.
+- Publish the ready packages without waiting for macOS or iOS. Append each Apple package to the matching release when ready. Never move the tag or replace existing assets during recovery.
+
 ## Platform and data boundaries
 
 - Keep the Vue WebUI (`frontend/`) and Flutter desktop panel (`desktop/`) in sync in both directions. When either changes, check the corresponding flow in the other client and update shared behavior, states and messages in the same task. Verify both clients and report any intentional differences or gaps.
