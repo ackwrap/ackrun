@@ -302,7 +302,13 @@ func (h *RouteRuleHandler) SyncGeoAsset(c *gin.Context) {
 	if !ok {
 		return
 	}
-	resp, err := h.svc.SyncGeoAsset(id)
+	var resp *model.ActionResponse
+	var err error
+	if tag, specified := c.GetQuery("tag"); specified {
+		resp, err = h.svc.SyncGeoRule(id, tag)
+	} else {
+		resp, err = h.svc.SyncGeoAsset(id)
+	}
 	if err != nil {
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_SYNC_FAILED", Message: err.Error()}})
 		return

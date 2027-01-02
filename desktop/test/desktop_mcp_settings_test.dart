@@ -6,12 +6,62 @@ import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/desktop_settings_api.dart';
 import 'package:ackwrap_desktop/mcp_client_installer.dart';
 import 'package:ackwrap_desktop/ui/settings_page.dart';
+import 'package:ackwrap_desktop/ui/workspace_page_insets.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('MCP preview shares formats but local actions stay on desktop', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    for (final mobile in [false, true]) {
+      final fixture = _Fixture()..settings = _on;
+      final installer = _PreviewInstaller();
+      tester.view.physicalSize = Size(mobile ? 375 : 1280, 900);
+      final pane = McpSettingsPane(
+        api: fixture.api,
+        endpoint: Uri.parse(_origin),
+        installer: installer,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(
+            Brightness.dark,
+            density: mobile ? AckwrapDensity.mobile : AckwrapDensity.compact,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: mobile
+                  ? SystemVpnScope(
+                      connected: false,
+                      pending: false,
+                      label: 'VPN',
+                      toggle: null,
+                      child: pane,
+                    )
+                  : pane,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, 'mcp-details');
+      expect(_preview(tester), contains('<MCP_TOKEN>'));
+      expect(_key('mcp-install-local'), findsNothing);
+      await _tap(tester, 'mcp-format-codex');
+      expect(_preview(tester), contains('<MCP_TOKEN>'));
+      expect(_key('mcp-install-local'), mobile ? findsNothing : findsOneWidget);
+      expect(installer.inspections, mobile ? 0 : 1);
+      expect(fixture.calls, ['GET']);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   test('export accepts only direct loopback or LAN HTTP(S) MCP addresses', () {
     for (final address in [
       'http://127.0.0.1:18080/mcp',
@@ -681,6 +731,19 @@ Widget _app(
     ),
   ),
 );
+
+class _PreviewInstaller extends McpClientInstaller {
+  int inspections = 0;
+
+  @override
+  Future<McpLocalClientStatus?> inspect(
+    McpClientFormat format,
+    String clientName,
+  ) async {
+    inspections++;
+    return null;
+  }
+}
 
 class _Fixture {
   var settings = _off;

@@ -129,6 +129,18 @@ void main() {
         expect(usage.monthlyBytes, 0);
         expect(usage.subscriptionBytes, 0);
         final settings = DesktopSettingsApi(api.workspaceRequest);
+        final cache = await settings.getExperimentalSettings();
+        final changedCache = cache.withCache(
+          cacheEnabled: true,
+          storeFakeIp: cache.storeFakeIp,
+          storeDns: !cache.storeDns,
+        );
+        await settings.setExperimentalSettings(changedCache);
+        expect(
+          (await settings.getExperimentalSettings()).sameValues(changedCache),
+          isTrue,
+        );
+        await settings.setExperimentalSettings(cache);
         // No applied configuration exists yet. Mixed settings can be
         // persisted and read back without applying a real network path.
         const disabledAuth = (username: '', password: '');
@@ -611,14 +623,15 @@ proxies:
           'clash_mode': ['rule'],
         });
         await dns.setRuleEnabled(dnsRule, dnsServer, true);
-        final enabledRule = (await dns.listRules()).singleWhere(
+        final updatedRules = await dns.listRules();
+        final enabledRule = updatedRules.singleWhere(
           (rule) => rule.id == dnsRule.id,
         );
         expect(enabledRule.enabled, isTrue);
         expect(enabledRule.rewriteTtl, 60);
         expect(enabledRule.clientSubnetLabel, '192.0.2.0/24');
         // The first usable server also creates a local-real-IP exception.
-        for (final rule in referencingRules) {
+        for (final rule in updatedRules.where((r) => r.server == serverTag)) {
           await dns.deleteRule(rule);
         }
         await dns.deleteServer(dnsServer);
@@ -650,6 +663,9 @@ proxies:
         expect(preview.counts[ConfigModule.inbounds], greaterThan(0));
         expect(preview.counts[ConfigModule.outbounds], greaterThan(0));
         expect(preview.counts[ConfigModule.ntp], 0);
+        final experimental = preview.config['experimental'] as Map;
+        final clash = experimental['clash_api'] as Map;
+        expect(clash.keys, ['default_mode']);
         expect((await api.getConfig()).fileName, configName);
         await api.saveGeneratedConfig(generated);
         expect((await api.getConfig()).fileName, generated);

@@ -437,18 +437,6 @@ export interface DNSSettingsResponse {
 }
 
 export interface ExperimentalSettings {
-  clash_api_enabled: boolean;
-  clash_api_port: string;
-  clash_api_secret?: string;
-  cache_file_enabled: boolean;
-  cache_file_store_fakeip: boolean;
-  cache_file_store_dns: boolean;
-}
-
-export interface ExperimentalSettingsResponse {
-  clash_api_enabled: boolean;
-  clash_api_port: string;
-  clash_api_secret?: string;
   cache_file_enabled: boolean;
   cache_file_store_fakeip: boolean;
   cache_file_store_dns: boolean;
@@ -824,7 +812,21 @@ export interface RouteRuleSubscriptionRequest {
   sync_weekday: number;
 }
 
+export interface GeoRuleSet {
+  tag: string;
+  rule_ids: number[] | null;
+  references: number;
+  status: "queued" | "syncing" | "failed" | "stale" | "ready";
+  progress?: number;
+  updated_at?: number;
+  error?: string;
+}
+
 export interface GeoAsset {
+  catch_up?: boolean;
+  sync_rules?: boolean;
+  next_sync_at?: number;
+  rule_sets?: GeoRuleSet[];
   id: number;
   name: string;
   type: string;
@@ -846,6 +848,9 @@ export interface GeoAsset {
 }
 
 export interface GeoAssetRequest {
+  apply_to_all?: boolean;
+  catch_up?: boolean;
+  sync_rules?: boolean;
   url?: string;
   use_proxy: boolean;
   sync_mode: string;

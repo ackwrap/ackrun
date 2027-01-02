@@ -109,11 +109,9 @@ class AdvancedToolSection extends StatelessWidget {
               spacing: 12,
               overflowSpacing: 8,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    Text(title, style: theme.textTheme.titleSmall),
+                AckwrapSectionHeader(
+                  title: Text(title, style: theme.textTheme.titleSmall),
+                  details: [
                     Text(description, style: theme.textTheme.bodySmall),
                   ],
                 ),

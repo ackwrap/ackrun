@@ -33,15 +33,15 @@ class _SubscriptionRow extends StatelessWidget {
             message: item.isManual
                 ? strings.viewLocalNodes
                 : strings.viewThisSubscriptionNode,
-            child: OutlinedButton(
-              style: ackwrapButtonStyle(context, size: AckwrapButtonSize.table)
-                  .copyWith(
-                    minimumSize: WidgetStatePropertyAll(
-                      Size(29, AckwrapTokens.of(context).controlHeight(32)),
-                    ),
-                  ),
+            child: AckwrapActionButton(
+              label: '${item.nodeCount}',
+              size: AckwrapButtonSize.table,
+              style: ButtonStyle(
+                minimumSize: WidgetStatePropertyAll(
+                  Size(29, AckwrapTokens.of(context).controlHeight(32)),
+                ),
+              ),
               onPressed: onViewNodes,
-              child: Text('${item.nodeCount}'),
             ),
           ),
         ),

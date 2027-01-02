@@ -13,9 +13,51 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/gorilla/websocket"
 )
+
+func seedLegacyClashSettings(t *testing.T, app *Application, port string) {
+	t.Helper()
+	_, err := app.store.DB().Exec(`INSERT OR REPLACE INTO app_settings(key, value, updated_at) VALUES
+		('experimental.clash_api.enabled', 'true', 1),
+		('experimental.clash_api.port', ?, 1),
+		('experimental.clash_api.secret', 'fixture-old-secret', 1)`, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExperimentalCacheSettingsIgnoreRetiredController(t *testing.T) {
+	f := newEmbeddedBridgeFixture(t)
+	seedLegacyClashSettings(t, f.app, "19092")
+	const path = "/settings/experimental"
+	for _, oldClient := range []bool{false, true} {
+		body := map[string]any{
+			"cache_file_enabled": true, "cache_file_store_fakeip": oldClient, "cache_file_store_dns": !oldClient,
+		}
+		if oldClient {
+			body["clash_api_enabled"] = true
+			body["clash_api_port"] = "9090"
+			body["clash_api_secret"] = ""
+		}
+		f.api(http.MethodPut, path, body, bridgeAdminToken, http.StatusOK)
+		data := f.api(http.MethodGet, path, nil, bridgeAdminToken, http.StatusOK)
+		var response map[string]any
+		if json.Unmarshal(data, &response) != nil || response["cache_file_enabled"] != true ||
+			response["cache_file_store_fakeip"] != oldClient || response["cache_file_store_dns"] != !oldClient ||
+			response["clash_api_enabled"] != true || response["clash_api_port"] != "9090" {
+			t.Fatal("cache settings or legacy response shape changed")
+		}
+		if _, ok := response["clash_api_secret"]; ok {
+			t.Fatal("legacy secret exposed")
+		}
+		var count int
+		err := f.app.store.DB().QueryRow(`SELECT COUNT(*) FROM app_settings WHERE key LIKE 'experimental.clash_api.%' AND updated_at = 1`).Scan(&count)
+		if err != nil || count != 3 {
+			t.Fatal("cache write modified retired controller settings")
+		}
+	}
+}
 
 func TestEmbeddedClashReadsUseTheCurrentInstance(t *testing.T) {
 	f := newEmbeddedBridgeFixture(t)
@@ -26,11 +68,7 @@ func TestEmbeddedClashReadsUseTheCurrentInstance(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	t.Cleanup(trap.Close)
-	if err := f.app.store.SetExperimentalSettings(&model.ExperimentalSettings{
-		ClashAPIEnabled: true, ClashAPIPort: strconv.Itoa(trap.Listener.Addr().(*net.TCPAddr).Port), ClashAPISecret: "fixture-unsaved-secret",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	seedLegacyClashSettings(t, f.app, strconv.Itoa(trap.Listener.Addr().(*net.TCPAddr).Port))
 	writeConfig := func(tag, controller string) {
 		config := map[string]any{
 			"outbounds": []map[string]any{{"type": "direct", "tag": tag}},
@@ -54,6 +92,9 @@ func TestEmbeddedClashReadsUseTheCurrentInstance(t *testing.T) {
 		}
 	}
 	writeConfig("first-fixture", "")
+	if _, _, ok := f.app.VPNTrafficTotals(); ok {
+		t.Fatal("stopped core returned VPN traffic")
+	}
 	f.api(http.MethodGet, "/clash/proxies", nil, bridgeAdminToken, http.StatusBadGateway)
 	f.api(http.MethodPost, "/core/start", nil, bridgeAdminToken, http.StatusOK)
 	f.api(http.MethodGet, "/clash/proxies", nil, clashSecret, http.StatusUnauthorized)
@@ -67,6 +108,9 @@ func TestEmbeddedClashReadsUseTheCurrentInstance(t *testing.T) {
 	if err := json.Unmarshal(body, &connections); err != nil || connections.DownloadTotal == nil ||
 		connections.UploadTotal == nil || string(connections.Connections) != "[]" {
 		t.Fatalf("invalid connections snapshot: %v", err)
+	}
+	if up, down, ok := f.app.VPNTrafficTotals(); !ok || up != *connections.UploadTotal || down != *connections.DownloadTotal {
+		t.Fatal("native counters and the connection snapshot disagree")
 	}
 	f.api(http.MethodDelete, "/clash/connections", nil, bridgeAdminToken, http.StatusNotFound)
 	f.api(http.MethodGet, "/clash/configs", nil, bridgeAdminToken, http.StatusNotFound)

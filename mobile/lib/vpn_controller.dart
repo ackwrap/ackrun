@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// Android owns the tunnel. Only a native snapshot can change its displayed state.
+/// The native VPN service owns the tunnel and publishes its current state.
 class VpnController extends ChangeNotifier {
   VpnController({this.apiFactory, this.onOperation});
 
@@ -17,7 +19,8 @@ class VpnController extends ChangeNotifier {
   DesktopSession? get session => _session;
   String? _filesDir;
   String? get filesDir => _filesDir;
-  String? _token;
+  ManagedServiceDetails? _service;
+  bool get _ios => defaultTargetPlatform == TargetPlatform.iOS;
   bool connected = false;
   bool pending = false;
   bool unavailable = false;
@@ -27,6 +30,7 @@ class VpnController extends ChangeNotifier {
   bool _visible = true;
   int _revision = 0;
   Timer? _startup;
+  StreamSubscription<RealtimeEvent>? _widgetUpdates;
 
   void attach() {
     channel.setMethodCallHandler((call) async {
@@ -40,10 +44,16 @@ class VpnController extends ChangeNotifier {
 
   void setVisible(bool visible) {
     _visible = visible;
-    _session?.setWindowVisible(visible);
+    // On iOS the offline backend releases the app group while suspended.
+    // Wait for a current native snapshot before issuing foreground requests.
+    if (!_ios || !visible) _session?.setWindowVisible(visible);
+    if (_ios && !visible) {
+      _startup?.cancel();
+      _startup = null;
+    }
     if (visible) {
       unawaited(_request('state'));
-      _session?.refresh();
+      if (!_ios) _session?.refresh();
     }
   }
 
@@ -63,7 +73,7 @@ class VpnController extends ChangeNotifier {
     unavailable = false;
     _errorEn = _errorZh = '';
     notifyListeners();
-    _session?.refresh();
+    if (_service != null) _session?.refresh();
     unawaited(_request('retry'));
   }
 
@@ -92,6 +102,7 @@ class VpnController extends ChangeNotifier {
 
   void _apply(Map state) {
     if (state['filesDir'] case final String dir when dir.isNotEmpty) {
+      if (_ios && _filesDir != null && _filesDir != dir) _detach();
       _filesDir = dir;
     }
     final address = state['endpoint'];
@@ -105,8 +116,17 @@ class VpnController extends ChangeNotifier {
     _errorZh = state['errorZh'] as String? ?? fallback;
     unavailable = false;
 
-    // Only accept the ephemeral loopback listener created by mobilehost.
-    if (uri == null ||
+    if (_ios &&
+        _session != null &&
+        pending &&
+        address == null &&
+        token == null &&
+        error.isEmpty) {
+      // A pending snapshot with no listener is the normal iOS handoff. Keep
+      // the widget tree mounted but do not send requests to the old port.
+      _service = null;
+      _session!.setWindowVisible(false);
+    } else if (uri == null ||
         uri.scheme != 'http' ||
         uri.host != '127.0.0.1' ||
         !uri.hasPort ||
@@ -120,21 +140,38 @@ class VpnController extends ChangeNotifier {
         token.isEmpty) {
       unavailable = address != null;
       _detach();
-    } else if (_session?.endpoint != uri || token != _token) {
-      _detach();
-      _token = token;
-      _session =
-          DesktopSession(
-              apiFactory ??
-                  (uri, token) => AckwrapApi(baseUri: uri, token: token),
-              onOperation: onOperation,
-            )
-            ..setWindowVisible(_visible)
-            ..connect(uri, token);
-    } else if (previous != connected) {
-      _session?.refresh();
+    } else {
+      final next = (port: uri.port, token: token);
+      final session = _session;
+      final suspended = _ios && session != null && !session.windowVisible;
+      if (session == null || (!suspended && _service != next)) {
+        _detach();
+        _service = next;
+        _session =
+            DesktopSession(apiFactory ?? _createApi, onOperation: onOperation)
+              ..setWindowVisible(_visible)
+              ..connect(uri, token);
+        if (_ios) {
+          _widgetUpdates = _session!.workspaceUpdates.listen((event) {
+            if (connected && event.type == 'local.proxy.changed') {
+              unawaited(_refreshWidgets());
+            }
+          });
+        }
+      } else {
+        _service = next;
+        if (suspended && _visible) {
+          session.setWindowVisible(true);
+          session.refresh();
+        } else if (previous != connected) {
+          session.refresh();
+        }
+      }
     }
-    if (_session == null && !unavailable && error.isEmpty) {
+    if (_service == null &&
+        !unavailable &&
+        error.isEmpty &&
+        (!_ios || _visible)) {
       // The channel can respond before the asynchronous Go startup finishes.
       _startup ??= Timer(const Duration(seconds: 20), _failed);
     } else {
@@ -144,10 +181,26 @@ class VpnController extends ChangeNotifier {
     notifyListeners();
   }
 
+  DesktopApi _createApi(Uri uri, String? token) => _ios
+      ? AckwrapApi.managed(readConnection: () async => _service)
+      : AckwrapApi(baseUri: uri, token: token);
+
+  Future<void> _refreshWidgets() async {
+    try {
+      await channel.invokeMethod<void>('proxyChanged');
+    } on PlatformException {
+      // The selector change already succeeded. WidgetKit can retry later.
+    } on MissingPluginException {
+      // The Flutter scene is no longer attached.
+    }
+  }
+
   void _detach() {
+    unawaited(_widgetUpdates?.cancel());
+    _widgetUpdates = null;
     _session?.dispose();
     _session = null;
-    _token = null;
+    _service = null;
   }
 
   @override

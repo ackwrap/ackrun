@@ -27,6 +27,7 @@ type mobileVPNSession struct {
 	open              atomic.Bool
 	retaining         atomic.Bool
 	dnsServers        atomic.Pointer[[]string]
+	networkMonitors   sync.Map // *mobileNetworkMonitor -> struct{}, including temporary probes
 	singboxActive     bool
 	singboxSettings   MobileTunnelSettings
 	singboxPipe       mobilePacketPipe
@@ -162,12 +163,13 @@ func (s *mobileVPNSession) closeTunnel(force bool) error {
 		_ = s.singboxPipe.Close()
 		s.singboxPipe = nil
 	}
+	s.singboxActive = false
+	// A retained tunnel may be reused before the next monitor has a link.
+	s.dnsServers.Store(nil)
 	if !force && s.retaining.Load() {
-		s.singboxActive = false
 		s.publishMuxSnapshotLocked()
 		return nil
 	}
-	s.singboxActive = false
 	s.singboxSettings = MobileTunnelSettings{}
 	_, err := s.reconcileTunnelLocked(false)
 	return err
@@ -179,9 +181,11 @@ func (s *mobileVPNSession) storeNetworksDNS(networks []MobileNetwork) {
 }
 
 func (s *mobileVPNSession) upstreamDNSServers() []string {
-	// Only a running core has a monitor refreshing the network snapshot.
-	// While stopped, Wi-Fi and cellular changes must be read from the host.
-	if s.open.Load() {
+	// AckTier can keep the VPN open after sing-box stops refreshing DNS.
+	// In split-only mode read the physical network directly from the host.
+	state := s.muxState.Load()
+	open := s.open.Load()
+	if open && state != nil && state.singboxActive {
 		if cached := s.dnsServers.Load(); cached != nil && len(*cached) > 0 {
 			return append([]string(nil), (*cached)...)
 		}
@@ -192,6 +196,16 @@ func (s *mobileVPNSession) upstreamDNSServers() []string {
 	}
 	networks, err := source.MobileNetworks()
 	if err != nil || len(networks) == 0 {
+		return nil
+	}
+	if open && state != nil && state.acktierConfigured && !state.singboxActive {
+		// Android orders physical links by preference. Don't round-robin
+		// queries onto the previous network while it is still connected.
+		for i, network := range networks {
+			if !pendingMobileNetwork(network) {
+				return extractMobileDNSServers(networks[i : i+1])
+			}
+		}
 		return nil
 	}
 	return extractMobileDNSServers(networks)
@@ -231,6 +245,7 @@ type MobileVPN interface {
 type MobileTunnelSettings struct {
 	Addresses       []netip.Prefix `json:"addresses"`
 	Routes          []netip.Prefix `json:"routes"`
+	ExcludeRoutes   []netip.Prefix `json:"exclude_routes,omitempty"`
 	DNS             []netip.Addr   `json:"dns,omitempty"`
 	MTU             uint32         `json:"mtu"`
 	IncludePackages []string       `json:"include_packages,omitempty"`
@@ -270,7 +285,7 @@ func validateMobileTunnel(inbounds []option.Inbound) error {
 	return nil
 }
 
-func mobileTunnelSettings(options *tun.Options) (MobileTunnelSettings, error) {
+func mobileTunnelSettings(options *tun.Options, packetTunnel bool) (MobileTunnelSettings, error) {
 	routes, err := options.BuildAutoRouteRanges(true)
 	if err != nil {
 		return MobileTunnelSettings{}, err
@@ -285,6 +300,25 @@ func mobileTunnelSettings(options *tun.Options) (MobileTunnelSettings, error) {
 		IncludePackages: options.IncludePackage,
 		ExcludePackages: options.ExcludePackage,
 	}
+	if packetTunnel {
+		// As in sing-box for Apple, pass the original route lists to
+		// NetworkExtension. Subtracting exclusions from /0 here would turn
+		// the default route into a set of higher-priority specific routes.
+		settings.Routes = nil
+		addFamily := func(addresses, included, excluded []netip.Prefix, zero netip.Addr) {
+			if len(addresses) == 0 {
+				return
+			}
+			if options.AutoRoute && len(included) == 0 {
+				settings.Routes = append(settings.Routes, netip.PrefixFrom(zero, 0))
+			} else {
+				settings.Routes = append(settings.Routes, included...)
+			}
+			settings.ExcludeRoutes = append(settings.ExcludeRoutes, excluded...)
+		}
+		addFamily(options.Inet4Address, options.Inet4RouteAddress, options.Inet4RouteExcludeAddress, netip.IPv4Unspecified())
+		addFamily(options.Inet6Address, options.Inet6RouteAddress, options.Inet6RouteExcludeAddress, netip.IPv6Unspecified())
+	}
 	if options.DNSModeOrDefault() != tun.DNSModeDisabled {
 		settings.DNS, err = options.DNSServerAddress()
 	}
@@ -298,6 +332,7 @@ type mobilePlatform struct {
 	addresses atomic.Pointer[[]netip.Addr]
 	network   adapter.NetworkManager
 	monitor   *mobileNetworkMonitor
+	needsIPv6 atomic.Bool
 }
 
 func newMobilePlatform(host MobileVPN, session *mobileVPNSession) *mobilePlatform {
@@ -321,7 +356,7 @@ func (platform *mobilePlatform) OpenInterface(options *tun.Options, _ option.Tun
 	if platform.host == nil || platform.session == nil {
 		return nil, errNativeMobileVPNRequired
 	}
-	settings, err := mobileTunnelSettings(options)
+	settings, err := mobileTunnelSettings(options, platform.hasPacketTunnelPath())
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +411,63 @@ func (platform *mobilePlatform) CreateDefaultInterfaceMonitor(log logger.Logger)
 	platform.monitor = &mobileNetworkMonitor{platform: platform, logger: log}
 	return platform.monitor
 }
-func (platform *mobilePlatform) UsePlatformNetworkInterfaces() bool { return platform.host != nil }
+func (platform *mobilePlatform) hasPacketTunnelPath() bool {
+	return hasPacketTunnelPath(platform.host)
+}
+
+func hasPacketTunnelPath(host MobileVPN) bool {
+	source, ok := host.(interface{ HasPacketTunnelPath() bool })
+	return ok && source.HasPacketTunnelPath()
+}
+
+func (platform *mobilePlatform) UsePlatformNetworkInterfaces() bool {
+	return platform.host != nil
+}
+
+func (platform *mobilePlatform) configureRoute(options *option.Options) {
+	if options.Route == nil {
+		options.Route = new(option.RouteOptions)
+	}
+	route := options.Route
+	if platform.UsePlatformAutoDetectInterfaceControl() {
+		route.AutoDetectInterface = true
+	} else if runtime.GOOS == "ios" || platform.hasPacketTunnelPath() {
+		// NetworkExtension routes provider sockets outside its own tunnel.
+		// Keep NWPath for handovers, but don't pin default sockets to an
+		// interface index or require a nonempty snapshot during a transition.
+		// Explicit network policies still need libbox's interface selection.
+		route.AutoDetectInterface = platform.hasPacketTunnelPath() && route.DefaultInterface == "" && needsInterfaceSelection(options)
+	}
+}
+
+func needsInterfaceSelection(options *option.Options) bool {
+	route := options.Route
+	if route.DefaultNetworkStrategy != nil || len(route.DefaultNetworkType) > 0 || len(route.DefaultFallbackNetworkType) > 0 {
+		return true
+	}
+	explicit := func(settings any) bool {
+		wrapper, ok := settings.(option.DialerOptionsWrapper)
+		if !ok {
+			return false
+		}
+		d := wrapper.TakeDialerOptions()
+		return d.NetworkStrategy != nil || len(d.NetworkType) > 0 || len(d.FallbackNetworkType) > 0
+	}
+	for _, outbound := range options.Outbounds {
+		if explicit(outbound.Options) {
+			return true
+		}
+	}
+	if options.DNS != nil {
+		for _, server := range options.DNS.Servers {
+			if explicit(server.Options) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (platform *mobilePlatform) NetworkInterfaces() ([]adapter.NetworkInterface, error) {
 	if platform.monitor == nil {
 		return nil, nil

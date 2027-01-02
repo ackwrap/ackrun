@@ -1,0 +1,7 @@
+"Connect ${applicationName} VPN" = "Connect ${applicationName} VPN";
+"Disconnect ${applicationName} VPN" = "Disconnect ${applicationName} VPN";
+"Toggle ${applicationName} VPN" = "Toggle ${applicationName} VPN";
+"Check ${applicationName} VPN status" = "Check ${applicationName} VPN status";
+"Get my IP with ${applicationName}" = "Get my IP with ${applicationName}";
+"Change ${applicationName} proxy mode" = "Change ${applicationName} proxy mode";
+"Select a node in ${applicationName}" = "Select a node in ${applicationName}";

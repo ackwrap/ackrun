@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sync"
 
@@ -12,13 +13,23 @@ import (
 	"github.com/ackwrap/ackrun/internal/api"
 	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/logging"
-	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
 	"github.com/ackwrap/ackrun/internal/service"
 	"github.com/ackwrap/ackrun/internal/store"
 )
 
 var ErrClosed = errors.New("application is shutting down")
+
+type accessTokenRedactingWriter struct {
+	io.Writer
+}
+
+func (writer accessTokenRedactingWriter) Write(value []byte) (int, error) {
+	if _, err := writer.Writer.Write([]byte(logging.RedactAccessToken(string(value)))); err != nil {
+		return 0, err
+	}
+	return len(value), nil
+}
 
 type Options struct {
 	Paths      *paths.Paths
@@ -117,6 +128,7 @@ func New(options Options) (*Application, error) {
 	singboxSvc.SetBeforeStopHook(runtimeSvc.SampleTraffic)
 	configSvc := service.NewConfigService(options.Paths, db, realtimeSvc)
 	dnsSvc := service.NewDNSService(db, options.Paths)
+	dnsSvc.SetRuleSetContentService(routeRuleSvc)
 	if migrated, migrateErr := configSvc.MigrateCompatibility(""); migrateErr != nil {
 		logging.Error("config.migrate", "Configuration compatibility migration failed on startup: %v", migrateErr)
 	} else if migrated {
@@ -138,19 +150,6 @@ func New(options Options) (*Application, error) {
 	}
 
 	settingsSvc := service.NewSettingsService(db)
-	experimentalSettings, _ := settingsSvc.GetExperimentalSettings()
-	if experimentalSettings == nil || experimentalSettings.ClashAPIPort == "" {
-		logging.Info("application.start", "Initializing default experimental settings")
-		defaultSettings := &model.ExperimentalSettings{
-			ClashAPIEnabled:   true,
-			ClashAPIPort:      "9090",
-			CacheFileEnabled:  true,
-			CacheFileStoreDNS: true,
-		}
-		if settingsErr := settingsSvc.SetExperimentalSettings(defaultSettings); settingsErr != nil {
-			logging.Info("application.start", "Could not initialize default experimental settings: %v", settingsErr)
-		}
-	}
 
 	subscriptionSvc := service.NewSubscriptionService(db, realtimeSvc)
 	nodeSvc := service.NewNodeService(db)
@@ -366,6 +365,10 @@ func (app *Application) ConnectVPN() error {
 		return errors.Join(err, stopErr)
 	}
 	return nil
+}
+
+func (app *Application) VPNTrafficTotals() (upload, download int64, ok bool) {
+	return app.singbox.TrafficTotals()
 }
 
 func (app *Application) DisconnectVPN() error {

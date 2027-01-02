@@ -99,12 +99,18 @@ async function copyLinks() {
       </p>
       <p role="status" aria-live="polite" class="text-sm">
         <template v-if="loading">
-          {{ translate("正在生成分享链接：") }}{{ completed }} /
-          {{ nodes.length }}
+          {{
+            translate("正在生成分享链接：{0} / {1}", completed, nodes.length)
+          }}
         </template>
         <template v-else>
-          {{ translate("生成完成：成功") }} {{ links.length
-          }}{{ translate("，失败") }} {{ failures.length }}
+          {{
+            translate(
+              "生成完成：成功 {0}，失败 {1}",
+              links.length,
+              failures.length,
+            )
+          }}
         </template>
       </p>
       <div
@@ -115,14 +121,14 @@ async function copyLinks() {
         <p>{{ translate("以下节点分享失败，可重试或仅复制成功的链接：") }}</p>
         <ul class="mt-2 max-h-40 space-y-1 overflow-y-auto">
           <li v-for="failure in failures" :key="failure.id" class="break-words">
-            {{ failure.name }}：{{ failure.message }}
+            {{ translate("{0}：{1}", failure.name, failure.message) }}
           </li>
         </ul>
       </div>
       <label v-if="links.length" class="block">
-        <span class="aw-modal-label text-xs"
-          >{{ translate("分享链接（") }}{{ links.length }}）</span
-        >
+        <span class="aw-modal-label text-xs">{{
+          translate("分享链接（{0}）", links.length)
+        }}</span>
         <textarea
           :value="content"
           :aria-label="translate('节点分享链接')"

@@ -48,6 +48,11 @@ def run_checks(env: dict[str, str], runner: list[str] = BACKEND_GO) -> None:
         run([*runner, command, "./..."], BACKEND, env)
 
 
+def desktop_environment(target: str, arch: str) -> dict[str, str]:
+    # Apple platforms link the pinned Cronet archive through the native SDK.
+    return {"GOOS": NATIVE_TARGETS[target], "GOARCH": arch, "CGO_ENABLED": "1" if target == "macos" else "0"}
+
+
 def build_binary(
     arch: str,
     version: str,
@@ -87,10 +92,13 @@ def build_native_backend(args: argparse.Namespace, output_dir: Path) -> None:
     target_env = (
         mobile_toolchain.go_environment(args.target, args.arch)
         if mobile
-        else {"GOOS": NATIVE_TARGETS[args.target], "GOARCH": args.arch, "CGO_ENABLED": "0"}
+        else desktop_environment(args.target, args.arch)
     )
-    build_frontend()
-    env = {**os.environ, "CGO_ENABLED": "0"}
+    # Mobile serves the management API only. Host-side checks still exercise
+    # the browser UI on the build machine.
+    if not mobile or args.checks:
+        build_frontend()
+    env = {**os.environ, "CGO_ENABLED": "1" if sys.platform == "darwin" else "0"}
     if args.checks:
         host_os, host_arch = subprocess.check_output(
             ["go", "env", "GOHOSTOS", "GOHOSTARCH"], env=env, text=True
@@ -287,7 +295,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--arch", choices=tuple(toolchain.TARGETS), default="amd64")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist")
-    parser.add_argument("--version", default="1.6.8")
+    parser.add_argument("--version", default="1.6.9")
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--checks", action="store_true", help="run backend build, test, and vet before packaging")
     checks.add_argument("--skip-checks", dest="checks", action="store_false", help="skip backend checks")

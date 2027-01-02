@@ -183,21 +183,16 @@ class _AiBudgetAndCacheCard extends StatelessWidget {
     AckwrapTokens t,
     String label,
     String value,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+  ) => AckwrapTableField(
+    label,
+    Text(
+      value,
+      style: Theme.of(context).textTheme.titleSmall
+          ?.copyWith(fontWeight: FontWeight.w600),
+    ),
+    labelStyle: Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: t.secondary),
     spacing: 3,
-    children: [
-      Text(
-        label,
-        style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(color: t.secondary),
-      ),
-      Text(
-        value,
-        style: Theme.of(context).textTheme.titleSmall
-            ?.copyWith(fontWeight: FontWeight.w600),
-      ),
-    ],
   );
 }
 
@@ -409,13 +404,10 @@ class _AiDimensionBreakdownState extends State<_AiDimensionBreakdown> {
                           ],
                         ),
                         if (hasShare)
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(999),
-                            child: LinearProgressIndicator(
-                              minHeight: 5,
-                              value: share.clamp(0.0, 1.0),
-                              backgroundColor: t.panelInset(context),
-                            ),
+                          AckwrapProgressBar(
+                            height: 5,
+                            value: share,
+                            backgroundColor: t.panelInset(context),
                           ),
                         Wrap(
                           spacing: 14,
@@ -825,13 +817,10 @@ class _AiLocalAgentsUsageCardState extends State<_AiLocalAgentsUsageCard> {
                                     ),
                                   ],
                                 ),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: LinearProgressIndicator(
-                                    minHeight: 5,
-                                    value: share.clamp(0.0, 1.0),
-                                    backgroundColor: t.card,
-                                  ),
+                                AckwrapProgressBar(
+                                  height: 5,
+                                  value: share,
+                                  backgroundColor: t.card,
                                 ),
                                 Text(
                                   metaParts.join('  ·  '),

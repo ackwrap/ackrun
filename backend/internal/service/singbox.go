@@ -5,9 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -25,7 +24,6 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 
 	"github.com/ackwrap/ackrun/internal/acktier"
-	"github.com/ackwrap/ackrun/internal/httpclient"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
@@ -1037,63 +1035,16 @@ func embeddedStartupErrorMessage(message string) string {
 	return message
 }
 
-type clashAPIResponseError struct {
-	statusCode int
-	message    string
-}
-
-func (err *clashAPIResponseError) Error() string {
-	if err.message != "" {
-		return fmt.Sprintf("Clash API returned HTTP %d: %s", err.statusCode, err.message)
-	}
-	return fmt.Sprintf("Clash API returned HTTP %d", err.statusCode)
-}
-
-func (svc *SingboxService) requestClashAPI(method, path string) error {
-	settings, err := svc.store.GetExperimentalSettings()
-	if err != nil {
-		return fmt.Errorf("read Clash API settings: %w", err)
-	}
-	port := "9090"
-	secret := ""
-	if settings != nil {
-		if settings.ClashAPIPort != "" {
-			port = settings.ClashAPIPort
-		}
-		secret = settings.ClashAPISecret
-	}
-	portNumber, err := strconv.Atoi(port)
-	if err != nil || portNumber < 1 || portNumber > 65535 {
-		return fmt.Errorf("invalid Clash API port")
-	}
-	target := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(portNumber)) + path
-	if err := requestClashAPI(method, target, secret); err != nil {
-		return err
-	}
-	return nil
-}
-
-func requestClashAPI(method, target, secret string) error {
-	req, err := http.NewRequest(method, target, nil)
+func (svc *SingboxService) checkEmbeddedControl() error {
+	handler, err := svc.ClashReadHandler()
 	if err != nil {
 		return err
 	}
-	httpclient.SetBrowserUserAgent(req)
-	if secret != "" {
-		req.Header.Set("Authorization", "Bearer "+secret)
-	}
-	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		var payload struct {
-			Message string `json:"message"`
-		}
-		_ = json.Unmarshal(body, &payload)
-		return &clashAPIResponseError{statusCode: resp.StatusCode, message: strings.TrimSpace(payload.Message)}
+	// Exercise the same read path as the panel without retaining node data.
+	response := new(httptest.ResponseRecorder)
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/proxies", nil))
+	if response.Code != http.StatusOK {
+		return fmt.Errorf("embedded control returned HTTP %d", response.Code)
 	}
 	return nil
 }
@@ -1324,14 +1275,14 @@ func (svc *SingboxService) networkCheck() *model.MaintenanceCheckResponse {
 	status, _, _ := svc.embeddedRuntimeStatus()
 	if status == model.RuntimeRunning {
 		add("process", "Embedded Core Examples", "pass", "sing-box core is running")
-		if err := svc.requestClashAPI(http.MethodGet, "/version"); err != nil {
-			add("clash_api", "Clash API Port", "fail", "Clash API is not accessible. Check port and key settings")
+		if err := svc.checkEmbeddedControl(); err != nil {
+			add("clash_api", "Embedded control", "fail", "Embedded proxy information is unavailable")
 		} else {
-			add("clash_api", "Clash API Port", "pass", "Clash API is accessible regularly")
+			add("clash_api", "Embedded control", "pass", "Embedded proxy information is available")
 		}
 	} else {
 		add("process", "Embedded Core Examples", "warn", "sing-box Core is currently not running")
-		add("clash_api", "Clash API Port", "warn", "Clash API will only be tested after core starts")
+		add("clash_api", "Embedded control", "warn", "Embedded control will be checked after the core starts")
 	}
 
 	if goruntime.GOOS == "windows" {

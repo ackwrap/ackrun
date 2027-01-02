@@ -743,7 +743,7 @@ class _ModelSpecEditorState extends State<_ModelSpecEditor> {
               : (v) => setState(() => supportsReasoning = v == true),
           title: Text(strings.aiModelReasoning),
         ),
-        _aiSwitch(
+        ackwrapSwitch(
           context,
           value: disabled,
           onChanged: saving ? null : (v) => setState(() => disabled = v),

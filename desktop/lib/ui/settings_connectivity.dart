@@ -158,24 +158,17 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
     ),
   );
 
-  List<Widget> _rowActions(ConnectivityTarget item, bool narrow) => [
-    AckwrapIconAction(
-      key: ValueKey('settings-target-edit-${item.id}'),
-      label: strings.edit2((_targetName(item)).toString()),
-      icon: Icons.edit_outlined,
-      size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
-      onPressed: _canEdit ? () => _edit(item) : null,
-    ),
-    AckwrapIconAction(
-      label: strings.delete2((_targetName(item)).toString()),
-      icon: Icons.delete_outline_rounded,
-      variant: AckwrapButtonVariant.dangerAction,
-      size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
-      onPressed: _canEdit && !item.builtin && !_active(item)
-          ? () => _delete(item)
-          : null,
-    ),
-  ];
+  List<Widget> _rowActions(ConnectivityTarget item, bool narrow) =>
+      ackwrapRowActions(
+        narrow: narrow,
+        editKey: ValueKey('settings-target-edit-${item.id}'),
+        editLabel: strings.edit2(_targetName(item)),
+        deleteLabel: strings.delete2(_targetName(item)),
+        onEdit: _canEdit ? () => _edit(item) : null,
+        onDelete: _canEdit && !item.builtin && !_active(item)
+            ? () => _delete(item)
+            : null,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -265,11 +258,9 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
                 AckwrapMobileTable(
                   key: const ValueKey('settings-targets-table'),
                   rowCount: targets.length,
-                  empty: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: Center(
-                      child: Text(strings.noConnectivityAddressAvailable),
-                    ),
+                  empty: AckwrapEmptyState.table(
+                    message: strings.noConnectivityAddressAvailable,
+                    center: true,
                   ),
                   columns: [
                     AckwrapMobileColumn(strings.name, horizontalPadding: 8),

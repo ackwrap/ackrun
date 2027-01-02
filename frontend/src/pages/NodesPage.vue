@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { displayLocale, translate } from "@/services/i18n";
-import { mobilePickerLabel } from "@/components/ui/mobilePickers";
 import {
   computed,
   defineAsyncComponent,
@@ -56,6 +55,7 @@ import type {
 import { writeClipboardText } from "@/utils/clipboard";
 
 const isNarrowViewport = useNarrowViewport();
+const english = computed(() => displayLocale.value === "en");
 const MobileNodeTable = defineAsyncComponent(
   () => import("./nodes/MobileNodeTable.vue"),
 );
@@ -121,7 +121,8 @@ const detail = ref<NodeItem | null>(null),
   renameText = ref(""),
   findText = ref(""),
   replaceText = ref(""),
-  deleteOpen = ref(false);
+  deletion = ref<{ ids: number[]; name?: string } | null>(null),
+  deleting = ref(false);
 const toastType = ref<"success" | "error" | "info">("success"),
   selectedNodes = computed(() =>
     nodes.value.filter((n) => selected.value.has(n.id)),
@@ -249,6 +250,7 @@ async function updateNode(
   nodes.value.forEach((n) => {
     if (n.id === id) n[field] = value;
   });
+  if (detail.value?.id === id) detail.value[field] = value;
 }
 async function enabled(n: NodeItem) {
   try {
@@ -375,20 +377,53 @@ async function saveRename() {
   }
 }
 async function remove() {
+  const target = deletion.value;
+  if (!target?.ids.length || deleting.value) return;
+  deleting.value = true;
   try {
-    const r = await api.batchDeleteNodes(selectedIDs.value);
+    const r = await api.batchDeleteNodes(target.ids);
     show(
       translate("删除完成：成功 {0}，失败 {1}", r.success, r.failed),
       r.failed ? "error" : "success",
     );
-    deleteOpen.value = false;
+    deletion.value = null;
     await Promise.all([loadNodes(), loadFacets()]);
   } catch (e: any) {
     show(translate("删除失败: {0}", e.message), "error");
+  } finally {
+    deleting.value = false;
   }
 }
-const address = (n: NodeItem) => `${n.server}:${n.server_port}`,
-  formatUpdatedAt = (value: number) =>
+const manualSource = computed(
+  () => subscriptions.value.find((s) => s.url === "manual://local")?.id,
+);
+function subscriptionLabel(id: number, name: string) {
+  return id === manualSource.value ? translate("手动导入") : name || String(id);
+}
+function toggleLabel(enabled: boolean) {
+  if (!english.value) return enabled ? "禁用" : "启用";
+  return enabled ? translate("禁用节点") : translate("启用节点");
+}
+function nodeStatus(status: string) {
+  switch (status) {
+    case "available":
+      return translate("可用");
+    case "unavailable":
+      return translate("不可用");
+    case "unknown":
+      return translate("未知");
+    default:
+      return status;
+  }
+}
+function address({ server, server_port }: NodeItem) {
+  if (!server || /[\s/@?#]/.test(server)) return "—";
+  if (!server_port) return server;
+  const host =
+    server.includes(":") && !server.startsWith("[") ? `[${server}]` : server;
+  return `${host}:${server_port}`;
+}
+const formatUpdatedAt = (value: number) =>
     value > 0
       ? new Date(value).toLocaleString(displayLocale.value, {
           hourCycle: "h23",
@@ -503,7 +538,7 @@ onMounted(async () => {
         >
           <div class="w-max max-w-full">
             <h2 class="font-semibold text-[var(--text-primary)]">
-              {{ translate("节点列表 (") }}{{ total }})
+              {{ translate("节点列表 ({0})", total) }}
             </h2>
             <p class="text-xs text-[var(--text-secondary)]">
               {{
@@ -593,7 +628,7 @@ onMounted(async () => {
           ><button
             class="aw-action-button aw-action-danger"
             :disabled="!selectedNodes.length"
-            @click="deleteOpen = true"
+            @click="deletion = { ids: selectedIDs }"
           >
             <Trash2 :size="14" />{{ translate("批量删除") }}</button
           ><button
@@ -654,14 +689,19 @@ onMounted(async () => {
               :class="['aw-filter-chip', !set.current && 'active']"
               @click="filter(set.target, '')"
             >
-              {{ translate("全部 (") }}{{ facetsTotal }})</button
+              {{ translate("全部 ({0})", facetsTotal) }}</button
             ><button
               v-for="x in set.items"
               :key="x.value"
               :class="['aw-filter-chip', set.current === x.value && 'active']"
               @click="filter(set.target, x.value)"
             >
-              {{ x.label }} ({{ x.count }})
+              {{
+                set.target === "subscription"
+                  ? subscriptionLabel(Number(x.value), x.label)
+                  : x.label
+              }}
+              ({{ x.count }})
             </button>
           </div>
         </div>
@@ -669,27 +709,33 @@ onMounted(async () => {
       <div
         id="node-filters"
         v-show="!isNarrowViewport || filtersOpen"
-        class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6"
+        class="mb-4 grid gap-3 md:grid-cols-2"
+        :class="
+          english
+            ? 'xl:grid-cols-[minmax(0,2fr)_minmax(150px,1fr)_repeat(4,minmax(0,1fr))] [&_select]:!pr-2'
+            : 'xl:grid-cols-6'
+        "
       >
         <input
           v-if="!isNarrowViewport"
           v-model="keyword"
           :placeholder="translate('搜索名称 / 地址 / UID')"
           :aria-label="translate('搜索名称 / 地址 / UID')"
-          class="aw-input xl:col-span-2"
+          class="aw-input"
+          :class="{ 'xl:col-span-2': !english }"
         /><select
           v-model="subscriptionID"
           class="aw-input"
-          :aria-label="mobilePickerLabel('订阅来源')"
+          :aria-label="translate('订阅来源')"
         >
           <option value="">{{ translate("全部订阅") }}</option>
           <option v-for="s in subscriptions" :key="s.id" :value="s.id">
-            {{ s.name }}
+            {{ subscriptionLabel(s.id, s.name) }}
           </option></select
         ><select
           v-model="typeFilter"
           class="aw-input"
-          :aria-label="mobilePickerLabel('协议类型')"
+          :aria-label="translate('协议类型')"
         >
           <option value="">{{ translate("全部协议") }}</option>
           <option v-for="x in typeFacets" :key="x.value" :value="x.value">
@@ -698,18 +744,22 @@ onMounted(async () => {
         ><select
           v-model="statusFilter"
           class="aw-input"
-          :aria-label="mobilePickerLabel('节点状态')"
+          :aria-label="translate('节点状态')"
         >
           <option value="">{{ translate("全部状态") }}</option>
           <option value="unknown">{{ translate("未知") }}</option>
           <option value="available">{{ translate("可用") }}</option>
           <option value="unavailable">{{ translate("不可用") }}</option>
         </select>
-        <div class="grid grid-cols-2 gap-2">
+        <div
+          :class="
+            english ? 'contents' : 'grid grid-cols-2 gap-2 [&>select]:!px-1'
+          "
+        >
           <select
             v-model="enabledFilter"
             class="aw-input"
-            :aria-label="mobilePickerLabel('启用状态')"
+            :aria-label="translate('启用状态')"
           >
             <option value="">{{ translate("启用状态") }}</option>
             <option value="true">{{ translate("已启用") }}</option>
@@ -717,7 +767,7 @@ onMounted(async () => {
           ><select
             v-model="preferredFilter"
             class="aw-input"
-            :aria-label="mobilePickerLabel('首选状态')"
+            :aria-label="translate('首选状态')"
           >
             <option value="">{{ translate("首选状态") }}</option>
             <option value="true">{{ translate("首选") }}</option>
@@ -755,6 +805,7 @@ onMounted(async () => {
         :loading="loading"
         :selected="selected"
         :tcping="tcping"
+        :subscription-label="subscriptionLabel"
         @toggle="toggle"
         @toggle-all="toggleAll"
         @ping="ping([$event])"
@@ -764,16 +815,24 @@ onMounted(async () => {
           <div class="font-semibold text-[var(--text-primary)]">
             {{ node.name }}
           </div>
-          <div>{{ node.type }} · {{ address(node) }} · {{ node.status }}</div>
           <div>
-            {{ translate("订阅：")
-            }}{{ node.subscription_name || node.subscription_id }}
+            {{ node.type }} · {{ address(node) }} ·
+            {{ nodeStatus(node.status) }}
           </div>
-          <div>UID：{{ node.uid }}</div>
+          <div>
+            {{
+              translate(
+                "订阅：{0}",
+                subscriptionLabel(node.subscription_id, node.subscription_name),
+              )
+            }}
+          </div>
           <div>
             {{ translate("更新时间") }} · {{ formatUpdatedAt(node.updated_at) }}
           </div>
-          <div class="flex flex-wrap gap-1.5 pt-1">
+          <div
+            class="flex flex-wrap gap-1.5 pt-1 [&>button]:grow [&>button]:basis-[28%]"
+          >
             <button
               class="aw-action-button"
               :class="node.enabled ? 'aw-action-neutral' : 'aw-action-success'"
@@ -782,7 +841,7 @@ onMounted(async () => {
               <PowerOff v-if="node.enabled" :size="14" /><Power
                 v-else
                 :size="14"
-              />{{ node.enabled ? translate("禁用") : translate("启用") }}
+              />{{ toggleLabel(node.enabled) }}
             </button>
             <button
               class="aw-action-button aw-action-neutral"
@@ -802,24 +861,41 @@ onMounted(async () => {
             >
               <Eye :size="14" />{{ translate("详情") }}
             </button>
+            <button
+              class="aw-action-button aw-action-danger"
+              @click="deletion = { ids: [node.id], name: node.name }"
+            >
+              <Trash2 :size="14" />{{ translate("删除") }}
+            </button>
           </div>
         </div>
       </MobileNodeTable>
-      <div v-else class="aw-data-table-wrap aw-mobile-table-wrap">
-        <table class="aw-data-table aw-mobile-table min-w-[1384px] table-fixed">
+      <div v-else class="aw-data-table-wrap aw-mobile-table-wrap @container">
+        <table
+          class="aw-data-table aw-mobile-table table-fixed"
+          :class="
+            english
+              ? 'min-w-[1018px] [&_td]:!px-1.5 [&_th]:!px-1.5'
+              : 'min-w-[1392px]'
+          "
+        >
           <colgroup>
-            <col class="w-10" />
-            <col class="w-44" />
-            <col class="w-20" />
-            <col class="w-40" />
-            <col class="w-20" />
-            <col class="w-28" />
-            <col class="w-20" />
+            <col :class="english ? 'w-[30px]' : 'w-10'" />
+            <col :class="english ? 'w-[146px]' : 'w-48'" />
+            <col :class="english ? 'w-[66px]' : 'w-20'" />
+            <col :class="english ? 'w-[124px] @min-[1184px]:w-36' : 'w-56'" />
             <col class="w-24" />
-            <col class="w-20" />
-            <col class="w-24" />
-            <col class="w-36" />
-            <col class="w-60" />
+            <col :class="english ? 'w-20' : 'w-24'" />
+            <col :class="english ? 'w-[84px]' : 'w-[88px]'" />
+            <col :class="english ? 'w-[82px]' : 'w-20'" />
+            <col
+              :class="english ? 'w-[82px] @min-[1184px]:w-[134px]' : 'w-36'"
+            />
+            <col
+              :class="
+                english ? 'w-[228px] @min-[1184px]:w-[308px]' : 'w-[352px]'
+              "
+            />
           </colgroup>
           <thead>
             <tr>
@@ -836,11 +912,9 @@ onMounted(async () => {
                   translate('协议'),
                   translate('地址'),
                   translate('订阅'),
-                  'UID',
                   translate('延迟'),
                   translate('状态'),
                   translate('启用'),
-                  translate('首选'),
                   translate('更新时间'),
                   translate('操作'),
                 ]"
@@ -857,7 +931,7 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-if="!nodes.length">
-              <td colspan="12" class="py-14 text-center">
+              <td colspan="10" class="py-14 text-center">
                 {{
                   loading
                     ? translate("加载中...")
@@ -899,18 +973,17 @@ onMounted(async () => {
               <td
                 :data-label="translate('订阅')"
                 class="truncate"
-                :title="String(n.subscription_name || n.subscription_id)"
+                :title="
+                  subscriptionLabel(n.subscription_id, n.subscription_name)
+                "
               >
-                {{ n.subscription_name || n.subscription_id }}
+                {{ subscriptionLabel(n.subscription_id, n.subscription_name) }}
               </td>
-              <td data-label="UID" class="truncate font-mono" :title="n.uid">
-                {{ n.uid.slice(0, 12) }}…
-              </td>
-              <td :data-label="translate('延迟')">
+              <td :data-label="translate('延迟')" class="whitespace-nowrap">
                 <button @click="ping([n.uid])">
                   {{
                     tcping.has(n.uid)
-                      ? translate("测速中...")
+                      ? translate("测速中…")
                       : n.latency_ms > 0
                         ? `${n.latency_ms} ms`
                         : "--"
@@ -920,25 +993,18 @@ onMounted(async () => {
               <td
                 :data-label="translate('状态')"
                 class="truncate"
-                :title="n.status"
+                :title="nodeStatus(n.status)"
               >
-                {{ n.status }}
+                {{ nodeStatus(n.status) }}
               </td>
               <td :data-label="translate('启用')">
                 <button @click="enabled(n)">
                   {{ n.enabled ? translate("启用") : translate("禁用") }}
                 </button>
               </td>
-              <td :data-label="translate('首选')">
-                <button @click="preferred(n)">
-                  <Star :size="12" class="inline" />{{
-                    n.preferred ? translate("首选") : translate("普通")
-                  }}
-                </button>
-              </td>
               <td
                 :data-label="translate('更新时间')"
-                class="truncate"
+                :class="english ? 'whitespace-normal' : 'truncate'"
                 :title="formatUpdatedAt(n.updated_at)"
               >
                 {{ formatUpdatedAt(n.updated_at) }}
@@ -946,7 +1012,12 @@ onMounted(async () => {
               <td
                 class="aw-mobile-actions sticky right-0 z-[1] whitespace-nowrap bg-[var(--bg-surface)]"
               >
-                <div class="flex items-center gap-1.5">
+                <div
+                  class="flex items-center gap-1.5"
+                  :class="{
+                    '[&>button]:!px-1 @max-[1184px]:[&_svg]:hidden': english,
+                  }"
+                >
                   <button
                     class="aw-action-button aw-action-neutral"
                     :title="translate('追踪到节点服务器的网络路由')"
@@ -966,6 +1037,12 @@ onMounted(async () => {
                     @click="detail = n"
                   >
                     <Eye :size="13" />{{ translate("详情") }}
+                  </button>
+                  <button
+                    class="aw-action-button aw-action-danger"
+                    @click="deletion = { ids: [n.id], name: n.name }"
+                  >
+                    <Trash2 :size="13" />{{ translate("删除") }}
                   </button>
                 </div>
               </td>
@@ -1027,18 +1104,38 @@ onMounted(async () => {
         </button>
       </template>
       <template v-if="detail"
-        ><div class="grid gap-3 md:grid-cols-2">
+        ><div class="grid gap-3 [overflow-wrap:anywhere] md:grid-cols-2">
           <div class="md:col-span-2">
-            {{ translate("名称：")
-            }}<NodeFlagName :name="detail.name" :flag="flags[detail.id]" />
+            {{ translate("名称：") }}
+            <NodeFlagName :name="detail.name" :flag="flags[detail.id]" />
           </div>
-          <div>UID：{{ detail.uid }}</div>
-          <div>{{ translate("地址：") }}{{ address(detail) }}</div>
-          <div>{{ translate("协议：") }}{{ detail.type }}</div>
+          <div>{{ translate("UID：{0}", detail.uid) }}</div>
+          <div>{{ translate("地址：{0}", address(detail)) }}</div>
+          <div>{{ translate("协议：{0}", detail.type) }}</div>
           <div>
-            {{ translate("订阅：")
-            }}{{ detail.subscription_name || detail.subscription_id }}
+            {{
+              translate(
+                "订阅：{0}",
+                subscriptionLabel(
+                  detail.subscription_id,
+                  detail.subscription_name,
+                ),
+              )
+            }}
           </div>
+          <button
+            class="aw-action-button aw-action-neutral justify-self-start"
+            :aria-pressed="detail.preferred"
+            @click="preferred(detail)"
+          >
+            <Star
+              :size="13"
+              :fill="detail.preferred ? 'currentColor' : 'none'"
+            />
+            {{
+              detail.preferred ? translate("取消首选") : translate("设为首选")
+            }}
+          </button>
         </div>
         <pre
           class="mt-4 max-h-[50vh] overflow-auto rounded-md bg-[var(--bg-base)] p-4 text-xs"
@@ -1062,7 +1159,7 @@ onMounted(async () => {
       ><select
         v-model="renameMode"
         class="aw-input w-full"
-        :aria-label="mobilePickerLabel('重命名方式')"
+        :aria-label="translate('重命名方式')"
       >
         <option value="prefix">{{ translate("添加前缀") }}</option>
         <option value="suffix">{{ translate("添加后缀") }}</option>
@@ -1101,17 +1198,24 @@ onMounted(async () => {
       ></Modal
     >
     <ConfirmDialog
-      :open="deleteOpen"
-      :title="translate('批量删除节点')"
-      :message="
-        translate(
-          '确定删除选中的 {0} 个节点吗？此操作不可恢复。',
-          selectedNodes.length,
-        )
+      :open="!!deletion"
+      :title="
+        deletion?.name != null
+          ? translate('确认删除')
+          : translate('批量删除节点')
       "
+      :message="
+        deletion?.name != null
+          ? translate('确定删除“{0}”吗？', deletion.name)
+          : translate(
+              '确定删除选中的 {0} 个节点吗？此操作不可恢复。',
+              deletion?.ids.length ?? 0,
+            )
+      "
+      danger
       :confirm-text="translate('删除')"
       @confirm="remove"
-      @cancel="deleteOpen = false"
+      @cancel="!deleting && (deletion = null)"
     />
   </div>
 </template>

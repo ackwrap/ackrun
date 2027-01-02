@@ -91,31 +91,61 @@ func (svc *RouteRuleService) PrepareGeoSource(source string) ([]model.GeoAsset, 
 	return assets, nil
 }
 
+// ScheduleGeoRules coalesces edits. Only the long-lived service runs a worker.
+// Rechecking on startup picks up unfinished downloads after an iOS handoff.
+func (svc *RouteRuleService) ScheduleGeoRules() {
+	select {
+	case svc.geoChanges <- struct{}{}:
+	default:
+	}
+}
+
 func (svc *RouteRuleService) requiredGeneratedGeoCategories() (map[string]bool, error) {
-	wanted := map[string]bool{}
+	refs, err := svc.geoReferences(true)
+	if err != nil {
+		return nil, err
+	}
+	wanted := make(map[string]bool, len(refs))
+	for tag := range refs {
+		wanted[tag] = true
+	}
+	return wanted, nil
+}
+
+func (svc *RouteRuleService) geoReferences(includeSystem bool) (map[string]model.GeoRuleSetStatus, error) {
+	wanted := map[string]model.GeoRuleSetStatus{}
 	rules, err := svc.store.ListRouteRules()
 	if err != nil {
 		return nil, err
 	}
-	add := func(kind string, values []string) {
+	add := func(id int64, kind string, values []string) {
 		if kind == "geoip" || kind == "geosite" {
 			for _, tag := range generatedGeoRuleSetTags(kind, values) {
-				wanted[tag] = true
+				ref := wanted[tag]
+				if id != 0 {
+					if n := len(ref.RuleIDs); n > 0 && ref.RuleIDs[n-1] == id {
+						continue
+					}
+					ref.RuleIDs = append(ref.RuleIDs, id)
+				}
+				ref.References++
+				ref.Tag = tag
+				wanted[tag] = ref
 			}
 		}
 	}
 	for _, rule := range rules {
-		if !rule.Enabled {
+		if !rule.Enabled || (!includeSystem && rule.SystemKey != "") {
 			continue
 		}
-		add(rule.RuleType, rule.Values)
+		add(rule.ID, rule.RuleType, rule.Values)
 		if rule.RuleType == "mixed" {
 			values, err := parseMixedRouteRuleValues(rule.Values)
 			if err != nil {
 				return nil, err
 			}
 			for _, value := range values {
-				add(value.RuleType, []string{value.Value})
+				add(rule.ID, value.RuleType, []string{value.Value})
 			}
 		}
 	}
@@ -125,7 +155,7 @@ func (svc *RouteRuleService) requiredGeneratedGeoCategories() (map[string]bool, 
 	}
 	for _, rule := range dnsRules {
 		if rule.Enabled {
-			add("geosite", dnsRuleStringConditions(decodeDNSRuleConditions(rule.ConditionsJSON), "geosite"))
+			add(0, "geosite", dnsRuleStringConditions(decodeDNSRuleConditions(rule.ConditionsJSON), "geosite"))
 		}
 	}
 	subscriptions, err := svc.store.ListRouteRuleSubscriptions()
@@ -174,12 +204,7 @@ func geoAssetCodes(kind, path string) ([]string, error) {
 
 func validateGeoAsset(kind string, data []byte) ([]string, error) {
 	if kind == "geoip" {
-		reader, err := geoquery.NewGeoIPReader(data)
-		if err != nil {
-			return nil, err
-		}
-		defer reader.Close()
-		return reader.Codes()
+		return geoquery.ValidatedGeoIPCodes(data)
 	}
 	return geoquery.ValidatedGeositeCodes(data)
 }
@@ -583,12 +608,7 @@ func (svc *RouteRuleService) GeneratedGeoRuleSetContentForSource(ctx context.Con
 func geoDatabaseRuleSetSource(kind, code, path string) ([]byte, error) {
 	rule := map[string]any{}
 	if kind == "geoip" {
-		reader, err := geoquery.OpenGeoIP(path)
-		if err != nil {
-			return nil, err
-		}
-		defer reader.Close()
-		prefixes, err := reader.Prefixes(code)
+		prefixes, err := geoquery.ReadGeoIPCategory(path, code)
 		if err != nil {
 			return nil, err
 		}

@@ -7,7 +7,6 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -299,6 +298,11 @@ func (svc *SettingsService) UpdateGeneralSettings(req *model.GeneralSettingsRequ
 	if err := svc.store.SetGeneralSettingsWithGeoAssets(&next, preparedAssets); err != nil {
 		return false, err
 	}
+	if geoSourceChanged {
+		if scheduler, ok := svc.geoSourcePreparer.(interface{ ScheduleGeoRules() }); ok {
+			defer scheduler.ScheduleGeoRules()
+		}
+	}
 	logging.Info("settings.update", "Generic settings updated, core automatically activated: %t, dnsmasq takes over: %t, real IP Ping straight-on: %t, Geo Source: %s", next.AutoStartCore, next.DNSMasqTakeoverEnabled, next.RealIPPingBypassEnabled, next.GeoSource)
 	if (!takeoverChanged && !pingBypassChanged) || svc.configGenerator == nil || svc.singbox == nil || !svc.singbox.IsInstalledAndConfigured() {
 		return geoSourceChanged, nil
@@ -487,23 +491,10 @@ func (svc *SettingsService) GetExperimentalSettings() (*model.ExperimentalSettin
 }
 
 func (svc *SettingsService) SetExperimentalSettings(req *model.ExperimentalSettings) error {
-	req.ClashAPIPort = strings.TrimSpace(req.ClashAPIPort)
-	if req.ClashAPIPort == "" {
-		req.ClashAPIPort = "9090"
-	}
-	port, err := strconv.Atoi(req.ClashAPIPort)
-	if err != nil || port < 1 || port > 65535 {
-		return fmt.Errorf("Clash API port must have an integer number between 1-65535")
-	}
-	existing, err := svc.store.GetExperimentalSettings()
+	previous, err := svc.store.GetExperimentalSettings()
 	if err != nil {
 		return err
 	}
-	previous := model.ExperimentalSettings{}
-	if existing != nil {
-		previous = model.ExperimentalSettings(*existing)
-	}
-	req.ClashAPIEnabled = true
 	if err := svc.store.SetExperimentalSettings(req); err != nil {
 		return err
 	}
@@ -518,7 +509,7 @@ func (svc *SettingsService) SetExperimentalSettings(req *model.ExperimentalSetti
 	if err == nil {
 		return nil
 	}
-	if rollbackErr := svc.store.SetExperimentalSettings(&previous); rollbackErr != nil {
+	if rollbackErr := svc.store.SetExperimentalSettings(previous); rollbackErr != nil {
 		return fmt.Errorf("Failed to apply experimental functionality settings: %v;rolling settings also failed: %w", err, rollbackErr)
 	}
 	if result != nil && result.Valid {

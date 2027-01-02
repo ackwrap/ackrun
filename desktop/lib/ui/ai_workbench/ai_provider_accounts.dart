@@ -243,7 +243,7 @@ extension _ProviderAccounts on _AiWorkbenchPageState {
                 message: a['enabled'] == true
                     ? strings.aiDisable
                     : strings.aiEnable,
-                child: _aiSwitch(
+                child: ackwrapSwitch(
                   context,
                   key: ValueKey("ai-account-toggle-${a['id']}"),
                   value: a['enabled'] == true,

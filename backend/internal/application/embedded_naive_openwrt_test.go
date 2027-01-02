@@ -1,4 +1,4 @@
-//go:build linux && cgo && with_musl && with_naive_outbound
+//go:build with_naive_outbound
 
 package application
 
@@ -19,7 +19,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,21 +29,19 @@ import (
 	"github.com/ackwrap/ackrun/internal/service"
 )
 
-func TestEmbeddedNaiveOpenWrt(t *testing.T) {
+func TestEmbeddedNaiveProxy(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ACKWRAP_DATA_DIR", dir)
 	t.Setenv("ACKWRAP_BINARY_DIR", filepath.Join(dir, "empty-bin"))
 	assertListenerReleased(t, "127.0.0.1:9097")
-	mixed, clash := reserveEmbeddedTestPort(t), reserveEmbeddedTestPort(t)
+	mixed := reserveEmbeddedTestPort(t)
 	app, err := New(Options{Paths: paths.Default()})
 	checkNaiveFixture(t, err)
 	t.Cleanup(func() { checkNaiveFixture(t, app.Close()) })
 	checkNaiveFixture(t, app.store.SetProxyMode("global"))
 	checkNaiveFixture(t, app.store.SetNTPSettings(&model.NTPSettings{Enabled: false}))
 	checkNaiveFixture(t, app.store.SetDNSGlobalSettings(&model.DNSGlobalSettings{Enabled: false}))
-	checkNaiveFixture(t, app.store.SetExperimentalSettings(&model.ExperimentalSettings{
-		ClashAPIEnabled: true, ClashAPIPort: strconv.Itoa(clash.Addr().(*net.TCPAddr).Port),
-	}))
+	checkNaiveFixture(t, app.store.SetExperimentalSettings(&model.ExperimentalSettings{}))
 
 	peerPort, root, rejected := startEmbeddedNaivePeer(t)
 	var hits atomic.Int32
@@ -121,7 +118,6 @@ func TestEmbeddedNaiveOpenWrt(t *testing.T) {
 	apply := model.ConfigApplyRequest{FileName: "naive-fixture.json"}
 	post("/config/apply", apply)
 	checkNaiveFixture(t, mixed.Close())
-	checkNaiveFixture(t, clash.Close())
 	post("/core/start", nil)
 
 	proxy := &url.URL{Scheme: "http", Host: mixed.Addr().String()}

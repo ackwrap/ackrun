@@ -789,9 +789,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
             ? WorkspacePageInsets.desktop(
                 constraints.maxWidth,
                 hasRail ? (expanded ? _sidebarWidth : _railWidth) : 0,
-                form:
-                    page == DesktopPage.settings ||
-                    page == DesktopPage.configuration,
+                form: page == DesktopPage.settings,
               )
             : constraints.maxWidth < 640
             ? const EdgeInsets.fromLTRB(10, 8, 10, 12)
@@ -1312,46 +1310,48 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
     final sidebarPages = mobileHost
         ? _sidebarPages.where((page) => page != DesktopPage.aiWorkbench)
         : _sidebarPages;
+    final mobileDrawer = mobileHost && widget.onToggle == null;
     final itemHeight = mobileHost
-        ? 36.0
+        ? (mobileDrawer ? 42.0 : 36.0)
         : (t.compact ? t.controlHeight(35) : 40.0);
     final advancedItemHeight = mobileHost
-        ? 32.0
+        ? (mobileDrawer ? 40.0 : 32.0)
         : (t.compact ? t.controlHeight(32) : 36.0);
     final itemBottomPadding = mobileHost ? 3.0 : 5.0;
     final expanded = widget.expanded;
     final onToggle = widget.onToggle;
     final highlight = _highlightExpanded == expanded ? _highlight : null;
     _measureAfterLayout();
-    Widget destination(DesktopPage page, {double indent = 0, double? height}) =>
-        Padding(
-          padding: EdgeInsetsDirectional.only(
-            start: indent,
-            bottom: itemBottomPadding,
-          ),
-          child: SizeChangedLayoutNotifier(
-            key: _rows[page],
-            child: AckwrapNavigationItem(
-              key: ValueKey('desktop-nav-${page.name}'),
-              label: switch (page) {
-                DesktopPage.ackTier when onToggle != null => strings.ackTierNav,
-                DesktopPage.aiWorkbench when onToggle != null =>
-                  strings.aiWorkbenchNav,
-                _ => page.label,
-              },
-              badge: switch (page) {
-                DesktopPage.ackTier || DesktopPage.aiWorkbench => 'Beta',
-                _ => null,
-              },
-              icon: page.icon,
-              height: height ?? itemHeight,
-              showLabel: expanded,
-              selected: page == _destination,
-              paintSelection: highlight == null,
-              onPressed: () => widget.onSelect(page),
-            ),
-          ),
-        );
+    Widget destination(DesktopPage page, {bool advanced = false}) => Padding(
+      padding: EdgeInsetsDirectional.only(
+        start: advanced ? 10 : 0,
+        bottom: itemBottomPadding,
+      ),
+      child: SizeChangedLayoutNotifier(
+        key: _rows[page],
+        child: AckwrapNavigationItem(
+          key: ValueKey('desktop-nav-${page.name}'),
+          label: switch (page) {
+            DesktopPage.ackTier when onToggle != null => strings.ackTierNav,
+            DesktopPage.aiWorkbench when onToggle != null =>
+              strings.aiWorkbenchNav,
+            _ => page.label,
+          },
+          badge: switch (page) {
+            DesktopPage.ackTier || DesktopPage.aiWorkbench => 'Beta',
+            _ => null,
+          },
+          icon: page.icon,
+          height: advanced ? advancedItemHeight : itemHeight,
+          fontSize: mobileDrawer ? (advanced ? 14 : 15) : null,
+          iconSize: mobileDrawer ? (advanced ? 17 : 19) : 18,
+          showLabel: expanded,
+          selected: page == _destination,
+          paintSelection: highlight == null,
+          onPressed: () => widget.onSelect(page),
+        ),
+      ),
+    );
     final logo = Image.asset(
       'assets/ackwrap.png',
       package: mobileHost ? 'ackwrap_desktop' : null,
@@ -1388,7 +1388,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
           ),
           child: Column(
             children: [
-              if (mobileHost && onToggle == null)
+              if (mobileDrawer)
                 Container(
                   height: 48,
                   padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 8, 0),
@@ -1466,6 +1466,8 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                                       label: strings.advancedTools,
                                       icon: Icons.build_outlined,
                                       height: itemHeight,
+                                      fontSize: mobileDrawer ? 15 : null,
+                                      iconSize: mobileDrawer ? 19 : 18,
                                       showLabel: expanded,
                                       disclosureExpanded: _showAdvanced,
                                       selected: _selectAdvanced,
@@ -1476,11 +1478,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                                 ),
                                 if (_showAdvanced)
                                   for (final page in _visibleAdvancedPages)
-                                    destination(
-                                      page,
-                                      indent: 10,
-                                      height: advancedItemHeight,
-                                    ),
+                                    destination(page, advanced: true),
                               ],
                             ),
                           ),

@@ -249,20 +249,9 @@ class _LogsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final content = Padding(
+    return AckwrapCard.panel(
       padding: EdgeInsets.all(mobile ? 11 : 20),
       child: child,
-    );
-    if (t.glass) return AckwrapCard(child: content);
-    return Container(
-      decoration: BoxDecoration(
-        color: t.card,
-        border: Border.all(color: t.cardBorder),
-        borderRadius: BorderRadius.circular(t.radiusCard),
-        boxShadow: t.cardShadows,
-      ),
-      child: content,
     );
   }
 }
@@ -291,30 +280,20 @@ class _ClearLogsDialog extends StatelessWidget {
   final LogSource source;
 
   @override
-  Widget build(BuildContext context) => AckwrapDialog(
+  Widget build(BuildContext context) => AckwrapConfirmDialog(
     panelKey: const ValueKey('logs-clear-panel'),
-    size: AckwrapDialogSize.small,
-    focusClose: true,
-    title: Text(
-      strings.clearLogs(
-        (source == LogSource.core ? strings.core : strings.apply).toString(),
-      ),
+    title: strings.clearLogs(
+      (source == LogSource.core ? strings.core : strings.apply).toString(),
     ),
     content: Text(
       strings.emptysBackendWithoutAffectingAnotherType(source.title.toString()),
     ),
-    actions: [
-      AckwrapActionButton(
-        key: const ValueKey('logs-clear-cancel'),
-        label: strings.cancel,
-        onPressed: () => Navigator.of(context).pop(false),
-      ),
-      AckwrapActionButton(
-        key: const ValueKey('logs-clear-submit'),
-        label: strings.makeSureItSEmpty,
-        variant: AckwrapButtonVariant.danger,
-        onPressed: () => Navigator.of(context).pop(true),
-      ),
-    ],
+    cancelKey: const ValueKey('logs-clear-cancel'),
+    confirmKey: const ValueKey('logs-clear-submit'),
+    cancelLabel: strings.cancel,
+    confirmLabel: strings.makeSureItSEmpty,
+    variant: AckwrapButtonVariant.danger,
+    onCancel: () => Navigator.of(context).pop(false),
+    onConfirm: () => Navigator.of(context).pop(true),
   );
 }

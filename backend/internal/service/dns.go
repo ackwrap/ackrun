@@ -18,6 +18,7 @@ import (
 type DNSService struct {
 	store           *store.Store
 	paths           *paths.Paths
+	geoRules        *RouteRuleService
 	readCoreVersion func() string
 	cacheMu         sync.Mutex
 }
@@ -30,6 +31,10 @@ var (
 
 func NewDNSService(s *store.Store, p *paths.Paths) *DNSService {
 	return &DNSService{store: s, paths: p}
+}
+
+func (svc *DNSService) SetRuleSetContentService(rules *RouteRuleService) {
+	svc.geoRules = rules
 }
 
 func validateDNSServerRequest(req *model.DNSServerRequest) error {
@@ -284,7 +289,11 @@ func (svc *DNSService) CreateDNSRule(req *model.DNSRuleRequest) (*model.DNSRule,
 	if err := svc.validateDNSRuleRequest(req); err != nil {
 		return nil, err
 	}
-	return svc.store.CreateDNSRule(req)
+	rule, err := svc.store.CreateDNSRule(req)
+	if err == nil && svc.geoRules != nil {
+		svc.geoRules.ScheduleGeoRules()
+	}
+	return rule, err
 }
 
 func (svc *DNSService) UpdateDNSRule(id int64, req *model.DNSRuleRequest) error {
@@ -293,7 +302,13 @@ func (svc *DNSService) UpdateDNSRule(id int64, req *model.DNSRuleRequest) error 
 	if err := svc.validateDNSRuleRequest(req); err != nil {
 		return err
 	}
-	return svc.store.UpdateDNSRule(id, req)
+	if err := svc.store.UpdateDNSRule(id, req); err != nil {
+		return err
+	}
+	if svc.geoRules != nil {
+		svc.geoRules.ScheduleGeoRules()
+	}
+	return nil
 }
 
 func (svc *DNSService) validateDNSRuleRequest(req *model.DNSRuleRequest) error {
@@ -308,7 +323,10 @@ func (svc *DNSService) validateDNSRuleRequest(req *model.DNSRuleRequest) error {
 	}
 	values := dnsRuleStringConditions(req.Conditions, "geosite")
 	if len(values) > 0 {
-		rules := NewRouteRuleService(svc.store, svc.paths, nil)
+		rules := svc.geoRules
+		if rules == nil {
+			rules = NewRouteRuleService(svc.store, svc.paths, nil)
+		}
 		if handled, err := rules.validateLoyalsoldierCategories("geosite", values); handled {
 			return err
 		}
@@ -335,7 +353,11 @@ func (svc *DNSService) rejectFakeIPServerReference(tag string) error {
 func (svc *DNSService) DeleteDNSRule(id int64) error {
 	releaseConfigUpdate := svc.store.HoldConfigUpdate()
 	defer releaseConfigUpdate()
-	return svc.store.DeleteDNSRule(id)
+	err := svc.store.DeleteDNSRule(id)
+	if err == nil && svc.geoRules != nil {
+		svc.geoRules.ScheduleGeoRules()
+	}
+	return err
 }
 
 func (svc *DNSService) ReorderDNSRules(ids []int64) error {

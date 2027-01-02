@@ -1,0 +1,7 @@
+"Connect ${applicationName} VPN" = "打开 ${applicationName} VPN";
+"Disconnect ${applicationName} VPN" = "关闭 ${applicationName} VPN";
+"Toggle ${applicationName} VPN" = "切换 ${applicationName} VPN";
+"Check ${applicationName} VPN status" = "查询 ${applicationName} VPN 状态";
+"Get my IP with ${applicationName}" = "用 ${applicationName} 获取公网 IP";
+"Change ${applicationName} proxy mode" = "切换 ${applicationName} 代理模式";
+"Select a node in ${applicationName}" = "切换 ${applicationName} 节点";

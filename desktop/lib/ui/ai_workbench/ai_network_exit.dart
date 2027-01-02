@@ -479,9 +479,9 @@ class _AiExitDialogState extends State<_AiExitDialog> {
             key: const ValueKey('ai-exit-search'),
             controller: _filter,
             enabled: !busy,
-            decoration: InputDecoration(
+            decoration: ackwrapSearchDecoration(
               labelText: strings.aiExitSearch,
-              prefixIcon: const Icon(Icons.search),
+              icon: Icons.search,
             ),
             onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
           ),

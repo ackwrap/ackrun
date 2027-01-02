@@ -1,5 +1,4 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import { viewportToClientRectScale, webviewScale } from "@/utils/webviewScale";
 
 export function useTableRowSort<T extends { id: number }>(
   getItems: () => T[],
@@ -28,17 +27,14 @@ export function useTableRowSort<T extends { id: number }>(
   let scrollContainers: HTMLElement[] = [];
   let sourceRow: HTMLTableRowElement | null = null;
   let ghost: HTMLDivElement | null = null;
-  let scale = 1;
-  let pointerScale = 1;
 
   function positionGhost() {
     if (!ghost) return;
-    ghost.style.transform = `translate3d(${(pointerX - grabOffsetX) / scale}px, ${(pointerY - grabOffsetY) / scale}px, 0)`;
+    ghost.style.transform = `translate3d(${pointerX - grabOffsetX}px, ${pointerY - grabOffsetY}px, 0)`;
   }
 
   function createGhost() {
     if (!sourceRow?.isConnected) return false;
-    scale = webviewScale();
     const rect = sourceRow.getBoundingClientRect();
     const clone = sourceRow.cloneNode(true) as HTMLTableRowElement;
     clone.removeAttribute("data-sort-id");
@@ -55,7 +51,7 @@ export function useTableRowSort<T extends { id: number }>(
     const columns = document.createElement("colgroup");
     Array.from(sourceRow.cells).forEach((cell) => {
       const column = document.createElement("col");
-      column.style.width = `${cell.getBoundingClientRect().width / scale}px`;
+      column.style.width = `${cell.getBoundingClientRect().width}px`;
       columns.append(column);
     });
     const body = tableBody.value!.cloneNode(false) as HTMLTableSectionElement;
@@ -64,7 +60,7 @@ export function useTableRowSort<T extends { id: number }>(
     table.append(columns, body);
     ghost = document.createElement("div");
     ghost.className = "aw-sort-ghost";
-    ghost.style.width = `${rect.width / scale}px`;
+    ghost.style.width = `${rect.width}px`;
     ghost.setAttribute("aria-hidden", "true");
     ghost.setAttribute("inert", "");
     ghost.append(table);
@@ -109,7 +105,7 @@ export function useTableRowSort<T extends { id: number }>(
       for (const container of scrollContainers) {
         const rect = container.getBoundingClientRect();
         const top = Math.max(0, rect.top);
-        const bottom = Math.min(window.innerHeight * pointerScale, rect.bottom);
+        const bottom = Math.min(window.innerHeight, rect.bottom);
         const edge = Math.min(48, (bottom - top) / 4);
         if (edge <= 0) continue;
         const direction =
@@ -151,8 +147,8 @@ export function useTableRowSort<T extends { id: number }>(
   function move(event: PointerEvent) {
     if (event.pointerId !== pointerId) return;
     event.preventDefault();
-    pointerX = event.clientX * pointerScale;
-    pointerY = event.clientY * pointerScale;
+    pointerX = event.clientX;
+    pointerY = event.clientY;
     if (draggingId.value === null && Math.abs(pointerY - startY) >= 4) {
       if (!createGhost()) {
         cancel();
@@ -202,9 +198,8 @@ export function useTableRowSort<T extends { id: number }>(
     while (first > 0 && !isFixed(origin[first - 1])) first--;
     while (last < origin.length - 1 && !isFixed(origin[last + 1])) last++;
     pointerId = event.pointerId;
-    pointerScale = viewportToClientRectScale();
-    pointerX = event.clientX * pointerScale;
-    startY = pointerY = event.clientY * pointerScale;
+    pointerX = event.clientX;
+    startY = pointerY = event.clientY;
     const rect = row.getBoundingClientRect();
     sourceRow = row;
     grabOffsetX = pointerX - rect.left;

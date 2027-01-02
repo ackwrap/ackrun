@@ -12,7 +12,7 @@ import '../reorder_ids.dart';
 import '../routing_api.dart';
 import 'source_group_members.dart' show SourceGroupPicker;
 import 'source_group_widgets.dart' show SourceGroupChoice;
-import 'source_widgets.dart' show SourceDialogScope;
+import 'source_widgets.dart' show SourceDialogScope, mobileActionSheetRoute;
 import 'table_row_reorder.dart';
 import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
@@ -66,6 +66,49 @@ class _RoutingPageState extends State<RoutingPage> {
   final _search = TextEditingController();
   final _strategyDialogs = SourceDialogScope();
   List<DesktopRouteRule>? _rules;
+
+  var _geoKey = GlobalKey<_RoutingGeoSectionState>();
+  final _geoSets = ValueNotifier<List<DesktopGeoRuleSet>>([]);
+  final _watched = <int>{};
+  bool _checkingGeo = false, _geoReadFailed = false;
+
+  void _watchGeo(int id) {
+    setState(() {
+      _watched.add(id);
+      _checkingGeo = true;
+      _geoReadFailed = false;
+    });
+    _geoKey.currentState?.reloadRules();
+  }
+
+  void _acceptGeo(List<DesktopGeoRuleSet>? sets) {
+    if (!mounted) return;
+    if (sets == null) {
+      if (_watched.isNotEmpty || _geoSets.value.isNotEmpty) {
+        setState(() => _geoReadFailed = true);
+      }
+      return;
+    }
+    if (sets.isEmpty && _geoSets.value.isEmpty && _watched.isEmpty) return;
+    _geoReadFailed = false;
+    _geoSets.value = sets;
+    final watched = sets
+        .where((r) => r.ruleIds.any(_watched.contains))
+        .toList();
+    if (_watched.isNotEmpty && !watched.any((r) => r.pending || r.failed)) {
+      _watched.clear();
+      if (watched.isNotEmpty) {
+        AckwrapToastHost.show(
+          context,
+          '${strings.geoSaved} · Geo ${strings.geoReady}',
+          kind: AckwrapToastKind.success,
+        );
+      }
+    }
+    setState(() => _checkingGeo = false);
+  }
+
+  void _retryGeo(DesktopGeoRuleSet r) => _geoKey.currentState?.retryRule(r);
   int _metadataRevision = 0;
   String? _loadError;
   String _keyword = '';
@@ -99,6 +142,11 @@ class _RoutingPageState extends State<RoutingPage> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.api, widget.api)) {
       _connectionRevision++;
+      _geoKey = GlobalKey<_RoutingGeoSectionState>();
+      _geoSets.value = [];
+      _geoReadFailed = false;
+      _checkingGeo = false;
+      _watched.clear();
       _rules = null;
       _loadError = null;
       _reading = false;
@@ -115,6 +163,7 @@ class _RoutingPageState extends State<RoutingPage> {
   void dispose() {
     _dismissDialog();
     _search.dispose();
+    _geoSets.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -275,6 +324,11 @@ class _RoutingPageState extends State<RoutingPage> {
     if (!items.any((item) => item.id == saved.id && draft.matches(item))) {
       throw const RouteRuleWriteUnconfirmed();
     }
+    if (draft.type.isGeoOrMixed && draft.enabled) {
+      _watchGeo(saved.id);
+    } else {
+      _geoKey.currentState?.reloadRules();
+    }
     setState(() {
       _rules = items;
       _loadError = null;
@@ -291,6 +345,7 @@ class _RoutingPageState extends State<RoutingPage> {
       context,
       (_) => _RuleStrategyDialog.forNewRule(
         name: draft.name,
+        requireEnabled: draft.enabled,
         load: api.loadRuleReferenceOptions,
         onSave: (strategy, options) => _runWrite(
           revision,
@@ -380,8 +435,9 @@ class _RoutingPageState extends State<RoutingPage> {
               ? api.createRule(draft)
               : api.updateRule(rule, draft);
           final verify =
-              draft.type.supportsAdvancedActions ||
-              rule?.manualType?.supportsAdvancedActions == true;
+              !draft.action.isSimple ||
+              draft.type.isGeoOrMixed ||
+              rule?.manualType?.isGeoOrMixed == true;
           return _write(
             revision,
             () =>
@@ -410,6 +466,15 @@ class _RoutingPageState extends State<RoutingPage> {
           : widget.api.savedMessage(strings.ruleHasBeenDiscontinuedInDraft),
       failure: strings.couldNotConfirmRuleStatusUpdated,
     );
+    if (error == null &&
+        _isCurrent(revision) &&
+        rule.manualType?.isGeoOrMixed == true) {
+      if (enabled) {
+        _watchGeo(rule.id);
+      } else {
+        _geoKey.currentState?.reloadRules();
+      }
+    }
     _showWriteError(revision, error);
   }
 
@@ -428,6 +493,9 @@ class _RoutingPageState extends State<RoutingPage> {
           ),
           failure: strings.ruleDeleteUnconfirmed,
         );
+        if (error == null && _isCurrent(revision)) {
+          _geoKey.currentState?.reloadRules();
+        }
         _showWriteError(revision, error);
       },
     );
@@ -439,8 +507,94 @@ class _RoutingPageState extends State<RoutingPage> {
     }
   }
 
-  Future<void> _details(DesktopRouteRule rule) =>
-      _withDialog<void>((_, _) => _RuleDetails(rule: rule));
+  Future<void> _details(DesktopRouteRule rule) => _withDialog<void>(
+    (_, _) => _RuleDetails(rule: rule, geo: _geoSets, onRetry: _retryGeo),
+  );
+
+  Future<void> _showRuleActions(int position, DesktopRouteRule rule) async {
+    if (_dialogOpen || _strategyDialogs.isOpen) return;
+    final revision = _connectionRevision;
+    final route = mobileActionSheetRoute<ValueChanged<DesktopRouteRule>>(
+      context,
+      sheetKey: const ValueKey('routing-action-sheet'),
+      title: _ruleName(rule),
+      subtitle: [
+        '#${position + 1}',
+        if (rule.isProtected) strings.systemDefault,
+        _tableRuleType(rule),
+        _phoneRuleAction(rule),
+      ].join(' · '),
+      builder: (context) {
+        final theme = Theme.of(context);
+        Widget action(
+          String key,
+          IconData icon,
+          String label,
+          ValueChanged<DesktopRouteRule>? select, {
+          Color? color,
+        }) => ListTile(
+          key: ValueKey('routing-$key:${rule.id}'),
+          leading: Icon(icon, size: 21, color: color),
+          title: Text(
+            label,
+            style: theme.textTheme.bodyLarge?.copyWith(color: color),
+          ),
+          enabled: select != null,
+          onTap: select == null ? null : () => Navigator.pop(context, select),
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(strings.matchValue, style: theme.textTheme.bodySmall),
+              subtitle: Text(
+                _matchSummary(rule),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (rule.canEdit)
+              action(
+                'edit',
+                Icons.edit_outlined,
+                strings.edit,
+                _canWrite ? _edit : null,
+              ),
+            if (rule.canEditStrategy)
+              action(
+                'edit-strategy',
+                Icons.tune,
+                strings.editPolicy,
+                _canWrite ? _editRuleStrategy : null,
+              ),
+            action(
+              'details',
+              Icons.visibility_outlined,
+              strings.view,
+              _details,
+            ),
+            if (rule.canDelete)
+              action(
+                'delete',
+                Icons.delete_outline,
+                strings.delete,
+                _canWrite ? _delete : null,
+                color: AckwrapTokens.of(context).error,
+              ),
+          ],
+        );
+      },
+    );
+    _strategyDialogs.track(route);
+    final selected = await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(route);
+    if (!_isCurrent(revision) || selected == null) return;
+    // A refresh may have replaced or removed the rule while the sheet was open.
+    final current = _rules?.where((item) => item.id == rule.id).firstOrNull;
+    if (current != null) selected(current);
+  }
 
   bool get _canShareOrImport => _canWrite && !_dialogOpen && !_sharing;
 
@@ -607,7 +761,8 @@ class _RoutingPageState extends State<RoutingPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _RoutingGeoSection(
-            key: ValueKey(('geo', _connectionRevision)),
+            key: _geoKey,
+            onRules: _acceptGeo,
             api: widget.api,
             refreshRevision: _metadataRevision,
             events: widget.realtimeEvents,
@@ -688,6 +843,7 @@ class _RoutingPageState extends State<RoutingPage> {
                 ],
                 SizedBox(height: mobile ? 10 : 16),
                 _RoutingTable(
+                  geo: _geoSets.value,
                   rows: visible,
                   message: rules == null
                       ? (_reading
@@ -697,6 +853,7 @@ class _RoutingPageState extends State<RoutingPage> {
                       ? strings.noWayOutOfIt
                       : strings.thereNoRulesThatMeetCurrent,
                   onDetails: _details,
+                  onShowActions: _showRuleActions,
                   onEdit: _canWrite ? _edit : null,
                   onEditStrategy: _canWrite ? _editRuleStrategy : null,
                   onToggle: _canWrite ? _toggle : null,
@@ -718,18 +875,127 @@ class _RoutingPageState extends State<RoutingPage> {
               ],
             ),
           ),
+          if (_geoSets.value.isNotEmpty) ...[
+            SizedBox(height: mobile ? 10 : 16),
+            _RoutingSection(
+              key: const ValueKey('routing-geo-usage'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: mobile ? 10 : 16,
+                children: [
+                  Row(
+                    spacing: 8,
+                    children: [
+                      const Icon(Icons.layers_outlined, size: 17),
+                      Expanded(
+                        child: Text(
+                          strings.geoReferenced,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      if (!_geoReadFailed)
+                        _GeoPill(
+                          '${strings.geoReady} '
+                          '${_geoSets.value.where((r) => r.status == "ready").length}/${_geoSets.value.length}',
+                        ),
+                    ],
+                  ),
+                  if (_geoReadFailed)
+                    AckwrapNotice(
+                      message: strings.geoReadFailed,
+                      isError: true,
+                      actionLabel: strings.refreshStatus,
+                      onAction: _geoKey.currentState?.reloadRules,
+                    )
+                  else
+                    _GeoSetList(
+                      sets: _geoSets.value,
+                      ruleNames: {
+                        for (final rule in rules ?? const <DesktopRouteRule>[])
+                          rule.id: _ruleName(rule),
+                      },
+                      onRetry: _retryGeo,
+                    ),
+                ],
+              ),
+            ),
+          ],
           SizedBox(height: mobile ? 10 : 16),
           _RoutingSubscriptionsSection(
             key: ObjectKey(widget.api),
             api: widget.api,
             refreshRevision: _metadataRevision,
             events: widget.realtimeEvents,
-            onRulesChanged: _requestRefresh,
+            onRulesChanged: () {
+              _geoKey.currentState?.reloadRules();
+              _requestRefresh();
+            },
           ),
         ],
       ),
     );
-    return AckwrapScrollbar(controller: _scroll, child: view);
+    final watched = _geoSets.value
+        .where((r) => r.ruleIds.any(_watched.contains))
+        .toList();
+    final failed = watched.where((r) => r.failed).firstOrNull;
+    final active = watched.where((r) => r.status == 'syncing').firstOrNull;
+    final summary = _geoReadFailed
+        ? strings.geoReadFailed
+        : _checkingGeo || watched.isEmpty
+        ? strings.geoPreparing
+        : failed != null
+        ? "${failed.tag} · ${_geoState(failed)}"
+        : "${active?.tag ?? 'Geo'} · ${_geoSummary(watched)}";
+    return Stack(
+      children: [
+        AckwrapScrollbar(controller: _scroll, child: view),
+        if (_watched.isNotEmpty)
+          Positioned(
+            left: inset,
+            right: inset,
+            bottom: 12,
+            child: SafeArea(
+              top: false,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Material(
+                    color: Theme.of(context).colorScheme.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AckwrapNotice(
+                          message: '${strings.geoSaved} · $summary',
+                          isError: _geoReadFailed || failed != null,
+                          actionLabel: _geoReadFailed || failed != null
+                              ? strings.tryAgain
+                              : null,
+                          onAction: _geoReadFailed
+                              ? _geoKey.currentState?.reloadRules
+                              : failed == null
+                              ? null
+                              : () => _retryGeo(failed),
+                          onDismiss: () => setState(_watched.clear),
+                        ),
+                        if (!_geoReadFailed && failed == null)
+                          LinearProgressIndicator(
+                            minHeight: 3,
+                            value: active != null && active.progress >= 0
+                                ? active.progress / 100
+                                : null,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }
 

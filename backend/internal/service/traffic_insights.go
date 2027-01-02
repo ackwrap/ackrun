@@ -1,7 +1,9 @@
 package service
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -105,14 +107,6 @@ type trafficConnectionRecord struct {
 	Active        bool
 }
 
-type trafficExitBucket struct {
-	Outbound      string
-	Direction     string
-	UploadBytes   int64
-	DownloadBytes int64
-	Connections   int64
-}
-
 type trafficRowBucket struct {
 	Key           string
 	Label         string
@@ -120,8 +114,9 @@ type trafficRowBucket struct {
 	UploadBytes   int64
 	DownloadBytes int64
 	LastSeenAt    int64
-	Exits         map[string]*trafficExitBucket
-	Directions    map[string]*trafficDirectionBucket
+	// At most 16 exits and three directions. Most rows have only one of each.
+	Exits      []model.TrafficInsightsExit
+	Directions []trafficDirectionBucket
 }
 
 // Keep totals and the latest matching sample even when the exit list is full.
@@ -173,10 +168,10 @@ func (agg *trafficInsightsAggregator) Reset(now time.Time) {
 
 func (agg *trafficInsightsAggregator) Record(rec trafficConnectionRecord) {
 	agg.addToSummary(&agg.summary, rec)
-	agg.addToDimension(agg.buckets[model.TrafficDimensionDomain], model.TrafficDimensionDomain, rec, true)
-	agg.addToDimension(agg.buckets[model.TrafficDimensionSource], model.TrafficDimensionSource, rec, true)
-	agg.addToDimension(agg.buckets[model.TrafficDimensionIP], model.TrafficDimensionIP, rec, true)
-	agg.addToDimension(agg.buckets[model.TrafficDimensionOutbound], model.TrafficDimensionOutbound, rec, true)
+	// The latest sample is immutable and can be shared by all four dimensions.
+	for dimension, buckets := range agg.buckets {
+		agg.addToDimension(buckets, dimension, &rec, true)
+	}
 }
 
 func (agg *trafficInsightsAggregator) addToSummary(summary *model.TrafficInsightsSummary, rec trafficConnectionRecord) {
@@ -197,67 +192,67 @@ func (agg *trafficInsightsAggregator) addToSummary(summary *model.TrafficInsight
 	}
 }
 
-func (agg *trafficInsightsAggregator) addToDimension(dimMap map[string]*trafficRowBucket, dimension string, rec trafficConnectionRecord, enforceCap bool) {
-	key, label := trafficDimensionKey(dimension, rec)
+func (agg *trafficInsightsAggregator) addToDimension(dimMap map[string]*trafficRowBucket, dimension string, rec *trafficConnectionRecord, enforceCap bool) {
+	key, label := trafficDimensionKey(dimension, *rec)
 	if key == "" {
 		return
 	}
-	bucket, exists := dimMap[key]
-	if !exists {
+	bucket := dimMap[key]
+	if bucket == nil {
 		if enforceCap && len(dimMap) >= agg.maxBuckets {
 			evictTrafficBucket(dimMap)
 			agg.evicted = true
 		}
-		bucket = &trafficRowBucket{
-			Key:        key,
-			Label:      label,
-			Dimension:  dimension,
-			Exits:      make(map[string]*trafficExitBucket),
-			Directions: make(map[string]*trafficDirectionBucket),
-		}
+		bucket = &trafficRowBucket{Key: key, Label: label, Dimension: dimension}
+		dimMap[key] = bucket
+	} else if !enforceCap && bucket == agg.buckets[dimension][key] {
+		// A query overlays live connections. Copy only rows it actually modifies.
+		copy := *bucket
+		copy.Exits = slices.Clone(bucket.Exits)
+		copy.Directions = slices.Clone(bucket.Directions)
+		bucket = &copy
 		dimMap[key] = bucket
 	}
 	mergeTrafficRecord(bucket, rec)
 }
 
-func mergeTrafficRecord(bucket *trafficRowBucket, rec trafficConnectionRecord) {
+func mergeTrafficRecord(bucket *trafficRowBucket, rec *trafficConnectionRecord) {
 	bucket.UploadBytes += rec.UploadBytes
 	bucket.DownloadBytes += rec.DownloadBytes
-	stats := bucket.Directions[rec.Direction]
-	if stats == nil {
-		stats = &trafficDirectionBucket{}
-		bucket.Directions[rec.Direction] = stats
+	bucket.LastSeenAt = max(bucket.LastSeenAt, rec.SeenAt)
+
+	i := slices.IndexFunc(bucket.Directions, func(d trafficDirectionBucket) bool {
+		return d.Latest.Direction == rec.Direction
+	})
+	if i < 0 {
+		i = len(bucket.Directions)
+		bucket.Directions = append(bucket.Directions, trafficDirectionBucket{Latest: rec})
 	}
+	stats := &bucket.Directions[i]
 	stats.UploadBytes += rec.UploadBytes
 	stats.DownloadBytes += rec.DownloadBytes
 	stats.Connections++
 	if rec.Active {
 		stats.ActiveConnections++
 	}
-	if stats.Latest == nil || rec.SeenAt >= stats.Latest.SeenAt {
-		stats.Latest = &rec
-	}
-	if rec.SeenAt > bucket.LastSeenAt {
-		bucket.LastSeenAt = rec.SeenAt
+	if rec.SeenAt >= stats.Latest.SeenAt {
+		stats.Latest = rec
 	}
 
-	exitKey := rec.Direction + "\x00" + rec.Outbound
-	exitBucket, ok := bucket.Exits[exitKey]
-	if !ok {
-		if len(bucket.Exits) < trafficInsightsMaxExitsPerRow {
-			exitBucket = &trafficExitBucket{
-				Outbound:  rec.Outbound,
-				Direction: rec.Direction,
-			}
-			bucket.Exits[exitKey] = exitBucket
+	j := slices.IndexFunc(bucket.Exits, func(exit model.TrafficInsightsExit) bool {
+		return exit.Direction == rec.Direction && exit.Outbound == rec.Outbound
+	})
+	if j < 0 {
+		j = len(bucket.Exits)
+		if j == trafficInsightsMaxExitsPerRow {
+			return
 		}
+		bucket.Exits = append(bucket.Exits, model.TrafficInsightsExit{Outbound: rec.Outbound, Direction: rec.Direction})
 	}
-	if exitBucket != nil {
-		exitBucket.UploadBytes += rec.UploadBytes
-		exitBucket.DownloadBytes += rec.DownloadBytes
-		exitBucket.Connections++
-	}
-
+	exit := &bucket.Exits[j]
+	exit.UploadBytes += rec.UploadBytes
+	exit.DownloadBytes += rec.DownloadBytes
+	exit.Connections++
 }
 
 func evictTrafficBucket(dimMap map[string]*trafficRowBucket) {
@@ -291,16 +286,14 @@ func (agg *trafficInsightsAggregator) Query(query model.TrafficInsightsQuery, ac
 	summary := agg.summary
 	summary.Evicted = agg.evicted
 
-	baseMap := agg.buckets[normalized.Dimension]
-	merged := make(map[string]*trafficRowBucket, len(baseMap)+len(active))
-	for key, bucket := range baseMap {
-		merged[key] = cloneTrafficBucket(bucket)
+	merged := agg.buckets[normalized.Dimension]
+	if len(active) != 0 {
+		merged = maps.Clone(merged)
 	}
-
 	for _, rec := range active {
 		rec.Active = true
 		agg.addToSummary(&summary, rec)
-		agg.addToDimension(merged, normalized.Dimension, rec, false)
+		agg.addToDimension(merged, normalized.Dimension, &rec, false)
 	}
 
 	search := strings.ToLower(strings.TrimSpace(normalized.Search))
@@ -341,33 +334,11 @@ func (agg *trafficInsightsAggregator) Query(query model.TrafficInsightsQuery, ac
 	}
 }
 
-func cloneTrafficBucket(src *trafficRowBucket) *trafficRowBucket {
-	cloned := &trafficRowBucket{
-		Key:           src.Key,
-		Label:         src.Label,
-		Dimension:     src.Dimension,
-		UploadBytes:   src.UploadBytes,
-		DownloadBytes: src.DownloadBytes,
-		LastSeenAt:    src.LastSeenAt,
-		Exits:         make(map[string]*trafficExitBucket, len(src.Exits)),
-		Directions:    make(map[string]*trafficDirectionBucket, len(src.Directions)),
-	}
-	for k, exit := range src.Exits {
-		exitCopy := *exit
-		cloned.Exits[k] = &exitCopy
-	}
-	for direction, stats := range src.Directions {
-		statsCopy := *stats
-		cloned.Directions[direction] = &statsCopy
-	}
-	return cloned
-}
-
 func buildTrafficInsightsRow(bucket *trafficRowBucket, directionFilter, search string) (model.TrafficInsightsRow, bool) {
-	exits := make([]model.TrafficInsightsExit, 0, len(bucket.Exits))
 	row := model.TrafficInsightsRow{Key: bucket.Key, Label: bucket.Label, Dimension: bucket.Dimension}
 	var latest *trafficConnectionRecord
-	for direction, stats := range bucket.Directions {
+	for _, stats := range bucket.Directions {
+		direction := stats.Latest.Direction
 		if directionFilter != model.TrafficDirectionAll && direction != directionFilter {
 			continue
 		}
@@ -393,17 +364,11 @@ func buildTrafficInsightsRow(bucket *trafficRowBucket, directionFilter, search s
 	}
 	row.SampleDomain, row.SampleIP = latest.Domain, latest.DestIP
 	row.SampleProcess, row.SampleSourceIP = latest.Process, latest.SourceIP
+	exits := make([]model.TrafficInsightsExit, 0, len(bucket.Exits))
 	for _, exit := range bucket.Exits {
-		if directionFilter != model.TrafficDirectionAll && exit.Direction != directionFilter {
-			continue
+		if directionFilter == model.TrafficDirectionAll || exit.Direction == directionFilter {
+			exits = append(exits, exit)
 		}
-		exits = append(exits, model.TrafficInsightsExit{
-			Outbound:      exit.Outbound,
-			Direction:     exit.Direction,
-			UploadBytes:   exit.UploadBytes,
-			DownloadBytes: exit.DownloadBytes,
-			Connections:   exit.Connections,
-		})
 	}
 
 	sort.Slice(exits, func(i, j int) bool {

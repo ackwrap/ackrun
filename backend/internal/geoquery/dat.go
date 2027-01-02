@@ -127,7 +127,28 @@ func normalizeCode(code string) (string, error) {
 	return code, nil
 }
 
+// Protobuf allows the category code to follow the CIDRs or domains.
+func datCategoryCode(data []byte) (string, error) {
+	var code string
+	err := walkDAT(data, func(f datField) error {
+		if f.number != 1 {
+			return nil
+		}
+		var err error
+		code, err = f.text()
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return normalizeCode(code)
+}
+
 func parseGeoIPDAT(data []byte) (map[string][]netip.Prefix, error) {
+	return scanGeoIPDAT(data, nil)
+}
+
+func scanGeoIPDAT(data []byte, wanted *string) (map[string][]netip.Prefix, error) {
 	result := make(map[string][]netip.Prefix)
 	err := walkDAT(data, func(field datField) error {
 		if field.number != 1 {
@@ -136,15 +157,17 @@ func parseGeoIPDAT(data []byte) (map[string][]netip.Prefix, error) {
 		if err := field.require(protowire.BytesType); err != nil {
 			return err
 		}
-		var code string
+		code, err := datCategoryCode(field.bytes)
+		if err != nil {
+			return err
+		}
+		keep := wanted == nil || *wanted == code
 		var prefixes []netip.Prefix
 		seenPrefixes := make(map[netip.Prefix]bool)
-		err := walkDAT(field.bytes, func(field datField) error {
+		err = walkDAT(field.bytes, func(field datField) error {
 			switch field.number {
 			case 1:
-				var err error
-				code, err = field.text()
-				return err
+				return nil
 			case 2:
 				if err := field.require(protowire.BytesType); err != nil {
 					return err
@@ -153,7 +176,7 @@ func parseGeoIPDAT(data []byte) (map[string][]netip.Prefix, error) {
 				if err != nil {
 					return err
 				}
-				if !seenPrefixes[prefix] {
+				if keep && !seenPrefixes[prefix] {
 					prefixes = append(prefixes, prefix)
 					seenPrefixes[prefix] = true
 				}
@@ -169,10 +192,6 @@ func parseGeoIPDAT(data []byte) (map[string][]netip.Prefix, error) {
 			}
 			return nil
 		})
-		if err != nil {
-			return err
-		}
-		code, err = normalizeCode(code)
 		if err != nil {
 			return err
 		}
@@ -236,19 +255,7 @@ func scanGeositeDAT(data []byte, wanted *string) (map[string][]GeositeItem, erro
 		if err := field.require(protowire.BytesType); err != nil {
 			return err
 		}
-		// Protobuf does not require the code to precede its domains.
-		var code string
-		if err := walkDAT(field.bytes, func(f datField) error {
-			if f.number != 1 {
-				return nil
-			}
-			var err error
-			code, err = f.text()
-			return err
-		}); err != nil {
-			return err
-		}
-		code, err := normalizeCode(code)
+		code, err := datCategoryCode(field.bytes)
 		if err != nil {
 			return err
 		}

@@ -25,8 +25,13 @@ def go_environment(target: str, arch: str) -> dict[str, str]:
             raise RuntimeError("iOS device builds require Xcode and the iPhoneOS SDK on macOS")
         cc = subprocess.check_output([xcrun, "--sdk", "iphoneos", "--find", "clang"], text=True).strip()
         sdk = subprocess.check_output([xcrun, "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
-        flags = shlex.join(["-isysroot", sdk, "-miphoneos-version-min=15.0"])
-        return {**env, "CC": shlex.quote(cc), "CGO_CFLAGS": flags, "CGO_LDFLAGS": flags}
+        # The iPhoneOS sysroot alone still targets x86_64 on an Intel Mac.
+        target_flag = "--target=arm64-apple-ios15.0"
+        flags = shlex.join(["-isysroot", sdk])
+        return {
+            **env, "CC": shlex.join([cc, target_flag]), "CXX": shlex.join([cc + "++", target_flag]),
+            "CGO_CFLAGS": flags, "CGO_CXXFLAGS": flags, "CGO_LDFLAGS": flags,
+        }
 
     cpu_map = {"amd64": "x86_64", "arm64": "aarch64"}
     if normalized not in cpu_map:

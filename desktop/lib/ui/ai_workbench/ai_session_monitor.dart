@@ -364,7 +364,7 @@ extension _SessionMonitoring on _AiWorkbenchPageState {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 12,
                 children: [
-                  _aiSwitch(
+                  ackwrapSwitch(
                     context,
                     key: const ValueKey('ai-monitor-toggle'),
                     title: Text(strings.aiMonitorEnabled),
@@ -379,7 +379,7 @@ extension _SessionMonitoring on _AiWorkbenchPageState {
                     ),
                     Text(strings.aiMonitorAutoHint),
                     for (final agent in ['codex', 'opencode'])
-                      _aiSwitch(
+                      ackwrapSwitch(
                         context,
                         key: ValueKey('ai-monitor-auto-$agent'),
                         title: Text(_sessionClientLabel(agent)),

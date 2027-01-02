@@ -15,12 +15,18 @@ import (
 
 const Type = "tsubasa"
 
+// SplitLookNames follows the transport's comma and whitespace separators.
+func SplitLookNames(value string) []string {
+	return strings.Fields(strings.ReplaceAll(value, ",", " "))
+}
+
 type Options struct {
 	option.DialerOptions
 	option.ServerOptions
 	Network           option.NetworkList `json:"network,omitempty"`
 	UDP               *bool              `json:"udp,omitempty"`
 	Password          string             `json:"password"`
+	Ports             []uint16           `json:"ports,omitempty"`
 	Servers           []string           `json:"servers,omitempty"`
 	Also              []string           `json:"also,omitempty"`
 	KeepAlive         string             `json:"keep_alive,omitempty"`
@@ -60,6 +66,7 @@ type Options struct {
 	LookName          string             `json:"look_name,omitempty"`
 	Hello             string             `json:"hello,omitempty"`
 	Rests             bool               `json:"rests,omitempty"`
+	RenewFlows        *bool              `json:"renew_flows,omitempty"`
 	Hop               string             `json:"hop,omitempty"`
 }
 
@@ -73,7 +80,13 @@ func (o Options) servers() ([]M.Socksaddr, error) {
 		}
 		servers = append(servers, M.ParseSocksaddrHostPort(host, uint16(n)))
 	}
-	for _, server := range servers {
+	for i, server := range servers {
+		if len(o.Ports) != 0 {
+			// Resolve the primary and each fallback on an allowed port from
+			// the very first dial. Explicit forwarding addresses keep theirs.
+			server.Port = o.Ports[0]
+			servers[i] = server
+		}
 		if !server.IsValid() || server.Port == 0 || strings.ContainsAny(server.Fqdn, " /:@?#[]\\\t\r\n") {
 			return nil, errors.New("tsubasa: invalid server or port")
 		}
@@ -125,6 +138,8 @@ func (o Options) config() (transport.Config, error) {
 		DisableHARQ: o.HARQ != nil && !*o.HARQ, CC: o.CC, ReorderDepth: o.ReorderDepth,
 		Obfs: o.Obfs, ObfsPrefix: o.ObfsPrefix, Look: o.Look, LookName: o.LookName,
 		TwoKeys: o.Hello == "browser", Rests: o.Rests,
+		Ports:              o.Ports,
+		DisableRenewFlows:  o.RenewFlows != nil && !*o.RenewFlows,
 		DisableCalibration: o.Calibrate != nil && !*o.Calibrate,
 		DisablePMTU:        o.PMTU != nil && !*o.PMTU,
 		Calibration:        transport.Calibration{Sizes: o.CalibrateSizes, MinWire: o.CalibrateMin, MaxWire: o.CalibrateMax, Repeat: o.CalibrateRepeat},

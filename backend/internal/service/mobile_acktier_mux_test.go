@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -195,6 +196,144 @@ func readWithTimeout(t *testing.T, label string, readFn func([]byte) (int, error
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timed out waiting for %s packet", label)
 		return nil
+	}
+}
+
+func TestPacketTunnelNativeRoutes(t *testing.T) {
+	p := netip.MustParsePrefix
+	opts := &tun.Options{
+		AutoRoute: true, MTU: 1500,
+		Inet4Address:             []netip.Prefix{p("172.19.0.1/30")},
+		Inet6Address:             []netip.Prefix{p("fdfe::1/126")},
+		Inet4RouteExcludeAddress: []netip.Prefix{p("169.254.0.0/16"), p("10.0.0.0/8")},
+		Inet6RouteExcludeAddress: []netip.Prefix{p("fe80::/10")},
+	}
+	settings, err := mobileTunnelSettings(opts, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Routes   []string `json:"routes"`
+		Excluded []string `json:"exclude_routes"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(wire.Routes, []string{"0.0.0.0/0", "::/0"}) ||
+		!slices.Equal(wire.Excluded, []string{"169.254.0.0/16", "10.0.0.0/8", "fe80::/10"}) {
+		t.Fatalf("unexpected iOS routes: %+v", wire)
+	}
+	android, err := mobileTunnelSettings(opts, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err := opts.BuildAutoRouteRanges(true)
+	if err != nil || !slices.Equal(android.Routes, expected) || len(android.ExcludeRoutes) != 0 {
+		t.Fatalf("changed Android route ranges: %v", err)
+	}
+	opts.Inet4RouteAddress = []netip.Prefix{p("192.0.2.0/24")}
+	explicit, err := mobileTunnelSettings(opts, true)
+	if err != nil || !slices.Equal(explicit.Routes, []netip.Prefix{p("192.0.2.0/24"), p("::/0")}) {
+		t.Fatalf("explicit IPv4 routes were widened: %v, %v", explicit.Routes, err)
+	}
+	opts.Inet6Address = nil
+	single, err := mobileTunnelSettings(opts, true)
+	if err != nil || !slices.Equal(single.Routes, opts.Inet4RouteAddress) || !slices.Equal(single.ExcludeRoutes, opts.Inet4RouteExcludeAddress) {
+		t.Fatalf("unexpected IPv4-only routes: %+v, %v", single, err)
+	}
+
+	vpn := newFakePacketMobileVPN()
+	session := newMobileVPNSession(vpn)
+	defer session.closeTunnel(true)
+	if _, err := session.openTunnel(settings); err != nil {
+		t.Fatal(err)
+	}
+	changed := cloneTunnelSettings(settings)
+	changed.ExcludeRoutes[0] = p("198.51.100.0/24")
+	if tunnelSettingsEqual(settings, changed) || settings.ExcludeRoutes[0] != p("169.254.0.0/16") {
+		t.Fatal("an exclusion-only change was lost")
+	}
+	mesh, err := session.newAckTierPacketDevice()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mesh.Close()
+	if err := mesh.Configure(p("10.42.0.1/32"), netip.Prefix{}, []netip.Prefix{p("10.77.77.0/24")}); err != nil {
+		t.Fatal(err)
+	}
+	merged := vpn.latestSettings(t)
+	excluded := func(ip string) bool {
+		return slices.ContainsFunc(merged.ExcludeRoutes, func(prefix netip.Prefix) bool {
+			return prefix.Contains(netip.MustParseAddr(ip))
+		})
+	}
+	if excluded("10.42.0.1") || excluded("10.77.77.2") || !excluded("10.42.0.2") || !excluded("fe80::2") {
+		t.Fatal("overlapping mesh routes changed unrelated exclusions")
+	}
+	if err := mesh.Close(); err != nil || !tunnelSettingsEqual(settings, vpn.latestSettings(t)) {
+		t.Fatalf("did not restore original exclusions after mesh detach: %v", err)
+	}
+}
+
+func TestMobileAckTierOnlyDNSFollowsNetwork(t *testing.T) {
+	physical := &fakeMobileVPN{}
+	vpn := struct {
+		*fakePacketMobileVPN
+		mobileNetworkSource
+	}{newFakePacketMobileVPN(), physical}
+	session := newMobileVPNSession(vpn)
+	defer session.closeTunnel(true)
+	mesh, err := session.newAckTierPacketDevice()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mesh.Close()
+	if err := mesh.Configure(netip.MustParsePrefix("100.64.0.1/32"), netip.Prefix{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.openTunnel(MobileTunnelSettings{MTU: 1500}); err != nil {
+		t.Fatal(err)
+	}
+	wifi := MobileNetwork{Index: 7, Transport: "wifi", DNS: []string{"192.0.2.1"}}
+	cellular := MobileNetwork{Index: 12, Transport: "cellular", DNS: []string{"2001:db8::53", "192.0.2.2"}}
+	session.storeNetworksDNS([]MobileNetwork{wifi})
+	if !slices.Equal(session.upstreamDNSServers(), wifi.DNS) {
+		t.Fatal("active proxy lost the monitor's DNS snapshot")
+	}
+	if err := session.closeTunnel(false); err != nil {
+		t.Fatal(err)
+	}
+	if !session.open.Load() || !vpn.latestSettings(t).SplitOnly {
+		t.Fatal("expected AckTier to retain the split tunnel")
+	}
+	physical.networks = []MobileNetwork{cellular, wifi}
+	if !slices.Equal(session.upstreamDNSServers(), cellular.DNS) {
+		t.Fatal("AckTier-only DNS included the previous Wi-Fi network")
+	}
+	physical.networks = nil
+	if len(session.upstreamDNSServers()) != 0 {
+		t.Fatal("AckTier-only DNS retained an offline network")
+	}
+	physical.networks = []MobileNetwork{cellular}
+	if _, err := session.openTunnel(MobileTunnelSettings{MTU: 1500}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(session.upstreamDNSServers(), cellular.DNS) {
+		t.Fatal("reopening the proxy restored DNS from the previous network")
+	}
+	if err := session.closeTunnel(false); err != nil {
+		t.Fatal(err)
+	}
+	// A short-lived node probe may refresh the shared cache while only
+	// AckTier is running. It won't stay around for the next handover.
+	session.storeNetworksDNS(physical.networks)
+	physical.networks = []MobileNetwork{{Transport: "ethernet"}, wifi, cellular}
+	if !slices.Equal(session.upstreamDNSServers(), wifi.DNS) {
+		t.Fatal("AckTier-only DNS kept a temporary probe's snapshot")
 	}
 }
 

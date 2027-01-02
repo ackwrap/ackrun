@@ -65,6 +65,7 @@ class _SourceNodesState extends State<SourceNodes> {
   final _groupsTabFocus = FocusNode();
   final _policyTabFocus = FocusNode();
   final _selected = <String>{};
+  final _flagCodes = <String, String>{};
   final _filters = <SourceNodeFilter, String>{};
   final _dialogs = SourceDialogScope();
   Timer? _searchDelay;
@@ -125,6 +126,7 @@ class _SourceNodesState extends State<SourceNodes> {
       _facets = null;
       _facetsFailed = false;
       _page = null;
+      _flagCodes.clear();
       _selected.clear();
     }
     if ((_tab == _NodeTab.groups && widget.optionsApi == null) ||
@@ -258,6 +260,7 @@ class _SourceNodesState extends State<SourceNodes> {
           _loading = false;
           _selected.retainAll(page.items.map(_selectionKey));
         });
+        unawaited(_loadFlags(page, version));
         return;
       }
     } catch (_) {
@@ -266,6 +269,33 @@ class _SourceNodesState extends State<SourceNodes> {
         _loading = false;
         _readFailed = true;
       });
+    }
+  }
+
+  Future<void> _loadFlags(DesktopNodePage page, int version) async {
+    final api = widget.optionsApi?.nodeActions;
+    if (api == null) return;
+    final names = {
+      for (final node in page.items)
+        if (node.name.isNotEmpty &&
+            AckwrapCountryFlag.firstCodeInText(node.name) == null)
+          node.name,
+    };
+    _flagCodes.removeWhere((name, _) => !names.contains(name));
+    final missing = names.where((n) => !_flagCodes.containsKey(n)).toList();
+    if (missing.isEmpty) return;
+    try {
+      final flags = await api.inferFlags(missing);
+      if (!mounted || version != _readVersion || flags.isEmpty) return;
+      setState(() {
+        for (final entry in flags.entries) {
+          if (AckwrapCountryFlag.codeForEmoji(entry.value) case final code?) {
+            _flagCodes[entry.key] = code;
+          }
+        }
+      });
+    } catch (_) {
+      // Flag inference is optional. Keep the loaded page usable.
     }
   }
 
@@ -625,7 +655,10 @@ class _SourceNodesState extends State<SourceNodes> {
                 actionLabel: strings.tryAgain,
                 onAction: _refresh,
               ),
-            _buildList(_page?.items ?? const []),
+            LayoutBuilder(
+              builder: (_, constraints) =>
+                  _buildList(_page?.items ?? const [], constraints.maxWidth),
+            ),
             _buildPagination(_page?.total ?? 0),
           ],
         ),
@@ -633,7 +666,7 @@ class _SourceNodesState extends State<SourceNodes> {
     );
   }
 
-  Widget _buildList(List<DesktopNode> items) {
+  Widget _buildList(List<DesktopNode> items, double maxWidth) {
     final empty = Padding(
       padding: EdgeInsets.symmetric(
         vertical: MediaQuery.sizeOf(context).width < 640 ? 24 : 56,
@@ -650,11 +683,17 @@ class _SourceNodesState extends State<SourceNodes> {
         ),
       ),
     );
-    if (AckwrapTokens.of(context).mobile ||
-        SystemVpnScope.maybeOf(context) != null ||
-        MediaQuery.sizeOf(context).width < 640) {
+    final mobile =
+        AckwrapTokens.of(context).mobile ||
+        SystemVpnScope.maybeOf(context) != null;
+    final canDelete = _canChange && widget.optionsApi != null;
+    if (mobile || MediaQuery.sizeOf(context).width < 640) {
       return _MobileNodeTable(
         key: ValueKey(('mobile-node-table', _listRevision)),
+        mobileDialogs: mobile ? _dialogs : null,
+        swipeActions: mobile && widget.optionsApi != null,
+        flagCodes: _flagCodes,
+        onDelete: canDelete ? _deleteNode : null,
         items: items,
         offset: _offset,
         selected: _selected,
@@ -676,53 +715,60 @@ class _SourceNodesState extends State<SourceNodes> {
         // widget diagnostics.
         key: ObjectKey(node),
         node: node,
+        flagCode: _flagCodes[node.name],
         selected: _selected.contains(_selectionKey(node)),
         testing: _testing.contains(node.uid),
         onSelect: _canChange ? (_) => _toggleNode(node) : null,
         onEnabled: _canChange ? () => _setEnabled(node) : null,
-        onPreferred: _canChange ? () => _setPreferred(node) : null,
+        onDelete: canDelete && _canDeleteNode(node)
+            ? () => _deleteNode(node)
+            : null,
         onProbe: _canChange ? () => _probe([node]) : null,
         onDetails: _listActive ? (view) => _openNode(node, view) : null,
       );
     }
 
+    final english = _NodeRow._english;
+    final compact =
+        english && maxWidth < MediaQuery.textScalerOf(context).scale(1252);
+    final columns = [
+      ('', english ? 32 : 40),
+      (strings.name, english ? 156 : 192),
+      (strings.agreement, english ? 72 : 80),
+      (strings.address, english ? 136 : 224),
+      (strings.subscriptions5, english ? 100 : 96),
+      (strings.delay, english ? 82 : 96),
+      (strings.status, 88),
+      (english ? strings.enabled : strings.enable, english ? 86 : 80),
+      (strings.updateTime, compact ? 84 : 144),
+      (strings.operation, compact ? 272 : _NodeRow.actionColumnWidth),
+    ];
     return AckwrapTable(
       listKey: ValueKey((_listRevision, _offset)),
       rowKey: (index) => ObjectKey(items[index]),
       rowCount: items.length,
-      cellInset: 12,
+      cellInset: english ? 6 : 12,
       cardViewportWidth: 640,
-      minimumWidth: 1384,
+      minimumWidth: columns.fold<double>(0, (sum, column) => sum + column.$2),
       shrinkWrap: true,
       pinLastColumn: true,
       selected: (index) => _selected.contains(_selectionKey(items[index])),
-      firstHeading: _NodeCheckbox(
-        caption: strings.selectCurrentPage,
-        checked: _pageSelection,
+      firstHeading: AckwrapTableCheckbox(
+        density: AckwrapCheckboxDensity.compact,
+        label: strings.selectCurrentPage,
+        value: _pageSelection,
         onChanged: _canSelect ? (_) => _togglePage() : null,
       ),
       cardHeading: items.isEmpty
           ? null
-          : _NodeCheckbox(
-              caption: strings.selectCurrentPage,
-              showCaption: true,
-              checked: _pageSelection,
+          : AckwrapTableCheckbox(
+              density: AckwrapCheckboxDensity.compact,
+              label: strings.selectCurrentPage,
+              caption: true,
+              value: _pageSelection,
               onChanged: _canSelect ? (_) => _togglePage() : null,
             ),
-      columns: [
-        ('', 40),
-        (strings.name, 176),
-        (strings.agreement, 80),
-        (strings.address, 160),
-        (strings.subscriptions5, 80),
-        ('UID', 112),
-        (strings.delay, 80),
-        (strings.status, 96),
-        (strings.enable, 80),
-        (strings.preferred, 96),
-        (strings.updateTime, 144),
-        (strings.operation, 240),
-      ],
+      columns: columns,
       cells: (context, index) => row(index).cells(context),
       compactRow: (_, index) => row(index),
       empty: empty,

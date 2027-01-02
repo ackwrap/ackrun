@@ -1,17 +1,11 @@
 plugins {
-    id 'com.android.application'
+    id 'base'
 }
 
 allprojects {
     repositories {
         google()
         mavenCentral()
-    }
-    // Both apps ship standalone APKs. Compress native libraries for direct downloads.
-    pluginManager.withPlugin('com.android.application') {
-        androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
-            variant.packaging.jniLibs.useLegacyPackaging.set(true)
-        }
     }
 }
 
@@ -74,14 +68,13 @@ def resolvePythonExecutable = {
     return isWindows ? 'python' : 'python3'
 }
 
-ext.ackwrapVersionName = providers.gradleProperty('ackwrapVersion').getOrElse('1.6.8-dev')
+ext.ackwrapVersionName = providers.gradleProperty('ackwrapVersion').getOrElse('1.6.9-dev')
 def pythonExecutable = resolvePythonExecutable()
 def repository = rootDir.parentFile.parentFile
 def nativeOutput = layout.buildDirectory.dir('ackwrap')
 ext.jniOutput = layout.buildDirectory.dir('ackwrap-jni').get().asFile
 ext.ackwrapAbis = selected.collect { androidABI[it] }
 ext.ackwrapFlutterPlatforms = selected.collect { flutterPlatform[it] }.join(',')
-base.archivesName = 'Ackwrap-WebView'
 
 subprojects {
     layout.buildDirectory.set(rootProject.file("../build/${project.name}"))
@@ -89,56 +82,15 @@ subprojects {
     ext.set('target-platform', rootProject.ackwrapFlutterPlatforms)
 }
 
-android {
-    namespace 'org.ackwrap.mobile'
-    compileSdk 35
-
-    defaultConfig {
-        applicationId 'org.ackwrap.mobile'
-        minSdk 29
-        targetSdk 35
-        versionCode providers.gradleProperty('ackwrapVersionCode').getOrElse('1').toInteger()
-        versionName ackwrapVersionName
-    }
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-    buildTypes {
-        profile {
-            initWith release
-            signingConfig signingConfigs.debug
-            matchingFallbacks = ['release']
-        }
-    }
-    splits {
-        abi {
-            enable true
-            reset()
-            include(*ackwrapAbis)
-            universalApk false
-        }
-    }
-    sourceSets.main.jniLibs.srcDir(jniOutput)
-    sourceSets.main.java.srcDir('src/vpn/java')
-}
-
-// When building multiple ABIs in one invocation, run the embedded WebUI build
-// only once in the primary task and skip redundant frontend rebuilds afterwards.
+// Serialize the Go builds because they share the patched core workspace.
 def builds = []
 selected.eachWithIndex { arch, index ->
     def buildArgs = ['--target', 'android', '--arch', arch,
         '--version', ackwrapVersionName, '--skip-checks', '--output-dir', nativeOutput.get().asFile]
     def task = tasks.register("buildAckwrap${arch.capitalize()}", Exec) {
         workingDir repository
-        if (index == 0) {
-            commandLine(pythonExecutable, 'build.py', *buildArgs)
-        } else {
-            dependsOn(builds[0])
-            commandLine(pythonExecutable, '-c',
-                "import sys, build; sys.argv[0] = 'build.py'; build.build_frontend = lambda: None; build.main()",
-                *buildArgs)
-        }
+        if (index > 0) dependsOn(builds[index - 1])
+        commandLine(pythonExecutable, 'build.py', *buildArgs)
     }
     builds.add(task)
 }
@@ -149,8 +101,6 @@ tasks.register('buildAckwrap', Sync) {
         from(nativeOutput.map { it.file("android-$arch/libackwrap.so") }) { into androidABI[arch] }
     }
 }
-
-tasks.named('preBuild').configure { dependsOn tasks.named('buildAckwrap') }
 
 // Flutter supplies the SDK extension used by the Android plugin projects.
 subprojects {

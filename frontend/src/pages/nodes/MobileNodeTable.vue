@@ -2,7 +2,7 @@
 import { ref, watch } from "vue";
 import { ChevronDown, Star } from "lucide-vue-next";
 import NodeFlagName from "@/components/NodeFlagName.vue";
-import { translate } from "@/services/i18n";
+import { displayLocale, translate } from "@/services/i18n";
 import type { NodeItem } from "@/services/types";
 
 const props = defineProps<{
@@ -11,6 +11,7 @@ const props = defineProps<{
   loading: boolean;
   selected: Set<number>;
   tcping: Set<string>;
+  subscriptionLabel: (id: number, name: string) => string;
 }>();
 defineEmits<{
   toggle: [id: number];
@@ -96,12 +97,20 @@ function toggleRow(id: number) {
                   :name="node.name"
                   :flag="flags[node.id]"
                 />
-                <span class="max-w-full truncate">
+                <span
+                  class="max-w-full"
+                  :class="displayLocale === 'en' ? 'line-clamp-2' : 'truncate'"
+                >
                   <span v-if="!node.enabled" class="text-[var(--color-error)]"
                     >{{ translate("已禁用") }} ·
                   </span>
                   {{ node.type }} ·
-                  {{ node.subscription_name || node.subscription_id }}
+                  {{
+                    subscriptionLabel(
+                      node.subscription_id,
+                      node.subscription_name,
+                    )
+                  }}
                 </span>
               </button>
             </td>

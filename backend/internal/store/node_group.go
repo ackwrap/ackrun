@@ -13,13 +13,29 @@ import (
 // NodeGroup CRUD
 
 func (s *Store) ListNodeGroups() ([]model.NodeGroupWithStats, error) {
+	definitions, err := s.ListNodeGroupDefinitions()
+	if err != nil {
+		return nil, err
+	}
+	var groups []model.NodeGroupWithStats
+	for _, g := range definitions {
+		groups = append(groups, model.NodeGroupWithStats{
+			NodeGroup:        g,
+			MatchedNodeCount: s.countMatchedNodes(g.NodeUIDs, g.FilterProtocols, g.FilterSubscriptions, g.FilterInclude, g.FilterExclude),
+		})
+	}
+	return groups, nil
+}
+
+// ListNodeGroupDefinitions skips match statistics when only the saved filters are needed.
+func (s *Store) ListNodeGroupDefinitions() ([]model.NodeGroup, error) {
 	rows, err := s.db.Query(`SELECT id, name, type, filter_protocols, filter_subscriptions, filter_include, filter_exclude, node_uids, test_url, test_interval, tolerance, enabled, priority, created_at, updated_at FROM node_groups ORDER BY priority ASC, id ASC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var groups []model.NodeGroupWithStats
+	var groups []model.NodeGroup
 	for rows.Next() {
 		var g model.NodeGroup
 		var enabled int
@@ -28,15 +44,9 @@ func (s *Store) ListNodeGroups() ([]model.NodeGroupWithStats, error) {
 		}
 		g.Enabled = enabled == 1
 
-		// 计算匹配节点数
-		matchedCount := s.countMatchedNodes(g.NodeUIDs, g.FilterProtocols, g.FilterSubscriptions, g.FilterInclude, g.FilterExclude)
-
-		groups = append(groups, model.NodeGroupWithStats{
-			NodeGroup:        g,
-			MatchedNodeCount: matchedCount,
-		})
+		groups = append(groups, g)
 	}
-	return groups, nil
+	return groups, rows.Err()
 }
 
 func (s *Store) GetNodeGroup(id int64) (*model.NodeGroup, error) {
@@ -207,7 +217,7 @@ func (s *Store) PreviewNodeGroupMatches(filterProtocols, filterSubscriptions, fi
 		return nil, err
 	}
 
-	return s.filterNodes(nodes, filterProtocols, filterSubscriptions, filterInclude, filterExclude), nil
+	return FilterNodeGroupMatches(nodes, filterProtocols, filterSubscriptions, filterInclude, filterExclude), nil
 }
 
 func (s *Store) PreviewNodeGroupManualMatches(nodeUIDs string) ([]model.Node, error) {
@@ -231,7 +241,7 @@ func (s *Store) countMatchedNodes(nodeUIDs, filterProtocols, filterSubscriptions
 		}
 		return len(matched)
 	}
-	return len(s.filterNodes(nodes, filterProtocols, filterSubscriptions, filterInclude, filterExclude))
+	return len(FilterNodeGroupMatches(nodes, filterProtocols, filterSubscriptions, filterInclude, filterExclude))
 }
 
 func hasManualNodeUIDs(nodeUIDs string) bool {
@@ -296,8 +306,8 @@ func (s *Store) ListEnabledNodes() ([]model.Node, error) {
 	return items, rows.Err()
 }
 
-// filterNodes 根据多维度 filter 筛选节点
-func (s *Store) filterNodes(nodes []model.Node, filterProtocols, filterSubscriptions, filterInclude, filterExclude string) []model.Node {
+// FilterNodeGroupMatches applies the group filters to an existing node snapshot.
+func FilterNodeGroupMatches(nodes []model.Node, filterProtocols, filterSubscriptions, filterInclude, filterExclude string) []model.Node {
 	var result []model.Node
 
 	// 解析协议列表

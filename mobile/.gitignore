@@ -2,5 +2,6 @@
 /.flutter-plugins-dependencies
 /build/
 /coverage/
-/ios/Flutter/
+/ios/Flutter/*
+!/ios/Flutter/AppFrameworkInfo.plist
 /ios/Runner/

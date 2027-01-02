@@ -320,23 +320,14 @@ extension _AiClientProjects on _AiWorkbenchPageState {
 
   Future<void> _saveProjectChange(_Row project, {bool remove = false}) async {
     if (remove) {
-      final yes = await _showAiDialog<bool>(
-        context: context,
-        builder: (d) => AlertDialog(
-          title: Text('${strings.aiProjectRemove} · ${project['name']}'),
-          content: Text(strings.aiProjectRemoveHint),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(d, false),
-              child: Text(strings.cancel),
-            ),
-            FilledButton(
-              key: const ValueKey('ai-project-remove-confirm'),
-              onPressed: () => Navigator.pop(d, true),
-              child: Text(strings.aiProjectRemove),
-            ),
-          ],
-        ),
+      final yes = await _confirmAiAction(
+        context,
+        title: Text('${strings.aiProjectRemove} · ${project['name']}'),
+        content: Text(strings.aiProjectRemoveHint),
+        cancelLabel: strings.cancel,
+        confirmLabel: strings.aiProjectRemove,
+        confirmKey: const ValueKey('ai-project-remove-confirm'),
+        cancelResult: false,
       );
       if (!mounted || yes != true) return;
     }

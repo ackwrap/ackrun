@@ -398,7 +398,7 @@ class _RuleSubscriptionActions extends StatelessWidget {
           : null,
     );
     Widget group(String label, IconData icon, List<Widget> buttons) =>
-        _SubscriptionBox(
+        AckwrapInsetPanel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -484,7 +484,7 @@ class _RuleSubscriptionActions extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
         children: [
-          _SubscriptionBox(
+          AckwrapInsetPanel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 4,
@@ -569,23 +569,15 @@ class _DeleteRuleSubscription extends StatelessWidget {
   final DesktopRouteSubscription item;
 
   @override
-  Widget build(BuildContext context) => AckwrapDialog(
+  Widget build(BuildContext context) => AckwrapConfirmDialog(
     panelKey: const ValueKey('rule-subscription-delete'),
-    size: AckwrapDialogSize.small,
-    title: Text(strings.deleteRuleSubscription),
-    focusClose: true,
+    title: strings.deleteRuleSubscription,
     content: Text(strings.confirmDeleteRuleSubscription(item.name.toString())),
-    actions: [
-      AckwrapActionButton(
-        label: strings.cancel,
-        onPressed: () => Navigator.of(context).pop(),
-      ),
-      AckwrapActionButton(
-        label: strings.confirmDelete,
-        variant: AckwrapButtonVariant.dangerAction,
-        onPressed: () => Navigator.of(context).pop(true),
-      ),
-    ],
+    cancelLabel: strings.cancel,
+    confirmLabel: strings.confirmDelete,
+    variant: AckwrapButtonVariant.dangerAction,
+    onCancel: () => Navigator.of(context).pop(),
+    onConfirm: () => Navigator.of(context).pop(true),
   );
 }
 
@@ -659,24 +651,6 @@ class _RuleSubscriptionContentState extends State<_RuleSubscriptionContent> {
       },
     ),
   );
-}
-
-class _SubscriptionBox extends StatelessWidget {
-  const _SubscriptionBox({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.base,
-        border: Border.all(color: t.border),
-        borderRadius: BorderRadius.circular(t.radiusLarge),
-      ),
-      child: Padding(padding: const EdgeInsets.all(13), child: child),
-    );
-  }
 }
 
 TextStyle? _subscriptionLabel(BuildContext context) =>

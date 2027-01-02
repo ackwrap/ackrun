@@ -1970,6 +1970,7 @@ class AckwrapApi
             _ => null,
           },
         ),
+        'geo.rules' ||
         'config.status' ||
         'node_group.updated' ||
         'route_rule_subscription.sync' ||

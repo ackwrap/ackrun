@@ -120,23 +120,15 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
         : () => _setFlags(row, enabled: true, isDefault: true),
   );
 
-  List<Widget> _actions(GeoProvider row, bool narrow) => [
-    AckwrapIconAction(
-      label: strings.edit2((_providerName(row)).toString()),
-      icon: Icons.edit_outlined,
-      size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
-      onPressed: _canEdit && !row.builtin ? () => _open(row) : null,
-    ),
-    AckwrapIconAction(
-      label: strings.delete2((_providerName(row)).toString()),
-      icon: Icons.delete_outline_rounded,
-      variant: AckwrapButtonVariant.dangerAction,
-      size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
-      onPressed: _canEdit && !row.builtin && !row.settings.isDefault
-          ? () => _delete(row)
-          : null,
-    ),
-  ];
+  List<Widget> _actions(GeoProvider row, bool narrow) => ackwrapRowActions(
+    narrow: narrow,
+    editLabel: strings.edit2(_providerName(row)),
+    deleteLabel: strings.delete2(_providerName(row)),
+    onEdit: _canEdit && !row.builtin ? () => _open(row) : null,
+    onDelete: _canEdit && !row.builtin && !row.settings.isDefault
+        ? () => _delete(row)
+        : null,
+  );
 
   Widget _table(
     BuildContext context,
@@ -150,9 +142,9 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
       return AckwrapMobileTable(
         key: const ValueKey('settings-providers-table'),
         rowCount: rows.length,
-        empty: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 20),
-          child: Center(child: Text(strings.geoipProvider)),
+        empty: AckwrapEmptyState.table(
+          message: strings.geoipProvider,
+          center: true,
         ),
         columns: [
           AckwrapMobileColumn(strings.name, horizontalPadding: 8),

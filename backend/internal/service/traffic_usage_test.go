@@ -34,6 +34,33 @@ func testTrafficRecorder(t *testing.T, instance EmbeddedCoreInstance) *TrafficUs
 	return NewTrafficUsageService(db, core)
 }
 
+func TestTrafficTotalsFollowReadyInstance(t *testing.T) {
+	instance := &trafficRuntimeFixture{}
+	svc := testTrafficRecorder(t, instance).core
+	check := func(wantUp, wantDown int64, wantOK bool) {
+		t.Helper()
+		up, down, ok := svc.TrafficTotals()
+		if up != wantUp || down != wantDown || ok != wantOK {
+			t.Fatalf("totals = (%d, %d, %t), want (%d, %d, %t)", up, down, ok, wantUp, wantDown, wantOK)
+		}
+	}
+	check(0, 0, true)
+	instance.upload, instance.download = 1<<33, 1<<40
+	check(1<<33, 1<<40, true)
+	instance.err = errors.New("counter unavailable")
+	check(0, 0, false)
+	instance.err = nil
+	instance.download = -1
+	check(0, 0, false)
+	svc.embeddedRun = &embeddedRun{instance: &trafficRuntimeFixture{upload: 12, download: 25}}
+	check(12, 25, true)
+	svc.stopping = true
+	check(0, 0, false)
+	svc.stopping = false
+	svc.closing.Store(true)
+	check(0, 0, false)
+}
+
 func TestTrafficRecorderCollectsCountersAndPreservesUsageOnFailure(t *testing.T) {
 	core := &trafficRuntimeFixture{upload: 1000, download: 2000}
 	svc := testTrafficRecorder(t, core)

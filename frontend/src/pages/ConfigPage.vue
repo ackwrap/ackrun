@@ -110,7 +110,7 @@ const moduleItems = computed(() => {
       key: "experimental",
       name: translate("实验功能"),
       count: c?.experimental ? Object.keys(c.experimental).length : 0,
-      detail: "Clash API / Cache File",
+      detail: translate("代理模式 / 缓存文件"),
       data: c?.experimental,
       accent: "border-slate-400/50 bg-slate-500/5",
       badge: "bg-slate-500/10 text-slate-300",

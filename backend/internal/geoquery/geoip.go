@@ -33,6 +33,39 @@ func OpenGeoIP(path string) (*GeoIPReader, error) {
 
 // NewGeoIPReader uses the supplied immutable database bytes until Close.
 func NewGeoIPReader(data []byte) (*GeoIPReader, error) {
+	return newGeoIPReader(data, nil)
+}
+
+// ValidatedGeoIPCodes validates every network but retains only the categories
+// during a database update. The packet tunnel does not need a full CIDR index.
+func ValidatedGeoIPCodes(data []byte) ([]string, error) {
+	indexOnly := ""
+	reader, err := newGeoIPReader(data, &indexOnly)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	return reader.Codes()
+}
+
+// ReadGeoIPCategory validates every network but builds only the requested
+// prefix list. The one-shot rule compiler takes ownership of that list.
+func ReadGeoIPCategory(path, code string) ([]netip.Prefix, error) {
+	data, err := ReadDatabaseFile(path)
+	if err != nil {
+		return nil, err
+	}
+	wanted := strings.ToLower(code)
+	reader, err := newGeoIPReader(data, &wanted)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	return reader.prefixesForCode(code)
+}
+
+// A nil selector keeps all categories. An empty selector collects only codes.
+func newGeoIPReader(data []byte, wanted *string) (*GeoIPReader, error) {
 	if len(data) == 0 || int64(len(data)) > MaxDatabaseSize {
 		return nil, fmt.Errorf("invalid geo database size: %d", len(data))
 	}
@@ -42,9 +75,13 @@ func NewGeoIPReader(data []byte) (*GeoIPReader, error) {
 			database.Close()
 			return nil, fmt.Errorf("incorrect database type, expected sing-geoip, got %s", database.Metadata.DatabaseType)
 		}
-		return &GeoIPReader{reader: database}, nil
+		reader := &GeoIPReader{reader: database}
+		if wanted != nil {
+			reader.prefixOnce.Do(func() { reader.scanPrefixes(wanted) })
+		}
+		return reader, nil
 	}
-	prefixes, err := parseGeoIPDAT(data)
+	prefixes, err := scanGeoIPDAT(data, wanted)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +131,10 @@ func (r *GeoIPReader) LookupCodes(addr netip.Addr) []string {
 }
 
 func (r *GeoIPReader) loadPrefixes() {
+	r.scanPrefixes(nil)
+}
+
+func (r *GeoIPReader) scanPrefixes(wanted *string) {
 	if r.reader == nil {
 		return
 	}
@@ -113,7 +154,11 @@ func (r *GeoIPReader) loadPrefixes() {
 			return
 		}
 		code = strings.ToLower(code)
-		r.prefixes[code] = append(r.prefixes[code], netip.PrefixFrom(addr.Unmap(), bits).Masked())
+		if wanted != nil && (*wanted == "" || *wanted != code) {
+			r.prefixes[code] = nil
+		} else {
+			r.prefixes[code] = append(r.prefixes[code], netip.PrefixFrom(addr.Unmap(), bits).Masked())
+		}
 	}
 	r.prefixErr = networks.Err()
 }
@@ -132,6 +177,11 @@ func (r *GeoIPReader) Codes() ([]string, error) {
 }
 
 func (r *GeoIPReader) Prefixes(code string) ([]netip.Prefix, error) {
+	prefixes, err := r.prefixesForCode(code)
+	return slices.Clone(prefixes), err
+}
+
+func (r *GeoIPReader) prefixesForCode(code string) ([]netip.Prefix, error) {
 	r.prefixOnce.Do(r.loadPrefixes)
 	if r.prefixErr != nil {
 		return nil, r.prefixErr
@@ -140,7 +190,7 @@ func (r *GeoIPReader) Prefixes(code string) ([]netip.Prefix, error) {
 	if !exists {
 		return nil, fmt.Errorf("geoip code %q not exists", code)
 	}
-	return slices.Clone(prefixes), nil
+	return prefixes, nil
 }
 
 func (r *GeoIPReader) Close() error {

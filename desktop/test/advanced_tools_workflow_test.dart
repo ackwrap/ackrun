@@ -318,6 +318,42 @@ void main() {
     });
   });
 
+  testWidgets('testing an SSH host keeps its row in view and selected', (
+    tester,
+  ) async {
+    await _withApp(tester, const Size(1360, 800), (fixture) async {
+      fixture.seedHosts();
+      fixture.trusted = _Fixture.firstFingerprint;
+      for (var id = 6; id <= 35; id++) {
+        fixture.extraHosts.add({...fixture.host!, 'id': id, 'name': 'lab-$id'});
+      }
+      await _tap(tester, _key('desktop-nav-advanced'));
+      await _tap(tester, _key('desktop-nav-sshHosts'));
+      final selected = _key('ssh-host-select-4');
+      await _tap(tester, selected);
+      final test = find.byTooltip('测试 SSH 连接').last;
+      final before = tester.getCenter(test).dy;
+      expect(test.hitTestable(), findsOneWidget);
+      await tester.tap(test);
+      await _wait(tester, find.text('可用 · 19 ms'));
+      expect(find.text('可用 · 19 ms'), findsOneWidget);
+      expect(tester.getCenter(test).dy, closeTo(before, 1));
+      expect(tester.widget<Checkbox>(selected).value, isTrue);
+
+      tester.view.physicalSize = const Size(420, 840);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byType(AckwrapMobileChevron).last);
+      await tester.ensureVisible(test);
+      await tester.pumpAndSettle();
+      final narrowBefore = tester.getCenter(test).dy;
+      fixture.latency = 42;
+      await tester.tap(test);
+      await _wait(tester, find.text('可用 · 42 ms'));
+      expect(tester.getCenter(test).dy, closeTo(narrowBefore, 1));
+      expect(tester.widget<Checkbox>(selected).value, isTrue);
+    });
+  });
+
   testWidgets(
     'SSH host table keeps details on one line and adapts to narrow windows',
     (tester) async {
@@ -1353,6 +1389,7 @@ class _Fixture {
         for (final other in extraHosts) _viewHost(other),
         if (host != null) _viewHost(),
       ],
+      ('GET', '$sshPath/hosts/4') => _viewHost(),
       ('POST', '$sshPath/hosts') ||
       ('PUT', '$sshPath/hosts/4') => _saveHost(body),
       ('POST', '$sshPath/hosts/share') => _shareHosts(body),

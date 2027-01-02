@@ -73,22 +73,22 @@ public final class AckwrapVpnService extends VpnService {
 
     private static final class ParsedLink {
         final String interfaceName;
-        volatile int interfaceIndex;
         final List<String> addresses;
         final List<String> dns;
         final List<String> gateways;
+        final IpPrefix nat64Prefix;
 
         ParsedLink(
                 String interfaceName,
-                int interfaceIndex,
                 List<String> addresses,
                 List<String> dns,
-                List<String> gateways) {
+                List<String> gateways,
+                IpPrefix nat64Prefix) {
             this.interfaceName = interfaceName;
-            this.interfaceIndex = interfaceIndex;
             this.addresses = addresses;
             this.dns = dns;
             this.gateways = gateways;
+            this.nat64Prefix = nat64Prefix;
         }
     }
 
@@ -104,6 +104,7 @@ public final class AckwrapVpnService extends VpnService {
     private final ConcurrentHashMap<Network, PhysicalNetworkEntry> physicalNetworks = new ConcurrentHashMap<>();
     private final AtomicBoolean underlyingRefreshPending = new AtomicBoolean(false);
     private final Runnable retryRegistration = this::registerNetworkCallbacks;
+    private final Runnable notifyNetworkChange = this::networkChanged;
     private int registrationDelayMs = 1000;
     private volatile boolean destroyed;
     private final Runnable applyNetworkChange = () -> WORK.execute(() -> {
@@ -114,7 +115,7 @@ public final class AckwrapVpnService extends VpnService {
     private String endpoint;
     private String token;
     private String message = "Starting local management";
-    private boolean backendStarted;
+    private volatile boolean backendStarted;
     private boolean autoConnectHandled;
     private volatile boolean enabled;
     private volatile boolean disconnecting;
@@ -134,6 +135,7 @@ public final class AckwrapVpnService extends VpnService {
     private CompletableFuture<Boolean> installResult;
 
     private native String startBackend(String path);
+    private native void networkChanged();
     private native String connectVPN();
     private native boolean meshResumePending();
     private native String disconnectVPN();
@@ -186,6 +188,7 @@ public final class AckwrapVpnService extends VpnService {
     @Override public void onDestroy() {
         destroyed = true;
         main.removeCallbacks(retryRegistration);
+        main.removeCallbacks(notifyNetworkChange);
         main.removeCallbacks(applyNetworkChange);
         if (installResult != null) installResult.complete(false);
         listener = null;
@@ -212,6 +215,14 @@ public final class AckwrapVpnService extends VpnService {
             main.postDelayed(retryRegistration, registrationDelayMs);
             registrationDelayMs = Math.min(registrationDelayMs * 2, 30000);
         }
+    }
+
+    private static NetworkRequest physicalInternetRequest() {
+        return new NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build();
     }
 
     private void registerDefaultCallback(ConnectivityManager manager) {
@@ -246,7 +257,13 @@ public final class AckwrapVpnService extends VpnService {
             }
         };
         try {
-            manager.registerDefaultNetworkCallback(defaultCb, main);
+            // As in SFA's DefaultNetworkListener, the app's default can be
+            // our own VPN. Ask Android for the best non-VPN network instead.
+            if (Build.VERSION.SDK_INT >= 31) {
+                manager.registerBestMatchingNetworkCallback(physicalInternetRequest(), defaultCb, main);
+            } else {
+                manager.requestNetwork(physicalInternetRequest(), defaultCb, main);
+            }
             defaultNetworkCallback = defaultCb;
         } catch (RuntimeException e) {
             Log.w(TAG, "Could not register default network callback", e);
@@ -304,13 +321,9 @@ public final class AckwrapVpnService extends VpnService {
             }
         };
         try {
-            NetworkRequest request = new NetworkRequest.Builder()
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                    .build();
             // Serialize the initial seed with these callbacks. On retry replace
             // stale data from before registration with the current networks.
-            manager.registerNetworkCallback(request, physicalCb, main);
+            manager.registerNetworkCallback(physicalInternetRequest(), physicalCb, main);
             physicalNetworkCallback = physicalCb;
             physicalNetworks.clear();
             seedInitialActiveNetwork(manager);
@@ -328,7 +341,7 @@ public final class AckwrapVpnService extends VpnService {
             // Check physical capability BEFORE touching getLinkProperties so we
             // never fetch a large VPN LinkProperties parcel over Binder.
             if (!isPhysicalInternet(caps)) return;
-            defaultPhysicalNetwork = active;
+            if (defaultPhysicalNetwork == null) defaultPhysicalNetwork = active;
             PhysicalNetworkEntry entry = physicalNetworks.computeIfAbsent(active, k -> new PhysicalNetworkEntry());
             entry.caps = caps;
             LinkProperties link = manager.getLinkProperties(active);
@@ -364,6 +377,11 @@ public final class AckwrapVpnService extends VpnService {
     }
 
     private void scheduleUnderlyingRefresh() {
+        // The core starts before the tunnel opens. Wake it independently of
+        // setUnderlyingNetworks and the single worker running connectVPN.
+        if (!destroyed && backendStarted && !main.hasCallbacks(notifyNetworkChange)) {
+            main.postDelayed(notifyNetworkChange, 100);
+        }
         scheduleUnderlyingRefresh(300);
     }
 
@@ -388,7 +406,6 @@ public final class AckwrapVpnService extends VpnService {
     private static ParsedLink parseLinkProperties(LinkProperties link) {
         String ifaceName = link.getInterfaceName();
         if (ifaceName == null || ifaceName.isEmpty()) return null;
-        int ifaceIndex = resolveInterfaceIndex(ifaceName);
         ArrayList<String> addresses = new ArrayList<>();
         for (LinkAddress addr : link.getLinkAddresses()) {
             if (addr != null && addr.getAddress() != null) {
@@ -409,10 +426,10 @@ public final class AckwrapVpnService extends VpnService {
         }
         return new ParsedLink(
                 ifaceName,
-                ifaceIndex,
                 Collections.unmodifiableList(addresses),
                 Collections.unmodifiableList(dns),
-                Collections.unmodifiableList(gateways));
+                Collections.unmodifiableList(gateways),
+                Build.VERSION.SDK_INT >= 30 ? link.getNat64Prefix() : null);
     }
 
     private static boolean isPhysicalInternet(NetworkCapabilities caps) {
@@ -428,10 +445,6 @@ public final class AckwrapVpnService extends VpnService {
 
     void removeObserver(Listener observer) {
         if (listener == observer) listener = null;
-    }
-
-    private String appShell() {
-        return getPackageName().endsWith(".flutter") ? "flutter" : "webview";
     }
 
     private boolean installApk(String path) {
@@ -920,16 +933,7 @@ public final class AckwrapVpnService extends VpnService {
                 PhysicalNetworkEntry entry = item.getValue();
                 NetworkCapabilities caps = entry.caps;
                 ParsedLink parsed = entry.parsed;
-                if (!isPhysicalInternet(caps) || parsed == null) continue;
-                int ifaceIndex = parsed.interfaceIndex;
-                if (ifaceIndex <= 0) {
-                    ifaceIndex = resolveInterfaceIndex(parsed.interfaceName);
-                    if (ifaceIndex <= 0) continue;
-                    parsed.interfaceIndex = ifaceIndex;
-                }
-                JSONArray addresses = new JSONArray(parsed.addresses);
-                JSONArray dns = new JSONArray(parsed.dns);
-                JSONArray gateways = new JSONArray(parsed.gateways);
+                if (!isPhysicalInternet(caps)) continue;
                 String transport = "other";
                 if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
                     transport = "ethernet";
@@ -939,12 +943,23 @@ public final class AckwrapVpnService extends VpnService {
                     transport = "cellular";
                 }
                 int priority = effectiveNetworkPriority(network, caps, trackedDefault);
-                networks.add(new JSONObject()
+                JSONObject snapshot = new JSONObject()
                         .put("priority", priority)
-                        .put("name", parsed.interfaceName).put("index", ifaceIndex)
-                        .put("addresses", addresses).put("dns", dns).put("gateways", gateways)
                         .put("transport", transport)
-                        .put("metered", !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)));
+                        .put("metered", !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
+                // Capabilities can precede LinkProperties and the kernel index.
+                // Let the Go monitor retry those networks, reserving [] for loss.
+                if (parsed != null) {
+                    snapshot.put("name", parsed.interfaceName)
+                            .put("index", resolveInterfaceIndex(parsed.interfaceName))
+                            .put("addresses", new JSONArray(parsed.addresses))
+                            .put("dns", new JSONArray(parsed.dns))
+                            .put("gateways", new JSONArray(parsed.gateways));
+                    if (parsed.nat64Prefix != null) {
+                        snapshot.put("nat64_prefix", parsed.nat64Prefix.toString());
+                    }
+                }
+                networks.add(snapshot);
             }
             networks.sort(Comparator.comparingInt(network -> network.optInt("priority")));
             return new JSONArray(networks).toString();

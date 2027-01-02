@@ -5,12 +5,13 @@ class SourceNodeTrace extends StatefulWidget {
     super.key,
     required this.name,
     required this.uid,
+    this.host = '',
     this.api,
     this.events,
     this.ready,
   });
 
-  final String name, uid;
+  final String name, uid, host;
   final NodeInspectionsApi? api;
   final Stream<RealtimeEvent>? events;
   final bool Function()? ready;
@@ -27,12 +28,12 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
   List<NodeGeoOption> _providers = const [];
   String _provider = NodeInspectionsApi.geoDisabled;
   String? _trace, _failure;
-  String _target = '';
+  NodeTracePhase? _terminal;
+  String _resolvedIp = '';
   int _duration = 0;
   bool _connected = false,
       _starting = false,
       _canceling = false,
-      _done = false,
       _reached = false;
 
   bool get _supported =>
@@ -64,7 +65,10 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
   void _disconnect() {
     if (!mounted) return;
     if (_trace case final id?) {
-      _end(strings.realTimeConnectionsHaveBeenDisconnected);
+      _end(
+        NodeTracePhase.failed,
+        strings.realTimeConnectionsHaveBeenDisconnected,
+      );
       unawaited(_cancelQuietly(id));
     }
     setState(() => _connected = false);
@@ -84,7 +88,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
     _idle = Timer(_maxSilence, () {
       if (!mounted || id != _trace) return;
       unawaited(_cancelQuietly(id));
-      _end(strings.backEndDoesNotReturnResults);
+      _end(NodeTracePhase.failed, strings.backEndDoesNotReturnResults);
     });
   }
 
@@ -98,9 +102,9 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
     setState(() {
       _trace = id;
       _hops.clear();
-      _target = '';
+      _resolvedIp = '';
       _duration = 0;
-      _done = false;
+      _terminal = null;
       _reached = false;
       _failure = null;
       _starting = true;
@@ -110,7 +114,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
       await widget.api!.startTrace(widget.uid, id, _provider);
       if (!mounted ||
           ModalRoute.of(context)?.isCurrent != true ||
-          (_trace != id && !_done)) {
+          (_trace != id && _terminal != NodeTracePhase.completed)) {
         // A close/disconnect can beat the start response. Cancel again once the
         // backend has acknowledged starting, even if the view is gone.
         await _cancelQuietly(id);
@@ -120,7 +124,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
     } catch (_) {
       if (mounted && _trace == id) {
         unawaited(_cancelQuietly(id));
-        _end(strings.unableToStartRouteTrackingCheck);
+        _end(NodeTracePhase.failed, strings.traceStartFailed);
       }
     }
   }
@@ -150,11 +154,11 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
     }
   }
 
-  void _end(String? message, {bool done = false}) {
+  void _end(NodeTracePhase phase, [String? message]) {
     _idle?.cancel();
     setState(() {
       _trace = null;
-      _done = done;
+      _terminal = phase;
       _starting = false;
       _canceling = false;
       _failure = message;
@@ -170,7 +174,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
     } else if (event.trace case final trace?
         when trace.id == _trace && trace.uid == widget.uid) {
       setState(() {
-        if (trace.targetIp.isNotEmpty) _target = trace.targetIp;
+        if (trace.targetIp.isNotEmpty) _resolvedIp = trace.targetIp;
         _duration = trace.duration;
         _reached = trace.reached;
         if (trace.hop case final hop?) _hops[hop.ttl] = hop;
@@ -180,11 +184,14 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
         case NodeTracePhase.hop:
           _watch(trace.id);
         case NodeTracePhase.completed:
-          _end(null, done: true);
-        case NodeTracePhase.failed:
-          _end(strings.backendTrackingFailedCheckNodeAddress);
         case NodeTracePhase.canceled:
-          _end(strings.trackCancelled);
+          _end(trace.phase);
+        case NodeTracePhase.failed:
+          _end(trace.phase, switch (trace.failure) {
+            NodeTraceFailure.icmpPermission => strings.traceIcmpPermission,
+            NodeTraceFailure.resolution => strings.traceResolutionFailed,
+            NodeTraceFailure.other || null => strings.traceUnknownFailure,
+          });
       }
     }
   }
@@ -195,22 +202,28 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
       ? strings.startingRouteTracking
       : _trace != null
       ? strings.gotItJumpsFollowing(_hops.length.toString())
-      : _done
+      : _terminal == NodeTracePhase.completed
       ? _reached
             ? strings.trackCompleteTargetReached
             : strings.trackCompleteTargetNotReached
+      : _terminal == NodeTracePhase.canceled
+      ? strings.trackCancelled
       : !_supported
       ? strings.currentConnectionNotAvailable
       : !_connected
       ? strings.connectingToRealTimeChannel
-      : _failure != null
-      ? strings.trackStopped
+      : _terminal == NodeTracePhase.failed
+      ? strings.traceFailed
       : strings.prepareToStartTracking;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final mobile = t.mobile || _hasTraceVpnScope(context);
+    final target = [
+      if (widget.host.isNotEmpty) widget.host,
+      if (_resolvedIp.isNotEmpty && _resolvedIp != widget.host) _resolvedIp,
+    ].join(' → ');
     final hops = _hops.values.toList()..sort((a, b) => a.ttl.compareTo(b.ttl));
     List<(String, Widget)> fields(NodeTraceHop hop, {bool compact = false}) {
       Widget cell(String value) {
@@ -219,19 +232,10 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
       }
 
       return [
-        (
-          'IP',
-          cell(
-            hop.ip.isEmpty
-                ? '*'
-                : hop.ip == _target
-                ? strings.targetAddressHidden
-                : hop.ip,
-          ),
-        ),
+        ('IP', cell(hop.ip.isEmpty ? '*' : hop.ip)),
         (strings.asnLine, _TraceLine(geo: hop.geo, compact: compact)),
         (strings.region, cell(hop.geo?.location ?? '')),
-        (strings.reverseDns, cell(hop.ip == _target ? '' : hop.hostname)),
+        (strings.reverseDns, cell(hop.hostname)),
         (
           'RTT',
           cell(hop.rtt == null ? '' : '${hop.rtt!.toStringAsFixed(2)} ms'),
@@ -239,95 +243,116 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
       ];
     }
 
-    return AckwrapDialog(
-      panelKey: const ValueKey('node-trace-dialog'),
-      width: 1540,
-      focusClose: true,
-      reserveScrollbarSpace: true,
-      title: AckwrapFlagText(
-        strings.routeTracking2(widget.name.toString()),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      content: Column(
+    final provider = AckwrapSelect<String>(
+      fieldKey: const ValueKey('node-trace-provider'),
+      label: strings.geoApi,
+      showLabel: false,
+      contentPadding: mobile ? _MobileGeoControls.fieldPadding : null,
+      value: _provider,
+      items: [
+        DropdownMenuItem(
+          value: NodeInspectionsApi.geoDisabled,
+          child: Text(strings.closeGeoQuery),
+        ),
+        for (final p in _providers)
+          DropdownMenuItem(
+            value: p.key,
+            child: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: _trace != null || _providers.isEmpty
+          ? null
+          : (key) {
+              if (key != null) setState(() => _provider = key);
+            },
+    );
+    final action = _trace != null
+        ? AckwrapActionButton(
+            usePlatformIcon: true,
+            label: strings.stopTracing,
+            onPressed: _starting || _canceling ? null : _stop,
+          )
+        : AckwrapActionButton(
+            usePlatformIcon: true,
+            label: _terminal != null ? strings.retrace : strings.startTracking,
+            icon: Icons.refresh,
+            onPressed: _connected && _supported ? _start : null,
+          );
+    return _panel(
+      mobile,
+      Column(
         spacing: 12,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _InspectionTiles([
-            (strings.objective, strings.hidden),
-            (strings.agreement, 'ICMP'),
-            (
-              strings.status,
-              _trace != null
-                  ? strings.tracking
-                  : _done
-                  ? strings.completed
-                  : '—',
-            ),
-            (strings.time2, _duration > 0 ? '$_duration ms' : '--'),
-          ], columns: 4),
-          _InspectionBox(
-            child: OverflowBar(
-              spacing: 8,
-              overflowSpacing: 8,
-              alignment: MainAxisAlignment.spaceBetween,
+          if (mobile) ...[
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 3,
               children: [
-                Text(_status),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
                   children: [
-                    Text(strings.geoApi),
-                    SizedBox(
-                      width: 151,
-                      child: AckwrapSelect<String>(
-                        fieldKey: const ValueKey('node-trace-provider'),
-                        label: strings.geoApi,
-                        showLabel: false,
-                        value: _provider,
-                        items: [
-                          DropdownMenuItem(
-                            value: NodeInspectionsApi.geoDisabled,
-                            child: Text(strings.closeGeoQuery),
-                          ),
-                          for (final p in _providers)
-                            DropdownMenuItem(
-                              value: p.key,
-                              child: Text(
-                                p.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: _trace != null || _providers.isEmpty
-                            ? null
-                            : (key) {
-                                if (key != null) {
-                                  setState(() => _provider = key);
-                                }
-                              },
-                      ),
+                    Text(
+                      _status,
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
-                    if (_trace != null)
-                      _InspectionButton(
-                        strings.stopTracing,
-                        onPressed: _starting || _canceling ? null : _stop,
-                      )
-                    else
-                      _InspectionButton(
-                        _done || _failure != null
-                            ? strings.retrace
-                            : strings.startTracking,
-                        icon: Icons.refresh,
-                        onPressed: _connected && _supported ? _start : null,
+                    if (_duration > 0)
+                      Text(
+                        '$_duration ms',
+                        semanticsLabel: '${strings.time2} $_duration ms',
+                        style: TextStyle(
+                          color: t.secondary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                   ],
                 ),
+                Text(
+                  target.isEmpty ? 'ICMP' : 'ICMP · $target',
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: t.secondary),
+                ),
               ],
             ),
-          ),
+            _MobileGeoControls(provider, action),
+          ] else ...[
+            _InspectionTiles([
+              (strings.objective, target),
+              (strings.agreement, 'ICMP'),
+              (
+                strings.status,
+                switch (_terminal) {
+                  NodeTracePhase.completed => strings.completed,
+                  NodeTracePhase.failed => strings.toastFailure,
+                  NodeTracePhase.canceled => strings.traceCanceledLabel,
+                  _ => _trace != null ? strings.tracking : '—',
+                },
+              ),
+              (strings.time2, _duration > 0 ? '$_duration ms' : '--'),
+            ], columns: 4),
+            _InspectionBox(
+              child: OverflowBar(
+                spacing: 8,
+                overflowSpacing: 8,
+                alignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(_status),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(strings.geoApi),
+                      SizedBox(width: 151, child: provider),
+                      action,
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (_failure case final failure?)
             AckwrapNotice(message: failure, isError: true),
           if (mobile || MediaQuery.sizeOf(context).width < 640)
@@ -337,22 +362,22 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                 borderRadius: BorderRadius.circular(t.radiusMedium),
               ),
               child: AckwrapMobileTable(
-                columns: const [
-                  AckwrapMobileColumn(
+                columns: [
+                  const AckwrapMobileColumn(
                     '#',
                     width: 32,
                     align: TextAlign.center,
                     cellAlignment: Alignment.center,
                     scaleWidth: false,
                   ),
-                  AckwrapMobileColumn('IP'),
+                  const AckwrapMobileColumn('IP'),
                   AckwrapMobileColumn(
                     'RTT',
-                    width: 58,
+                    width: mobile ? 72 : 58,
                     align: TextAlign.end,
                     cellAlignment: AlignmentDirectional.centerEnd,
                   ),
-                  AckwrapMobileColumn(
+                  const AckwrapMobileColumn(
                     '',
                     width: 28,
                     cellAlignment: Alignment.center,
@@ -362,18 +387,14 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                 ],
                 rowCount: hops.length,
                 rowKey: (index) => ValueKey(hops[index].ttl),
-                empty: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 28),
-                  child: Center(child: Text(strings.thereSNoTrace)),
+                empty: AckwrapEmptyState.table(
+                  message: strings.thereSNoTrace,
+                  verticalPadding: 28,
+                  center: true,
                 ),
                 cells: (_, index, scope) {
                   final hop = hops[index];
-                  final isTarget = hop.ip.isNotEmpty && hop.ip == _target;
-                  final ipText = hop.ip.isEmpty
-                      ? '*'
-                      : isTarget
-                      ? strings.targetAddressHidden
-                      : hop.ip;
+                  final ipText = hop.ip.isEmpty ? '*' : hop.ip;
                   final location = hop.geo?.location ?? '';
                   final asn = hop.geo?.asn ?? '';
                   final whois = hop.geo?.whois ?? '';
@@ -388,7 +409,21 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                   ].join(' · ');
                   final subtitle = geoSummary.isNotEmpty
                       ? geoSummary
-                      : (isTarget ? '' : hop.hostname);
+                      : hop.hostname;
+                  final latency = Text(
+                    hop.rtt == null
+                        ? '--'
+                        : '${hop.rtt!.toStringAsFixed(1)} ms',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: hop.rtt == null ? t.tertiary : t.text,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  );
                   return [
                     Text(
                       '${hop.ttl}',
@@ -400,23 +435,13 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                     ),
                     AckwrapMobileTitleCell(
                       title: ipText,
-                      monospaceTitle: hop.ip.isNotEmpty && !isTarget,
+                      monospaceTitle: hop.ip.isNotEmpty,
                       subtitle: subtitle.isEmpty ? null : subtitle,
                     ),
-                    Text(
-                      hop.rtt == null
-                          ? '--'
-                          : '${hop.rtt!.toStringAsFixed(1)} ms',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: hop.rtt == null ? t.tertiary : t.text,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
+                    if (mobile)
+                      FittedBox(fit: BoxFit.scaleDown, child: latency)
+                    else
+                      latency,
                     AckwrapMobileChevron(
                       expanded: scope.expanded,
                       onTap: scope.toggleExpanded,
@@ -476,9 +501,10 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                     ],
                     actions: const [],
                   ),
-                  empty: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 40),
-                    child: Center(child: Text(strings.thereSNoTrace)),
+                  empty: AckwrapEmptyState.table(
+                    message: strings.thereSNoTrace,
+                    verticalPadding: 40,
+                    center: true,
                   ),
                 ),
               ),
@@ -490,6 +516,30 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _panel(bool mobile, Widget content) {
+    const panelKey = ValueKey('node-trace-dialog');
+    final title = strings.routeTracking2(widget.name);
+    if (mobile) {
+      return _MobileInspection(
+        panelKey: panelKey,
+        title: title,
+        child: content,
+      );
+    }
+    return AckwrapDialog(
+      panelKey: panelKey,
+      width: 1540,
+      focusClose: true,
+      reserveScrollbarSpace: true,
+      title: AckwrapFlagText(
+        title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      content: content,
     );
   }
 }

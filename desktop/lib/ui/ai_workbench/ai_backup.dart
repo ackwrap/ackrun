@@ -479,7 +479,7 @@ class _AiBackupDialogState extends State<_AiBackupDialog> {
                 if (_export) ...[
                   Text(strings.aiBackupDescription),
                   if (_manifest != null) _exportParts(),
-                  _aiSwitch(
+                  ackwrapSwitch(
                     context,
                     key: const ValueKey('ai-backup-private'),
                     title: Text(strings.aiBackupPrivate),

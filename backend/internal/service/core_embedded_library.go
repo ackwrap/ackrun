@@ -66,8 +66,12 @@ func decodeEmbeddedOptions(ctx context.Context, data []byte) (context.Context, o
 	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
 		inbounds = desktopTUNRegistry{inbounds}
 	}
+	dnsTransports := include.DNSTransportRegistry()
+	if mobileOS() {
+		dns.RegisterTransport(dnsTransports, C.DNSTypeUDP, newPacketTunnelUDP)
+	}
 	ctx = box.Context(ctx, inbounds, outbounds, include.EndpointRegistry(),
-		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
+		dnsTransports, include.ServiceRegistry(), include.CertificateProviderRegistry())
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, data)
 	if err == nil && options.Experimental != nil && options.Experimental.ClashAPI != nil {
 		// Older saved configurations can still reference the retired UI. Do
@@ -78,6 +82,23 @@ func decodeEmbeddedOptions(ctx context.Context, data []byte) (context.Context, o
 		clash.ExternalUIDownloadDetour = ""
 	}
 	return ctx, options, err
+}
+
+// Match libbox's extension pressure monitor, but don't tear down active
+// connections when reclaiming memory. Respect an explicitly configured service.
+func (platform *mobilePlatform) configurePacketTunnelMemory(options *option.Options) {
+	if !platform.hasPacketTunnelPath() {
+		return
+	}
+	for _, svc := range options.Services {
+		if svc.Type == C.TypeOOMKiller {
+			return
+		}
+	}
+	options.Services = append(options.Services, option.Service{
+		Type:    C.TypeOOMKiller,
+		Options: &option.OOMKillerServiceOptions{KillerDisabled: true},
+	})
 }
 
 func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level, line string)) (EmbeddedCoreInstance, error) {
@@ -108,14 +129,8 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		}
 		platform = newMobilePlatform(lib.mobileVPN, lib.mobileSession)
 		ctx = singservice.ContextWith[adapter.PlatformInterface](ctx, platform)
-		if options.Route == nil {
-			options.Route = new(option.RouteOptions)
-		}
-		if platform.UsePlatformAutoDetectInterfaceControl() {
-			options.Route.AutoDetectInterface = true
-		} else if runtime.GOOS == "ios" {
-			options.Route.AutoDetectInterface = false
-		}
+		platform.configureRoute(&options)
+		platform.configurePacketTunnelMemory(&options)
 	}
 	if options.Route != nil {
 		legacy := hasLegacyManagedRuleSets(options.Route)

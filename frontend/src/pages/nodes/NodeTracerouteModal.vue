@@ -63,8 +63,29 @@ function handleRealtime(event: WSEvent) {
   } else if (data.status === "completed") {
     phase.value = "completed";
   } else if (data.status === "failed") {
-    error.value = data.error || translate("路由追踪失败");
     phase.value = "failed";
+    const message = data.error || "";
+    if (
+      /^open ICMP socket:.*(operation not permitted|permission denied|access permissions|访问权限)/i.test(
+        message,
+      )
+    ) {
+      error.value = translate("系统拒绝了 ICMP 请求，无法进行路由追踪。");
+      // The server may run on a different OS than the browser.
+      void api
+        .getRuntime()
+        .then(({ platform }) => {
+          if (platform === "windows" && traceID.value === data.trace_id)
+            error.value = translate(
+              "Windows 拒绝了 ICMP 请求。请以管理员身份运行 Ackwrap 服务后重试。",
+            );
+        })
+        .catch(() => undefined);
+    } else if (/^(resolve trace target|AliDNS DoH returned)/i.test(message)) {
+      error.value = translate("无法解析节点地址，路由追踪失败。");
+    } else {
+      error.value = message || translate("路由追踪失败");
+    }
   } else if (data.status === "canceled" && props.node) {
     error.value = translate("路由追踪已取消");
     phase.value = "failed";
@@ -248,7 +269,7 @@ onBeforeUnmount(cancelActive);
               translate('协议'),
               result.ip_version
                 ? `${result.protocol} / IPv${result.ip_version}`
-                : translate('{0} / 解析中', result.protocol),
+                : result.protocol,
             ],
             [translate('状态'), phaseLabel],
             [
@@ -318,13 +339,6 @@ onBeforeUnmount(cancelActive);
         class="mb-3 rounded-[var(--radius-lg)] border border-[var(--color-error)]/35 bg-[var(--color-error)]/10 p-3"
       >
         <p class="font-medium text-[var(--color-error)]">{{ error }}</p>
-        <p class="mt-1 text-xs text-[var(--text-secondary)]">
-          {{
-            translate(
-              "ICMP 原始套接字在 Windows 上通常需要以管理员权限运行 Ackwrap。",
-            )
-          }}
-        </p>
       </div>
 
       <div class="aw-data-table-wrap aw-mobile-table-wrap max-h-[58vh]">
@@ -356,11 +370,13 @@ onBeforeUnmount(cancelActive);
                 class="py-12 text-center text-[var(--text-secondary)]"
               >
                 {{
-                  !connected
-                    ? translate("正在连接 WebSocket...")
-                    : phase === "waiting"
-                      ? translate("选择 Geo API 后开始追踪")
-                      : translate("等待第一跳结果...")
+                  phase === "failed" || phase === "completed"
+                    ? translate("没有追踪结果")
+                    : !connected
+                      ? translate("正在连接 WebSocket...")
+                      : phase === "waiting"
+                        ? translate("选择 Geo API 后开始追踪")
+                        : translate("等待第一跳结果...")
                 }}
               </td>
             </tr>

@@ -240,8 +240,7 @@ extension _Library on _AiWorkbenchPageState {
             TextField(
               key: const ValueKey('ai-provider-search'),
               onChanged: (v) => _updateState(() => _providerSearch = v),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search_rounded),
+              decoration: ackwrapSearchDecoration(
                 hintText: strings.aiProviderSearch,
               ),
             ),

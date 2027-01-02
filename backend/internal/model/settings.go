@@ -138,23 +138,12 @@ type DNSSettingsResponse struct {
 
 // ExperimentalSettings 实验性功能设置
 type ExperimentalSettings struct {
-	ClashAPIEnabled      bool   `json:"clash_api_enabled"`
-	ClashAPIPort         string `json:"clash_api_port"`
-	ClashAPISecret       string `json:"clash_api_secret,omitempty"`
-	CacheFileEnabled     bool   `json:"cache_file_enabled"`
-	CacheFileStoreFakeIP bool   `json:"cache_file_store_fakeip"`
-	CacheFileStoreDNS    bool   `json:"cache_file_store_dns"`
+	CacheFileEnabled     bool `json:"cache_file_enabled"`
+	CacheFileStoreFakeIP bool `json:"cache_file_store_fakeip"`
+	CacheFileStoreDNS    bool `json:"cache_file_store_dns"`
 }
 
-// ExperimentalSettingsResponse 实验性功能设置响应
-type ExperimentalSettingsResponse struct {
-	ClashAPIEnabled      bool   `json:"clash_api_enabled"`
-	ClashAPIPort         string `json:"clash_api_port"`
-	ClashAPISecret       string `json:"clash_api_secret,omitempty"`
-	CacheFileEnabled     bool   `json:"cache_file_enabled"`
-	CacheFileStoreFakeIP bool   `json:"cache_file_store_fakeip"`
-	CacheFileStoreDNS    bool   `json:"cache_file_store_dns"`
-}
+type ExperimentalSettingsResponse = ExperimentalSettings
 
 type NodeFilter struct {
 	ID        int64  `json:"id"`

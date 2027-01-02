@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"runtime"
 
 	"github.com/ackwrap/ackrun/internal/model"
 	box "github.com/sagernet/sing-box"
@@ -85,14 +84,7 @@ func (svc *SingboxService) ProbeNodeExitIP(ctx context.Context, node model.Node,
 func (svc *SingboxService) configureMobileProbeOptions(ctx context.Context, options option.Options) (context.Context, option.Options) {
 	platform := newMobilePlatform(svc.mobileVPN, svc.mobileSession)
 	ctx = singservice.ContextWith[adapter.PlatformInterface](ctx, platform)
-	if options.Route == nil {
-		options.Route = new(option.RouteOptions)
-	}
-	if platform.UsePlatformAutoDetectInterfaceControl() {
-		options.Route.AutoDetectInterface = true
-	} else if runtime.GOOS == "ios" {
-		options.Route.AutoDetectInterface = false
-	}
+	platform.configureRoute(&options)
 	return ctx, options
 }
 

@@ -1,9 +1,14 @@
 part of 'routing_page.dart';
 
 class _GeoScheduleDialog extends StatefulWidget {
-  const _GeoScheduleDialog({required this.asset, required this.save});
+  const _GeoScheduleDialog({
+    required this.asset,
+    required this.save,
+    required this.both,
+  });
   final DesktopGeoAsset asset;
-  final Future<String?> Function(GeoUpdateSchedule) save;
+  final bool both;
+  final Future<String?> Function(GeoUpdateSchedule, bool?, bool?) save;
 
   @override
   State<_GeoScheduleDialog> createState() => _GeoScheduleDialogState();
@@ -14,6 +19,8 @@ class _GeoScheduleDialogState extends State<_GeoScheduleDialog> {
   GeoUpdateSchedule get _original => widget.asset.schedule!;
   late String _mode = _original.mode;
   late bool _proxy = _original.useProxy;
+  late bool? _catchUp = widget.asset.catchUp;
+  late bool? _syncRules = widget.asset.syncRules;
   late final _time = TextEditingController(
     text: _original.time.isEmpty ? '03:30:00' : _original.time,
   );
@@ -41,7 +48,7 @@ class _GeoScheduleDialogState extends State<_GeoScheduleDialog> {
       _saving = true;
       _error = null;
     });
-    final error = await widget.save(draft);
+    final error = await widget.save(draft, _catchUp, _syncRules);
     if (!mounted) return;
     if (error == null) {
       Navigator.of(context).pop(true);
@@ -58,7 +65,11 @@ class _GeoScheduleDialogState extends State<_GeoScheduleDialog> {
     canPop: !_saving,
     child: AckwrapDialog(
       panelKey: const ValueKey('geo-schedule-dialog'),
-      title: Text(strings.autoupdate2(widget.asset.name.toString())),
+      title: Text(
+        widget.both
+            ? strings.geoBoth
+            : strings.autoupdate2(widget.asset.name.toString()),
+      ),
       width: 576,
       closable: !_saving,
       focusClose: true,
@@ -117,17 +128,35 @@ class _GeoScheduleDialogState extends State<_GeoScheduleDialog> {
                 ),
               ],
             ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: AckwrapCheckbox(
-                label: strings.downloadProxy,
+            if (widget.both) Text(strings.geoPlanBoth),
+            if (_syncRules != null)
+              AckwrapCheckbox(
+                label: strings.geoRefreshTags,
                 inline: true,
-                value: _proxy,
+                value: _syncRules!,
                 onChanged: _saving
                     ? null
-                    : (value) => setState(() => _proxy = value),
+                    : (v) => setState(() => _syncRules = v),
               ),
-            ),
+            if (_catchUp != null)
+              AckwrapCheckbox(
+                label: strings.geoCatchUp,
+                inline: true,
+                value: _catchUp!,
+                onChanged: _saving ? null : (v) => setState(() => _catchUp = v),
+              ),
+            if (!widget.both)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: AckwrapCheckbox(
+                  label: strings.downloadProxy,
+                  inline: true,
+                  value: _proxy,
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _proxy = value),
+                ),
+              ),
             if (_error case final error?)
               AckwrapNotice(message: error, isError: true),
           ],

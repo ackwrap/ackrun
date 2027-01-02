@@ -20,15 +20,10 @@ import (
 )
 
 type stubMobileUpdater struct {
-	shell     string
 	installed string
 	calls     int
 	err       error
 	onInstall func()
-}
-
-func (u *stubMobileUpdater) MobileAppShell() string {
-	return u.shell
 }
 
 func (u *stubMobileUpdater) InstallMobilePackage(path string) error {
@@ -78,7 +73,7 @@ func TestAndroidUpdateShutdown(t *testing.T) {
 			defer server.Close()
 			unblock := sync.OnceFunc(func() { close(release) })
 			defer unblock()
-			updater := &stubMobileUpdater{shell: "webview", onInstall: func() {
+			updater := &stubMobileUpdater{onInstall: func() {
 				if phase == "installer" {
 					close(started)
 					<-release
@@ -130,7 +125,6 @@ func TestAndroidUpdatePackageCandidatesAndMatching(t *testing.T) {
 		name      string
 		goos      string
 		goarch    string
-		shell     string
 		assets    []appReleaseAsset
 		wantAsset string
 		wantCan   bool
@@ -139,7 +133,6 @@ func TestAndroidUpdatePackageCandidatesAndMatching(t *testing.T) {
 			name:   "flutter arm64 matches beta APK",
 			goos:   "android",
 			goarch: "arm64",
-			shell:  "flutter",
 			assets: []appReleaseAsset{{
 				Name:        "ackwrap_1.6.0_android_flutter_arm64-v8a_beta.apk",
 				Size:        1024,
@@ -150,32 +143,42 @@ func TestAndroidUpdatePackageCandidatesAndMatching(t *testing.T) {
 			wantCan:   true,
 		},
 		{
-			name:   "webview amd64 prefers stable APK over beta",
+			name:   "flutter amd64 prefers stable APK over beta",
 			goos:   "android",
 			goarch: "amd64",
-			shell:  "webview",
 			assets: []appReleaseAsset{
 				{
-					Name:        "ackwrap_1.6.0_android_webview_x86_64_beta.apk",
+					Name:        "ackwrap_1.6.0_android_flutter_x86_64_beta.apk",
 					Size:        1024,
 					Digest:      digest,
-					DownloadURL: officialAppReleaseBase + "v1.6.0/ackwrap_1.6.0_android_webview_x86_64_beta.apk",
+					DownloadURL: officialAppReleaseBase + "v1.6.0/ackwrap_1.6.0_android_flutter_x86_64_beta.apk",
 				},
 				{
-					Name:        "ackwrap_1.6.0_android_webview_x86_64.apk",
+					Name:        "ackwrap_1.6.0_android_flutter_x86_64.apk",
 					Size:        2048,
 					Digest:      digest,
-					DownloadURL: officialAppReleaseBase + "v1.6.0/ackwrap_1.6.0_android_webview_x86_64.apk",
+					DownloadURL: officialAppReleaseBase + "v1.6.0/ackwrap_1.6.0_android_flutter_x86_64.apk",
 				},
 			},
-			wantAsset: "ackwrap_1.6.0_android_webview_x86_64.apk",
+			wantAsset: "ackwrap_1.6.0_android_flutter_x86_64.apk",
 			wantCan:   true,
+		},
+		{
+			name:   "ignores packages for the retired Android app",
+			goos:   "android",
+			goarch: "arm64",
+			assets: []appReleaseAsset{{
+				Name:        "ackwrap_1.6.0_android_webview_arm64-v8a.apk",
+				Size:        1024,
+				Digest:      digest,
+				DownloadURL: officialAppReleaseBase + "v1.6.0/ackwrap_1.6.0_android_webview_arm64-v8a.apk",
+			}},
+			wantAsset: "ackwrap_1.6.0_android_flutter_arm64-v8a.apk",
 		},
 		{
 			name:   "rejects untrusted download URL",
 			goos:   "android",
 			goarch: "arm64",
-			shell:  "flutter",
 			assets: []appReleaseAsset{{
 				Name:        "ackwrap_1.6.0_android_flutter_arm64-v8a_beta.apk",
 				Size:        1024,
@@ -189,7 +192,6 @@ func TestAndroidUpdatePackageCandidatesAndMatching(t *testing.T) {
 			name:    "unsupported 32-bit arm arch",
 			goos:    "android",
 			goarch:  "arm",
-			shell:   "flutter",
 			assets:  nil,
 			wantCan: false,
 		},
@@ -197,7 +199,6 @@ func TestAndroidUpdatePackageCandidatesAndMatching(t *testing.T) {
 			name:    "iOS remains manual update even if updater stubbed",
 			goos:    "ios",
 			goarch:  "arm64",
-			shell:   "flutter",
 			assets:  nil,
 			wantCan: false,
 		},
@@ -208,7 +209,7 @@ func TestAndroidUpdatePackageCandidatesAndMatching(t *testing.T) {
 			svc := AppUpdateService{
 				goos:          tc.goos,
 				goarch:        tc.goarch,
-				mobileUpdater: &stubMobileUpdater{shell: tc.shell},
+				mobileUpdater: &stubMobileUpdater{},
 			}
 			status := &model.AppUpdateStatus{}
 			svc.addDesktopPackage(status, &appRelease{Version: version, Assets: tc.assets})
@@ -235,7 +236,7 @@ func TestAndroidUpdateStagesVerifiedAPKReusesCacheAndReleasesLock(t *testing.T) 
 
 	t.Run("rejects checksum mismatch before launching installer", func(t *testing.T) {
 		dir := t.TempDir()
-		updater := &stubMobileUpdater{shell: "flutter"}
+		updater := &stubMobileUpdater{}
 		svc := AppUpdateService{
 			goos:          "android",
 			goarch:        "amd64",
@@ -278,7 +279,7 @@ func TestAndroidUpdateStagesVerifiedAPKReusesCacheAndReleasesLock(t *testing.T) 
 			t.Fatalf("write stale apk: %v", err)
 		}
 
-		updater := &stubMobileUpdater{shell: "flutter"}
+		updater := &stubMobileUpdater{}
 		svc := AppUpdateService{
 			goos:          "android",
 			goarch:        "amd64",

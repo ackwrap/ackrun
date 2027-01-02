@@ -227,6 +227,81 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'mobile rules align short actions and open a shared action sheet',
+    (tester) async {
+      _setSize(tester, const Size(390, 720));
+      final backend = _TestBackend([
+        {..._rule(1, 'Ad block', systemKey: 'ad_block'), 'outbound': 'block'},
+        {
+          ..._rule(2, 'Sample policy', type: 'geosite', values: ['example']),
+          'outbound': 'proxy',
+        },
+        {..._rule(3, 'Skip'), 'outbound': 'bypass'},
+        {..._rule(4, 'Stop'), 'outbound': 'reject'},
+        for (var i = 5; i <= 18; i++) _rule(i, 'Sample $i'),
+      ]);
+      await tester.pumpWidget(
+        _host(backend.api, dark: true, density: AckwrapDensity.mobile),
+      );
+      await tester.pumpAndSettle();
+      Finder inTable(String text) =>
+          find.descendant(of: _key('routing-table'), matching: find.text(text));
+      for (final label in ['阻断', '策略', '绕过', '拒绝']) {
+        expect(
+          tester.getCenter(inTable(label)).dx,
+          closeTo(tester.getCenter(inTable('动作')).dx, 1),
+        );
+      }
+      expect(
+        tester.getCenter(_key('routing-toggle:2')).dx,
+        closeTo(tester.getCenter(inTable('状态')).dx, 1),
+      );
+      expect(inTable('直连'), findsWidgets);
+      for (final label in ['#2', '系统默认', 'GeoSite', 'example', '策略 proxy']) {
+        expect(inTable(label), findsNothing);
+      }
+      expect(_key('routing-order:2'), findsOneWidget);
+      expect(_key('routing-order:1'), findsNothing);
+      await _tap(tester, inTable('广告拦截'));
+      expect(find.textContaining('系统默认'), findsOneWidget);
+      expect(_key('routing-delete:1'), findsNothing);
+      await _tap(tester, find.byType(CloseButton));
+
+      final row = _key('routing-rule:2');
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      final before = tester.getRect(row);
+      await tester.tap(inTable('Sample policy'));
+      await tester.pumpAndSettle();
+      expect(_key('routing-action-sheet'), findsOneWidget);
+      expect(find.textContaining('#2 · GeoSite'), findsOneWidget);
+      expect(find.text('example'), findsOneWidget);
+      for (final action in ['edit', 'edit-strategy', 'delete', 'details']) {
+        expect(_key('routing-$action:2'), findsOneWidget);
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(row), before);
+      await _tap(
+        tester,
+        find.descendant(
+          of: row,
+          matching: find.byIcon(Icons.chevron_right_rounded),
+        ),
+      );
+      await _tap(tester, _key('routing-delete:2'));
+      expect(_key('routing-action-sheet'), findsNothing);
+      expect(find.text('确认删除'), findsOneWidget);
+      await _tap(tester, find.text('取消'));
+      expect(backend.writes, isEmpty);
+      await _tap(tester, _key('routing-toggle:2'));
+      expect(backend.writes.single.path, ['rules', '2']);
+      expect(_key('routing-action-sheet'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('filters and shows protected details in a narrow dark window', (
     tester,
   ) async {
@@ -406,12 +481,82 @@ void main() {
   });
 
   for (final width in [420.0, 1280.0]) {
+    testWidgets('Geo category progress, failure and retry at $width', (
+      tester,
+    ) async {
+      _setSize(tester, Size(width, 900));
+      final backend = _TestBackend([
+        _rule(
+          1,
+          'Category test',
+          type: 'geosite',
+          values: ['example'],
+          enabled: false,
+        ),
+      ])..category = 'syncing';
+      await tester.pumpWidget(_host(backend.api, dark: width < 640));
+      await tester.pumpAndSettle();
+      final usage = _key('routing-geo-usage');
+      Finder inUsage(Finder item) => find.descendant(of: usage, matching: item);
+      expect(usage, findsNothing);
+      await _tap(tester, _key('routing-toggle:1'));
+      expect(find.textContaining('geosite-example · 37%'), findsOneWidget);
+      expect(inUsage(find.text('37%')), findsOneWidget);
+      expect(inUsage(find.text('已就绪 0/1')), findsOneWidget);
+      expect(inUsage(find.text('Category test')), findsOneWidget);
+      final list = tester.getRect(_key('routing-list-section'));
+      final panel = tester.getRect(usage);
+      expect(panel.left, list.left);
+      expect(panel.right, list.right);
+      expect(panel.top, greaterThan(list.bottom));
+      expect(
+        panel.bottom,
+        lessThan(tester.getRect(_key('routing-subscriptions-section')).top),
+      );
+      backend.category = 'failed';
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(inUsage(find.text('请求超时')), findsOneWidget);
+      expect(find.textContaining('geosite-example · 请求超时'), findsOneWidget);
+      await _tap(tester, inUsage(find.byTooltip('重试')));
+      expect(backend.category, 'ready');
+      expect(find.textContaining('Geo 已就绪'), findsOneWidget);
+      expect(inUsage(find.text('已就绪 1/1')), findsOneWidget);
+      backend.geoError = true;
+      await tester.pumpWidget(
+        _host(backend.api, dark: width < 640, refreshRevision: 1),
+      );
+      await tester.pumpAndSettle();
+      expect(inUsage(find.text('无法读取 Geo 进度')), findsOneWidget);
+      expect(inUsage(find.text('已就绪 1/1')), findsNothing);
+      backend.geoError = false;
+      await _tap(tester, inUsage(find.text('刷新状态')));
+      expect(inUsage(find.text('已就绪 1/1')), findsOneWidget);
+      await _tap(tester, _key('routing-geo-disclosure'));
+      expect(find.text('数据说明'), findsNothing);
+      expect(find.text('geosite-example'), findsOneWidget);
+      expect(inUsage(find.text('geosite-example')), findsOneWidget);
+      await _tap(tester, _key('routing-toggle:1'));
+      expect(usage, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
     testWidgets('Geo progress preserves card layout at $width', (tester) async {
       _setSize(tester, Size(width, 900));
       final backend = _TestBackend([]);
       await tester.pumpWidget(_host(backend.api));
       await tester.pumpAndSettle();
-      await _tap(tester, _key('routing-geo-disclosure'));
+      final header = _key('routing-geo-disclosure');
+      void checkArrow(IconData icon) {
+        final arrow = find.descendant(of: header, matching: find.byIcon(icon));
+        expect(
+          tester.getRect(arrow).right,
+          closeTo(tester.getRect(header).right, 1),
+        );
+      }
+
+      checkArrow(Icons.keyboard_arrow_down);
+      await _tap(tester, header);
+      checkArrow(Icons.keyboard_arrow_up);
       final card = _key('geo-asset:1');
       final before = tester.getRect(card);
       final below = _key('routing-list-section');
@@ -580,6 +725,8 @@ class _TestBackend {
   Object? readError, writeError, subscriptionError;
   Future<void>? writeBarrier;
   bool syncing = false;
+  bool geoError = false;
+  String? category;
   int reads = 0, subscriptionReads = 0, geoReads = 0;
 
   Future<Object?> _request(
@@ -589,6 +736,11 @@ class _TestBackend {
     Map<String, Object?>? body,
   }) async {
     expect(path.first, 'rules');
+    if (method == 'POST' && path.join('/') == 'rules/geo/2/sync') {
+      expect(query, {'tag': 'geosite-example'});
+      category = 'ready';
+      return {'success': true};
+    }
     expect(query, isNull);
     if (method == 'GET' && path.length == 1) {
       reads++;
@@ -602,6 +754,7 @@ class _TestBackend {
     }
     if (method == 'GET' && path.length == 2 && path.last == 'geo') {
       geoReads++;
+      if (geoError) throw StateError('fixture failure');
       return [
         for (final (id, name, type, available) in [
           (1, 'GeoIP', 'geoip', true),
@@ -613,6 +766,17 @@ class _TestBackend {
             'type': type,
             'available': available,
             'sync_status': syncing && id == 1 ? 'syncing' : 'idle',
+            if (id == 2 && category != null && rules.first['enabled'] == true)
+              'rule_sets': [
+                {
+                  'tag': 'geosite-example',
+                  'rule_ids': [1],
+                  'references': 1,
+                  'status': category,
+                  'progress': 37,
+                  'error': category == 'failed' ? 'timeout' : '',
+                },
+              ],
           },
       ];
     }
@@ -665,9 +829,10 @@ Widget _host(
   int refreshRevision = 0,
   bool dark = false,
   double textScale = 1,
+  AckwrapDensity density = AckwrapDensity.compact,
 }) => MaterialApp(
-  theme: ackwrapTheme(Brightness.light),
-  darkTheme: ackwrapTheme(Brightness.dark),
+  theme: ackwrapTheme(Brightness.light, density: density),
+  darkTheme: ackwrapTheme(Brightness.dark, density: density),
   themeMode: dark ? ThemeMode.dark : ThemeMode.light,
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(context)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ackwrap/acktier/pkg/client"
 	tun "github.com/sagernet/sing-tun"
+	"go4.org/netipx"
 
 	"github.com/ackwrap/ackrun/internal/acktier"
 )
@@ -350,6 +351,7 @@ func cloneTunnelSettings(in MobileTunnelSettings) MobileTunnelSettings {
 	return MobileTunnelSettings{
 		Addresses:       slices.Clone(in.Addresses),
 		Routes:          slices.Clone(in.Routes),
+		ExcludeRoutes:   slices.Clone(in.ExcludeRoutes),
 		DNS:             slices.Clone(in.DNS),
 		MTU:             in.MTU,
 		IncludePackages: slices.Clone(in.IncludePackages),
@@ -363,6 +365,7 @@ func tunnelSettingsEqual(a, b MobileTunnelSettings) bool {
 		a.SplitOnly == b.SplitOnly &&
 		slices.Equal(a.Addresses, b.Addresses) &&
 		slices.Equal(a.Routes, b.Routes) &&
+		slices.Equal(a.ExcludeRoutes, b.ExcludeRoutes) &&
 		slices.Equal(a.DNS, b.DNS) &&
 		slices.Equal(a.IncludePackages, b.IncludePackages) &&
 		slices.Equal(a.ExcludePackages, b.ExcludePackages)
@@ -426,6 +429,27 @@ func (s *mobileVPNSession) reconcileTunnelLocked(forceOpen bool) (int, error) {
 	desired, active := s.synthesizeTunnelSettingsLocked()
 	if !active {
 		return -1, s.closeHostTunnelLocked()
+	}
+	if len(desired.ExcludeRoutes) > 0 && s.acktierConfiguredLocked() {
+		// A mesh subnet can be inside a proxy bypass range. Keep the
+		// remainder excluded, and restore the original exclusions on detach.
+		var excluded netipx.IPSetBuilder
+		for _, prefix := range desired.ExcludeRoutes {
+			excluded.AddPrefix(prefix)
+		}
+		for _, prefix := range s.acktierRoutes {
+			excluded.RemovePrefix(prefix)
+		}
+		for _, host := range []netip.Prefix{s.acktierIPv4, s.acktierIPv6} {
+			if host.IsValid() {
+				excluded.RemovePrefix(host)
+			}
+		}
+		remainder, err := excluded.IPSet()
+		if err != nil {
+			return -1, err
+		}
+		desired.ExcludeRoutes = remainder.Prefixes()
 	}
 
 	if !forceOpen && s.open.Load() && s.hasActiveSettings && tunnelSettingsEqual(desired, s.activeSettings) {

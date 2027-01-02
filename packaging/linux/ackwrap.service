@@ -5,6 +5,7 @@ After=network-online.target
 
 [Service]
 ExecStart=/usr/bin/ackwrap --system-service
+Environment=LD_LIBRARY_PATH=/usr/lib/ackwrap
 StateDirectory=ackwrap
 StateDirectoryMode=0700
 RuntimeDirectory=ackwrap-panel

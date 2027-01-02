@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
-import { mobilePickerLabel } from "@/components/ui/mobilePickers";
 import { computed, onMounted, ref } from "vue";
 import { GripVertical, LockKeyhole, Plus, Trash2 } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -116,10 +115,10 @@ const types = [
     "rcode",
   ],
   strategies = {
-    prefer_ipv4: mobilePickerLabel("优先 IPv4") ?? "prefer_ipv4",
-    prefer_ipv6: mobilePickerLabel("优先 IPv6") ?? "prefer_ipv6",
-    ipv4_only: mobilePickerLabel("仅 IPv4") ?? "ipv4_only",
-    ipv6_only: mobilePickerLabel("仅 IPv6") ?? "ipv6_only",
+    prefer_ipv4: translate("优先 IPv4"),
+    prefer_ipv6: translate("优先 IPv6"),
+    ipv4_only: translate("仅 IPv4"),
+    ipv6_only: translate("仅 IPv6"),
   },
   presets = [
     [
@@ -694,7 +693,7 @@ onMounted(load);
           <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <select
               v-model.number="preset"
-              :aria-label="mobilePickerLabel('内置 DNS 服务器')"
+              :aria-label="translate('内置 DNS 服务器')"
               class="w-full min-w-0 sm:w-auto"
             >
               <option v-for="(x, i) in presets" :value="i">

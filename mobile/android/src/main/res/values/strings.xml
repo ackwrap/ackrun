@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ackwrap</string>
-    <string name="splash_starting">Starting local service…</string>
-    <string name="splash_loading">Loading workspace…</string>
-    <string name="splash_retry">Retry</string>
     <string name="vpn_connected">VPN connected</string>
     <string name="vpn_mesh_only">Mesh only · AckTier connected</string>
     <string name="vpn_mesh_restoring">Proxy unavailable · Restoring mesh…</string>
@@ -21,5 +18,4 @@
     <string name="vpn_disconnect_failed">Could not disconnect the VPN. Check the logs.</string>
     <string name="vpn_notification_title">Ackwrap VPN</string>
     <string name="vpn_notification_disconnect">Disconnect</string>
-    <string name="back_press_again">Press back again to move to background</string>
 </resources>

@@ -35,6 +35,9 @@ void main() {
         if (useSocket) await _until(tester, () => fixture.socket != null);
         await _tap(tester, _key('routing-geo-disclosure'));
         final ip = _key('geo-asset:11'), site = _key('geo-asset:12');
+        expect(_key('geo-lookup-target'), findsNothing);
+        await _tap(tester, _key('geo-query:11'));
+        await _tap(tester, _key('geo-query:12'));
         final target = _key('geo-lookup-target'),
             resolve = _key('geo-lookup-dns');
         if (width >= 640) {

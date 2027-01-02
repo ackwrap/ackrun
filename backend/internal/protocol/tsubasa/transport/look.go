@@ -26,7 +26,10 @@ var lookNames = [...]string{
 	"www.weatherford.com",
 }
 
-const siteBan = 24 * time.Hour
+const (
+	siteBan   = 24 * time.Hour
+	siteTries = 3
+)
 
 type siteHello struct {
 	to       netip.AddrPort
@@ -114,6 +117,8 @@ type siteChoice struct {
 	server            netip.AddrPort
 	index             int
 	name              string
+	names             []string
+	preferred         int
 	oneKey, returning bool
 }
 
@@ -136,7 +141,7 @@ func (c *clientPeer) siteFor(server netip.AddrPort, index int, initial bool) sit
 		h.names = nil
 		keys := make(map[string]string)
 		for _, name := range lookNames {
-			if name == c.config.LookName {
+			if slices.Contains(c.config.names, name) {
 				continue
 			}
 			h.names = append(h.names, name)
@@ -145,29 +150,32 @@ func (c *clientPeer) siteFor(server netip.AddrPort, index int, initial bool) sit
 			keys[name] = string(mac.Sum(nil))
 		}
 		sort.Slice(h.names, func(i, j int) bool { return keys[h.names[i]] < keys[h.names[j]] })
-		if c.config.LookName != "" {
-			h.names = append([]string{c.config.LookName}, h.names...)
-		}
+		h.names = append(slices.Clone(c.config.names), h.names...)
 	}
 	if initial {
 		h.ports, h.twoKeys = known.ports, known.twoKeys
 		index += h.failed
 	}
 	var names []string
-	for _, name := range h.names {
+	preferred := 0
+	for i, name := range h.names {
 		if h.doubt != nil && name == h.doubt.name || !cut[name].IsZero() {
 			continue
 		}
 		names = append(names, name)
-		if name == c.config.LookName && (!initial || index < 3) {
-			break
+		if i < len(c.config.names) {
+			preferred++
 		}
 	}
 	if len(names) == 0 {
 		names = h.names
 	}
+	n := len(names)
+	if preferred != 0 && (!initial || index < siteTries*len(c.config.names)) {
+		n = preferred
+	}
 	return siteChoice{
-		server: server, index: index, name: names[index%len(names)],
+		server: server, index: index, name: names[index%n], names: names, preferred: n,
 		oneKey: !h.twoKeys, returning: h.returning,
 	}
 }
@@ -184,8 +192,10 @@ func (c *clientPeer) recordQUIC(s *session, failures int, next netip.AddrPort) {
 		}
 		return
 	}
-	if given := c.config.LookName; given != "" && h.failed >= 3 && s.paths[0].site != given {
-		h.exclude(given, time.Now())
+	if given := c.config.names; len(given) > 0 && h.failed >= siteTries*len(given) && !slices.Contains(given, s.paths[0].choice.name) {
+		for _, name := range given {
+			h.exclude(name, time.Now())
+		}
 	}
 	h.next = netip.AddrPort{}
 	h.failed, h.returning = 0, s.wire.peerCaps&capBack != 0
@@ -200,6 +210,8 @@ func (c *clientPeer) openQUIC(ctx context.Context, conn dialedSocket, site siteC
 		return nil, err
 	}
 	x.oneKey, x.returning = site.oneKey, site.returning
+	choice := c.chooseFlow(conn, site, false, "", "")
+	site.name = choice.name
 	v := c.look.sent(addrPort(conn.remote), site.name)
 	w, err := x.quicHandshake(ctx, conn, site.name, invited, 0)
 	if err != nil {
@@ -208,7 +220,7 @@ func (c *clientPeer) openQUIC(ctx context.Context, conn dialedSocket, site siteC
 	c.look.answered(v)
 	s := c.connected(w, conn, time.Since(v.at))
 	s.serverAddr, s.siteIndex = site.server, site.index
-	s.paths[0].site = site.name
+	s.paths[0].choice = choice
 	return s, nil
 }
 
@@ -231,7 +243,7 @@ func (c *clientPeer) quicTargets(server netip.AddrPort, r *renewal) (first, othe
 	c.look.mu.Lock()
 	if len(places) == 0 {
 		places = c.config.endpoints(server, []uint16{server.Port()})
-		if ports := c.look.ports; c.look.server == server && len(ports) > 1 {
+		if ports := c.look.ports; len(c.config.Ports) == 0 && c.look.server == server && len(ports) > 1 {
 			first = netip.AddrPortFrom(server.Addr(), ports[0])
 		}
 	}
@@ -266,7 +278,8 @@ func (c *clientPeer) connectQUIC(ctx context.Context, conn dialedSocket, r *rene
 	if r != nil {
 		invited = r.invited
 	}
-	if first != server && other != server {
+	parallel := len(c.config.Ports) > 1 && (r == nil || !r.since.IsZero())
+	if !parallel && first != server && other != server {
 		_ = conn.Close()
 	}
 
@@ -291,7 +304,7 @@ func (c *clientPeer) connectQUIC(ctx context.Context, conn dialedSocket, r *rene
 		}
 		return result{s, err}
 	}
-	if r == nil && next.IsValid() {
+	if (r == nil || parallel) && next.IsValid() {
 		// Try the last working port and the configured address before
 		// the remaining places. Only the configured address has a socket.
 		targets := []netip.AddrPort{first}
@@ -305,7 +318,11 @@ func (c *clientPeer) connectQUIC(ctx context.Context, conn dialedSocket, r *rene
 				targets = append(targets, addr)
 			}
 		}
-		res, started := raceDials(ctx, len(targets), func(ctx context.Context, i int) (*session, error) {
+		group := 1
+		if parallel {
+			group = len(c.config.Ports)
+		}
+		res, started := raceDials(ctx, len(targets), group, func(ctx context.Context, i int) (*session, error) {
 			site := primary
 			if i > 0 {
 				site = c.siteFor(server, i, true)

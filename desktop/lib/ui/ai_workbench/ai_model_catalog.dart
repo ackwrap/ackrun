@@ -102,18 +102,17 @@ class _AiModelCatalogState extends State<AiModelCatalog> {
                   child: TextField(
                     controller: _filter,
                     onChanged: (_) => setState(() => _page = 0),
-                    decoration: InputDecoration(
+                    decoration: ackwrapSearchDecoration(
                       hintText: strings.aiFilter,
-                      prefixIcon: const Icon(Icons.search, size: 18),
-                      suffixIcon: _filter.text.isEmpty
+                      icon: Icons.search,
+                      iconSize: 18,
+                      clearIcon: const Icon(Icons.close, size: 16),
+                      onClear: _filter.text.isEmpty
                           ? null
-                          : IconButton(
-                              icon: const Icon(Icons.close, size: 16),
-                              onPressed: () {
-                                _filter.clear();
-                                setState(() => _page = 0);
-                              },
-                            ),
+                          : () {
+                              _filter.clear();
+                              setState(() => _page = 0);
+                            },
                     ),
                   ),
                 ),

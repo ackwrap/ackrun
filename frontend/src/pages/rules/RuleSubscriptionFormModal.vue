@@ -3,7 +3,6 @@ import { translate } from "@/services/i18n";
 import { watch } from "vue";
 import { Link2 } from "lucide-vue-next";
 import Modal from "@/components/ui/Modal.vue";
-import { MobileTimePicker } from "@/components/ui/mobilePickers";
 import type { RouteRuleSubscriptionRequest } from "@/services/types";
 
 defineProps<{ editing: boolean; saving: boolean }>();
@@ -83,15 +82,7 @@ function submit() {
       </label>
       <label class="text-xs">
         {{ translate("同步时间") }}
-        <MobileTimePicker
-          v-if="MobileTimePicker"
-          :model-value="form.sync_time || '03:30:00'"
-          seconds
-          :disabled="form.sync_mode === 'off'"
-          @update:model-value="form.sync_time = $event || '03:30:00'"
-        />
         <input
-          v-else
           v-model="form.sync_time"
           type="time"
           step="1"

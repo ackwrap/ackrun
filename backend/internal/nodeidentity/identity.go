@@ -48,7 +48,7 @@ func nodeIdentityFields(cfg map[string]any, node model.ParsedNode) map[string]an
 			"stream_window", "stream_send_buffer", "tail_repair", "reorder", "reorder_hold", "reorder_depth",
 			"calibrate", "calibrate_sizes", "calibrate_min", "calibrate_max", "calibrate_repeat",
 			"calibrate_timeout", "calibrate_interval", "pmtu", "obfs", "obfs_prefix", "autotune",
-			"look", "look_name", "hello", "rests", "hop",
+			"look", "look_name", "hello", "rests", "hop", "ports", "renew_flows",
 		} {
 			copyNodeIdentityValue(identity, cfg, key, key)
 		}

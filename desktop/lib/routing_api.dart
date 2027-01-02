@@ -34,7 +34,7 @@ enum ManualRouteType {
   final String wireName;
   bool get isGeo => this == geoIp || this == geoSite;
   bool get supportsStandaloneEditor => this != processName && this != ruleSet;
-  bool get supportsAdvancedActions => isGeo || this == mixed;
+  bool get isGeoOrMixed => isGeo || this == mixed;
 
   static ManualRouteType? fromWireName(String name) =>
       values.where((type) => type.wireName == name).firstOrNull;
@@ -118,7 +118,6 @@ class DesktopRouteRule {
     return !isSystemRule &&
         type != null &&
         action != null &&
-        (type.supportsAdvancedActions || action.isSimple) &&
         directDomains.isEmpty &&
         (type != ManualRouteType.mixed ||
             values.every((value) => parseMixedRouteCondition(value) != null));
@@ -240,8 +239,7 @@ class RouteRuleDraft {
   Map<String, Object?> _body(int priority) {
     final error = validateName(name) ?? validateValues(type, values);
     if (error != null) throw ArgumentError(error);
-    if (!type.supportsStandaloneEditor ||
-        (!type.supportsAdvancedActions && !action.isSimple)) {
+    if (!type.supportsStandaloneEditor) {
       throw UnsupportedError(strings.thisMatchingTypeDoesNotSupport);
     }
     return {
@@ -250,7 +248,7 @@ class RouteRuleDraft {
       'priority': priority,
       'rule_type': type.wireName,
       'values': values,
-      if (type.supportsAdvancedActions) 'direct_domains': <String>[],
+      if (type.isGeoOrMixed) 'direct_domains': <String>[],
       'outbound': action.wireName,
       'invert': invert,
     };
@@ -330,7 +328,9 @@ class RoutingApi {
     // Zero asks the server to append before the fixed final strategy.
     final body = draft._body(0);
     if (draft.action == ManualRouteAction.proxy) {
-      if (strategy == null || options == null) {
+      if (strategy == null ||
+          options == null ||
+          (draft.enabled && !strategy.enabled)) {
         throw ArgumentError(strings.configureProxyPolicy);
       }
       body['strategy'] = _ruleStrategyBody(draft.name, strategy, options);
@@ -347,7 +347,6 @@ class RoutingApi {
             draft.action == ManualRouteAction.proxy) &&
         !(existing.outbound == 'proxy' &&
             draft.action == ManualRouteAction.proxy &&
-            draft.type.supportsAdvancedActions &&
             draft.name == existing.name)) {
       throw UnsupportedError(strings.changeProxyPolicyBindingInWebui);
     }

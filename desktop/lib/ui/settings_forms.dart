@@ -7,24 +7,11 @@ class _SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final padding = EdgeInsets.all(
-      SystemVpnScope.maybeOf(context) != null ? 12 : 20,
-    );
-    if (t.glass) {
-      return AckwrapCard(
-        child: Padding(padding: padding, child: child),
-      );
-    }
-    return Container(
-      decoration: BoxDecoration(
-        color: t.card,
-        gradient: gradient,
-        border: Border.all(color: t.cardBorder),
-        borderRadius: BorderRadius.circular(t.radiusCard),
-        boxShadow: t.cardShadows,
+    return AckwrapCard.panel(
+      padding: EdgeInsets.all(
+        SystemVpnScope.maybeOf(context) != null ? 12 : 20,
       ),
-      padding: padding,
+      gradient: gradient,
       child: child,
     );
   }
@@ -479,24 +466,16 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
     final api = widget.api;
     final result = await _dialogs.show<bool>(
       context,
-      (context) => AckwrapDialog(
-        size: AckwrapDialogSize.small,
-        focusClose: true,
-        title: Text(title),
+      (context) => AckwrapConfirmDialog(
+        title: title,
         content: Text(message, style: _settingCaption(context)),
-        actions: [
-          AckwrapActionButton(
-            label: strings.cancel,
-            onPressed: () => Navigator.of(context).pop(false),
-          ),
-          AckwrapActionButton(
-            label: action,
-            variant: danger
-                ? AckwrapButtonVariant.danger
-                : AckwrapButtonVariant.primary,
-            onPressed: () => Navigator.of(context).pop(true),
-          ),
-        ],
+        cancelLabel: strings.cancel,
+        confirmLabel: action,
+        variant: danger
+            ? AckwrapButtonVariant.danger
+            : AckwrapButtonVariant.primary,
+        onCancel: () => Navigator.of(context).pop(false),
+        onConfirm: () => Navigator.of(context).pop(true),
       ),
       dismissible: true,
     );

@@ -63,7 +63,9 @@ Upgrade preserves the configuration. If an old file cannot be verified against p
 
 Base tags are `with_acme`, `with_clash_api`, `with_dhcp`, `with_gvisor`, `with_quic`, `with_utls`, and `with_wireguard`. Generated TUN uses `stack: system`. Userspace WireGuard uses gVisor.
 
-OpenWrt adds `with_musl,with_naive_outbound,with_openconnect,with_openvpn,with_tailscale,netgo,osusergo`. Use Clang 20, LLD 20, and the matching OpenWrt 23.05.5 musl sysroot. Cronet is statically linked on both architectures. LLD 18 can link a binary with broken Cronet relocations, so also run a loopback test. Ordinary development builds omit Cronet.
+Desktop and mobile builds add `with_naive_outbound`. Windows and Linux desktop builds also use `with_purego` and bundle the pinned Cronet shared library. Keep the DLL or SO beside the executable for standalone builds. Android and macOS link Cronet during the Go build. On iOS, Xcode links `libcronet.a` alongside `libackwrap.a`. Use `--desktop` for local desktop development. The base development profile omits Cronet.
+
+OpenWrt adds `with_musl,with_naive_outbound,with_openconnect,with_openvpn,with_tailscale,netgo,osusergo`. Use Clang 20, LLD 20, and the matching OpenWrt 23.05.5 musl sysroot. Cronet is statically linked on both architectures. LLD 18 can link a binary with broken Cronet relocations, so also run a loopback test.
 
 [NaiveProxy](https://github.com/SagerNet/sing-box/blob/v1.14.12/docs/configuration/outbound/naive.md) requires normal TLS certificate verification and does not support plaintext, custom ALPN, uTLS, or certificate and public-key SHA-256 pinning through Cronet. Ackwrap rejects incompatible pinning during validation.
 
@@ -115,7 +117,7 @@ python build.py --arch amd64 --version 0.0.0-embedded-naive --output-dir ./dist/
 python build.py --arch arm64 --version 0.0.0-embedded-naive --output-dir ./dist/embedded-naive
 ```
 
-`TestEmbeddedNaiveOpenWrt` runs with OpenWrt musl and NaiveProxy tags. It validates all inbound modes, runs Mixed against a local TLS/HTTP/2 peer, and checks that rejected credentials cannot reach the fixture after reload.
+`TestEmbeddedNaiveProxy` runs with `with_naive_outbound`. It validates all inbound modes, runs Mixed against a local TLS/HTTP/2 peer, and checks that rejected credentials cannot reach the fixture after reload. From `backend/`, run `python scripts/embedded-core.py --desktop test -run '^TestEmbeddedNaiveProxy$' ./internal/application` to exercise the desktop build.
 
 ## Recorded Results
 

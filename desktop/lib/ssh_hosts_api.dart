@@ -90,6 +90,14 @@ class SshHostsApi {
     return List.unmodifiable(data.map(_host));
   }
 
+  Future<SshHost> getHost(int id) async {
+    final host = _host(
+      await _call(ManagementRoute.getAdvancedSshHostsById, id: id),
+    );
+    if (host.id != id) throw _invalid;
+    return host;
+  }
+
   Future<List<SshCredential>> listCredentials() async {
     final data = await _call(ManagementRoute.getAdvancedSshCredentials);
     if (data is! List<Object?>) throw _invalid;

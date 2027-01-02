@@ -249,13 +249,13 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
     final all = currentIds.isNotEmpty && _selected.containsAll(currentIds);
     final partial = _selected.any(currentIds.contains);
     final canEdit = _canChange && _facets != null && !_facetsFailed;
-    Widget selectPage({bool caption = false}) => SourceGroupCheck(
+    Widget selectPage({bool caption = false}) => AckwrapTableCheckbox(
       label: strings.selectCurrentPage,
       value: all || !partial ? all : null,
       caption: caption,
       onChanged: !_canChange || page.isEmpty
           ? null
-          : () => setState(() {
+          : (_) => setState(() {
               if (all) {
                 _selected.removeAll(currentIds);
               } else {
@@ -264,13 +264,13 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
             }),
     );
 
-    Widget select(NodeGroup group, {bool card = false}) => SourceGroupCheck(
+    Widget select(NodeGroup group, {bool card = false}) => AckwrapTableCheckbox(
       label: strings.selection2(group.values.name.toString()),
       value: _selected.contains(group.id),
       large: card,
       onChanged: !_canChange
           ? null
-          : () => setState(() {
+          : (_) => setState(() {
               if (!_selected.remove(group.id)) _selected.add(group.id);
             }),
     );
@@ -387,7 +387,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
             cells: (context, index, scope) {
               if (index == 0) {
                 return [
-                  SourceGroupCheck(
+                  AckwrapTableCheckbox(
                     label: strings.globalDirectBuiltIn,
                     value: false,
                   ),
@@ -498,7 +498,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
             cells: (context, index) {
               if (index == 0) {
                 return [
-                  SourceGroupCheck(
+                  AckwrapTableCheckbox(
                     label: strings.globalDirectBuiltIn,
                     value: false,
                   ),
@@ -532,7 +532,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
                 return AckwrapTableCard(
                   title: strings.globalDirect,
                   leading: Icon(Icons.language_outlined, size: 16),
-                  trailing: SourceGroupCheck(
+                  trailing: AckwrapTableCheckbox(
                     label: strings.globalDirectBuiltIn,
                     value: false,
                     large: true,

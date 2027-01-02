@@ -53,6 +53,9 @@ class _Api extends Fake
   List<Map<String, Object?>>? customNodesPage1;
   List<Map<String, Object?>>? customNodesPage2;
   int? customNodesTotal;
+  final flagRequests = <List<String>>[];
+  final deletedNodes = <Object?>[];
+  final probedNodes = <String>[];
   bool populateTables = false;
   List<ProxyGroup> groups = const [];
   String updateMessage =
@@ -129,6 +132,12 @@ class _Api extends Fake
   Future<List<DesktopSubscription>> listSubscriptions() async => const [];
 
   @override
+  Future<int?> testNode(String uid) async {
+    probedNodes.add(uid);
+    return 37;
+  }
+
+  @override
   Future<DesktopNodePage> listNodes({
     String keyword = '',
     int offset = 0,
@@ -153,6 +162,27 @@ class _Api extends Fake
   @override
   WorkspaceRequest get workspaceRequest =>
       (method, path, {query, body}) async => switch (path.join('/')) {
+        'nodes/flags' => () {
+          final items = ((body as Map)['items'] as List).cast<Map>();
+          flagRequests.add([for (final item in items) item['name'] as String]);
+          return {
+            'items': [
+              for (final item in items.reversed)
+                {
+                  'key': item['key'],
+                  'flag': (item['name'] as String).startsWith('TW')
+                      ? '🇹🇼'
+                      : '🇭🇰',
+                },
+            ],
+          };
+        }(),
+        'nodes/batch-delete' => () {
+          deletedNodes.add(body);
+          final ids = (body as Map)['ids'] as List;
+          customNodesPage1!.removeWhere((node) => ids.contains(node['id']));
+          return {'success': ids.length, 'failed': 0};
+        }(),
         'nodes' => () {
           final offset = int.tryParse(query?['offset'] ?? '0') ?? 0;
           if (customNodesPage1 != null) {
@@ -296,9 +326,6 @@ class _Api extends Fake
               : <Object?>[],
         },
         'settings/experimental' => <String, Object?>{
-          'clash_api_enabled': true,
-          'clash_api_port': '9090',
-          'clash_api_secret': '',
           'cache_file_enabled': true,
           'cache_file_store_fakeip': false,
           'cache_file_store_dns': false,
@@ -580,6 +607,9 @@ void main() {
       await tester.tap(find.text('HK Edge 01'));
       await tester.pumpAndSettle();
       expect(find.text(strings.routeTracking), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(strings.routeTracking), findsNothing);
 
       await tab(4);
       for (final page in [
@@ -805,6 +835,151 @@ void main() {
   );
 
   testWidgets(
+    'iOS resume keeps the settings page and scroll offset across a new local listener',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      var state = _ready;
+      messenger.setMockMethodCallHandler(channel, (_) async => state);
+      final api = _Api();
+      await tester.pumpWidget(
+        AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-3')));
+      await tester.pumpAndSettle();
+      final settings = find.byType(SettingsPage);
+      final page = tester.state(settings);
+      final scroll = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: settings,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first,
+      );
+      scroll.position.jumpTo(100);
+      await tester.pumpAndSettle();
+      final offset = scroll.position.pixels;
+      expect(offset, greaterThan(0));
+
+      final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.paused);
+      state = {'pending': true, 'connected': false};
+      await publish(state);
+      await tester.pump(const Duration(seconds: 30));
+      expect(page.mounted, isTrue);
+      expect(api.closed, isFalse);
+      final reads = api.reads;
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(api.reads, reads);
+      state = {
+        ..._ready,
+        'endpoint': 'http://127.0.0.1:43211',
+        'token': 'new-fixture',
+      };
+      await publish(state);
+      await tester.pumpAndSettle();
+      expect(tester.state(settings), same(page));
+      expect(scroll.position.pixels, closeTo(offset, 0.1));
+      expect(api.reads, greaterThan(reads));
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(api.closed, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'iOS resume uses the replacement listener and rejects malformed updates',
+    (tester) async {
+      final overrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = overrides);
+      Future<HttpServer> listen(String id) async {
+        final server = (await tester.runAsync(
+          () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+        ))!;
+        addTearDown(() => tester.runAsync(() => server.close(force: true)));
+        server.listen((request) async {
+          final response = request.response;
+          response.headers.contentType = ContentType.json;
+          if (request.uri.path == '/api/v1/runtime' &&
+              request.headers.value(HttpHeaders.authorizationHeader) ==
+                  'Bearer $id') {
+            response.write(
+              jsonEncode({
+                'status': 'stopped',
+                'core_mode': 'embedded',
+                'platform': 'ios',
+                'version': id,
+              }),
+            );
+          } else {
+            response.statusCode = HttpStatus.notFound;
+            response.write('{}');
+          }
+          await response.close();
+        });
+        return server;
+      }
+
+      final first = await listen('first');
+      final second = await listen('second');
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+          ..._ready,
+          'endpoint': 'http://127.0.0.1:${first.port}',
+          'token': 'first',
+        },
+      );
+      final vpn = VpnController()..attach();
+      addTearDown(vpn.dispose);
+      Future<void> waitForVersion(String id) async {
+        for (var i = 0; i < 100; i++) {
+          await tester.pump(const Duration(milliseconds: 10));
+          if (vpn.session?.runtime?.version == id) return;
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+        }
+        fail('No runtime response from the $id test listener');
+      }
+
+      await waitForVersion('first');
+      final original = vpn.session!;
+      vpn.setVisible(false);
+      await publish({'pending': true});
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+          ..._ready,
+          'endpoint': 'http://127.0.0.1:${second.port}',
+          'token': 'second',
+        },
+      );
+      vpn.setVisible(true);
+      await waitForVersion('second');
+      expect(vpn.session, same(original));
+      expect(vpn.session?.endpoint?.port, second.port);
+      await publish({'pending': true});
+      await publish({..._ready, 'endpoint': 'http://example.invalid:43211'});
+      expect(vpn.session, isNull);
+      expect(vpn.unavailable, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
     'startup with a bound service but no endpoint times out and can retry',
     (tester) async {
       final api = _Api();
@@ -965,6 +1140,8 @@ void main() {
           .first;
       final box = tester.widget<DecoratedBox>(surface);
       expect((box.decoration as BoxDecoration).color!.a, lessThan(1));
+      expect(keyed(key), findsNothing);
+      await tap('geo-query:$id');
       expectGlassField(key);
     }
     tester.view.physicalSize = const Size(1180, 820);
@@ -1166,6 +1343,153 @@ void main() {
   );
 
   testWidgets(
+    'phone node flags and swipe actions target one row even with shared UIDs',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      initializeDesktopLanguage([const Locale('zh')]);
+      final api = _Api()
+        ..customNodesPage1 = [
+          for (final (i, label) in [
+            'hk-alpha',
+            'TW-beta',
+            '🇯🇵 Tokyo',
+          ].indexed)
+            {
+              'id': i + 11,
+              'uid': i == 2 ? '1111111111111111' : '0123456789abcdef',
+              'name': label,
+              'type': 'vless',
+              'subscription_id': i + 1,
+              'subscription_name': 'Fixture $i',
+              'latency_ms': 0,
+              'status': 'unknown',
+              'enabled': true,
+              'preferred': false,
+            },
+        ];
+      messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+      await tester.pumpWidget(
+        AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-1')));
+      await tester.pumpAndSettle();
+      expect(api.flagRequests, [
+        ['hk-alpha', 'TW-beta'],
+      ]);
+      expect(
+        tester
+            .widgetList<AckwrapCountryFlag>(find.byType(AckwrapCountryFlag))
+            .map((flag) => flag.countryCode),
+        ['HK', 'TW', 'JP'],
+      );
+
+      Future<void> swipe(String name, double dx) async {
+        await tester.drag(find.text(name), Offset(dx, 0));
+        await tester.pumpAndSettle();
+      }
+
+      final firstRow = tester.getCenter(find.text('hk-alpha'));
+      await swipe('hk-alpha', -265);
+      expect(tester.getCenter(find.text('hk-alpha')), firstRow);
+      expect(find.text('探测'), findsOneWidget);
+      expect(find.text(strings.delete), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text(strings.delete)).style?.color,
+        Colors.white,
+      );
+      expect(
+        tester
+            .widget<Material>(
+              find
+                  .ancestor(
+                    of: find.text(strings.delete),
+                    matching: find.byType(Material),
+                  )
+                  .first,
+            )
+            .color,
+        const Color(0xffcf252e),
+      );
+      expect(api.deletedNodes, isEmpty);
+      await tester.dragFrom(firstRow, const Offset(165, 0));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.delete), findsNothing);
+      await swipe('hk-alpha', -180);
+      await tester.tapAt(firstRow);
+      await tester.pumpAndSettle();
+      expect(find.text('探测'), findsNothing);
+      expect(find.text(strings.routeTracking), findsNothing);
+      await tester.tap(find.text('TW-beta'));
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const ValueKey('node-action-sheet'));
+      expect(
+        find.descendant(of: sheet, matching: find.text('TW-beta')),
+        findsOneWidget,
+      );
+      for (final action in [
+        strings.routeTracking,
+        strings.iP,
+        strings.details,
+        strings.disableAction,
+      ]) {
+        expect(
+          find.descendant(of: sheet, matching: find.text(action)).hitTestable(),
+          findsOneWidget,
+        );
+      }
+      expect(find.textContaining('unknown'), findsNothing);
+      await tester.tap(
+        find.descendant(of: sheet, matching: find.text(strings.details)),
+      );
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(find.byKey(const ValueKey('node-detail-dialog')), findsOneWidget);
+      expect(find.text(strings.name2('TW-beta')), findsOneWidget);
+      expect(find.text(strings.status2(strings.notTested)), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.text('hk-alpha')), firstRow);
+      await swipe('hk-alpha', -180);
+      await swipe('TW-beta', -180);
+      expect(find.text(strings.delete), findsOneWidget);
+      await tester.tap(find.text(strings.delete));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(strings.confirmDeleteNamedItem('TW-beta')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(strings.cancel));
+      await tester.pumpAndSettle();
+      expect(api.deletedNodes, isEmpty);
+      expect(find.text(strings.delete), findsNothing);
+      await swipe('hk-alpha', -180);
+      await tester.tap(find.text('探测'));
+      await tester.pumpAndSettle();
+      expect(api.probedNodes, ['0123456789abcdef']);
+      expect(find.text('探测'), findsNothing);
+      expect(api.flagRequests, hasLength(1));
+      await swipe('TW-beta', -180);
+      await tester.tap(find.text(strings.delete));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.delete));
+      await tester.pumpAndSettle();
+      expect(api.deletedNodes, [
+        {
+          'ids': [12],
+        },
+      ]);
+      expect(find.text('TW-beta'), findsNothing);
+      expect(find.text('hk-alpha'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'mobile node table isolates duplicate uids, resets on page offset, scales at 1.3x, and separates 5 filter selects',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -1235,6 +1559,9 @@ void main() {
       await tester.tap(find.text('HK Alpha'));
       await tester.pumpAndSettle();
       expect(find.text(strings.routeTracking), findsOneWidget);
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('node-action-sheet')), findsNothing);
 
       final nextPage = _byTooltip(desktopPaginationLabels.nextPage);
       await tester.ensureVisible(nextPage);
@@ -1611,7 +1938,8 @@ void main() {
     await tester.ensureVisible(find.text('策略面板'));
     await tester.tap(find.text('策略面板'));
     await tester.pumpAndSettle();
-    expect(find.text('全部测速'), findsOneWidget);
+    // At 1.25x text scale the toolbar keeps a full-size, labelled icon button.
+    expect(find.byTooltip(strings.testAll).hitTestable(), findsOneWidget);
     expect(find.text('Pool'), findsOneWidget);
     expect(find.byType(Dialog), findsNothing);
     await tester.tap(find.text('Pool'));
@@ -1664,7 +1992,7 @@ void main() {
       expect(find.textContaining('HK|香港|HongKong'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // 2. Routing Rules compact mobile table + inline expansion.
+      // 2. Routing rules open a bottom sheet and preserve the list on return.
       await tab(2);
       expect(find.byType(AckwrapMobileTable), findsWidgets);
       expect(find.byType(AckwrapTableCard), findsNothing);
@@ -1672,6 +2000,10 @@ void main() {
       await tester.tap(find.text('Direct LAN Domains'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('routing-edit:2')), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('routing-edit:2')), findsNothing);
+      expect(find.text('Direct LAN Domains'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // 3. DNS Management: Global Settings & DNS Mode collapsed by default, plus 3 compact mobile tables.

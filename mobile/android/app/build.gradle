@@ -12,9 +12,9 @@ android {
 
     defaultConfig {
         applicationId 'org.ackwrap.mobile.flutter'
-        minSdk rootProject.android.defaultConfig.minSdk
-        targetSdk rootProject.android.defaultConfig.targetSdk
-        versionCode rootProject.android.defaultConfig.versionCode
+        minSdk 29
+        targetSdk 35
+        versionCode providers.gradleProperty('ackwrapVersionCode').getOrElse('1').toInteger()
         versionName rootProject.ackwrapVersionName
     }
     splits {
@@ -35,6 +35,11 @@ android {
         jniLibs.srcDir(rootProject.jniOutput)
     }
     buildTypes.release.proguardFiles 'proguard-rules.pro'
+}
+
+// Compress native libraries in standalone release APKs for direct download.
+androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
+    variant.packaging.jniLibs.useLegacyPackaging.set(true)
 }
 
 flutter { source '../..' }

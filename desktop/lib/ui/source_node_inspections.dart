@@ -149,17 +149,20 @@ class _SourceNodeSharesState extends State<SourceNodeShares> {
       ],
     ),
     actions: [
-      _InspectionButton(
-        strings.close,
+      AckwrapActionButton(
+        usePlatformIcon: true,
+        label: strings.close,
         onPressed: () => Navigator.of(context).pop(),
       ),
-      _InspectionButton(
-        strings.regenerate,
+      AckwrapActionButton(
+        usePlatformIcon: true,
+        label: strings.regenerate,
         icon: Icons.refresh,
         onPressed: _loading || _copying ? null : _load,
       ),
-      _InspectionButton(
-        _copied
+      AckwrapActionButton(
+        usePlatformIcon: true,
+        label: _copied
             ? strings.copyed
             : _failures.isEmpty
             ? strings.copyAllLinks
@@ -169,6 +172,75 @@ class _SourceNodeSharesState extends State<SourceNodeShares> {
       ),
     ],
   );
+}
+
+/// On a phone the diagnostic owns the available width. Keep the title and
+/// controls reachable when a long result scrolls below them.
+class _MobileInspection extends StatelessWidget {
+  const _MobileInspection({
+    required this.panelKey,
+    required this.title,
+    required this.child,
+    this.action,
+  });
+
+  final Key panelKey;
+  final String title;
+  final Widget child;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return Dialog.fullscreen(
+      key: panelKey,
+      backgroundColor: t.base,
+      child: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          namesRoute: true,
+                          child: AckwrapFlagText(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ),
+                      ?action,
+                      const SizedBox.square(
+                        dimension: 44,
+                        child: CloseButton(),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: t.line),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+                    child: child,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class SourceNodeExit extends StatefulWidget {
@@ -278,55 +350,54 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
   Widget build(BuildContext context) {
     final result = _result;
     final t = AckwrapTokens.of(context);
-    return AckwrapDialog(
-      panelKey: const ValueKey('node-exit-dialog'),
-      size: AckwrapDialogSize.large,
-      focusClose: true,
-      reserveScrollbarSpace: true,
-      title: AckwrapFlagText(
-        strings.exportsIp(widget.name.toString()),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      content: Column(
-        spacing: 16,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_running)
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: 64),
-              child: AckwrapEmptyState(
-                message: strings.accessingIpServicesThroughThisNode,
-                loading: true,
-              ),
-            )
-          else if (result == null)
-            _InspectionBox(
-              error: _failure != null,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
-                children: [
-                  Text(
-                    _failure == null
-                        ? strings.exportIpTesting
-                        : strings.failedToDetect,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  Text(
-                    _failure ??
-                        (_usable
-                            ? strings.backendEmbeddedCoreWillBeAccessed
-                            : strings.currentConnectionDoesNotSupportExport),
-                  ),
-                  _InspectionButton(
-                    _failure == null ? strings.startTesting : strings.recheck2,
-                    icon: Icons.refresh,
-                    onPressed: _usable ? _check : null,
-                  ),
-                ],
-              ),
-            )
+    const panelKey = ValueKey('node-exit-dialog');
+    final title = strings.exportsIp(widget.name);
+    final mobile = t.mobile;
+    final content = Column(
+      spacing: mobile ? 10 : 16,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_running)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: 64),
+            child: AckwrapEmptyState(
+              message: strings.accessingIpServicesThroughThisNode,
+              loading: true,
+            ),
+          )
+        else if (result == null)
+          _InspectionBox(
+            error: _failure != null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                Text(
+                  _failure == null
+                      ? strings.exportIpTesting
+                      : strings.failedToDetect,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                Text(
+                  _failure ??
+                      (_usable
+                          ? strings.backendEmbeddedCoreWillBeAccessed
+                          : strings.currentConnectionDoesNotSupportExport),
+                ),
+                AckwrapActionButton(
+                  usePlatformIcon: true,
+                  label: _failure == null
+                      ? strings.startTesting
+                      : strings.recheck2,
+                  icon: Icons.refresh,
+                  onPressed: _usable ? _check : null,
+                ),
+              ],
+            ),
+          )
+        else ...[
+          if (mobile)
+            _ExitSummary(result)
           else ...[
             _InspectionBox(
               warning: !result.matched,
@@ -350,128 +421,268 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
               ),
             ),
             _InspectionTiles([
-              (strings.nodeIp, strings.hidden),
+              (strings.nodeIp, result.nodeIp),
               (strings.actualExportsIp, result.exitIp),
               (strings.nodeAddressParsing, result.resolution),
               (strings.detectionPath, strings.embeddedCoreCloudflareTrace),
             ], columns: 2),
-            _InspectionBox(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: [
-                  TextButton.icon(
-                    onPressed: () {
-                      setState(() => _geo = !_geo);
-                      if (_geo) unawaited(_loadProviders());
-                    },
-                    icon: Icon(_geo ? Icons.expand_less : Icons.expand_more),
-                    label: Text(strings.detailsOfIpAttributionOptional),
-                  ),
-                  if (_geo) ...[
-                    Text(strings.queryWillSendExportIpTo),
-                    if (_loadingProviders)
-                      Text(strings.readingGeoService)
-                    else if (_providers?.isNotEmpty == true)
-                      AckwrapSelect<String>(
-                        label: strings.geoApi,
-                        value: _provider,
-                        items: [
-                          for (final p in _providers!)
-                            DropdownMenuItem(
-                              value: p.key,
-                              child: Text(p.label),
-                            ),
-                        ],
-                        onChanged: _geoRunning
-                            ? null
-                            : (key) => setState(() {
-                                _provider = key;
-                                _geoError = null;
-                              }),
-                      )
-                    else
-                      Text(strings.geoServiceNotAvailable),
-                    if (_geoError case final error?)
-                      AckwrapNotice(
-                        message: error,
-                        isError: true,
-                        actionLabel: _providers == null
-                            ? strings.tryAgain
-                            : null,
-                        onAction: _providers == null ? _loadProviders : null,
-                      ),
-                    if (result.geo case final details?)
-                      _InspectionTiles([
-                        (strings.countryArea, details.location),
-                        ('ASN', details.asn),
-                        (strings.operatorOrganization, details.owner),
-                        (strings.networkWhos, details.prefix),
-                        (
-                          strings.coordinates,
-                          details.lat == null || details.lng == null
-                              ? ''
-                              : '${details.lat!.toStringAsFixed(4)}, ${details.lng!.toStringAsFixed(4)}',
-                        ),
-                        (strings.dataSources, details.source),
-                      ], columns: 2),
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: _InspectionButton(
-                        _geoRunning
-                            ? strings.queries
-                            : strings.queryAttribution,
-                        onPressed: _geoRunning || _provider == null
-                            ? null
-                            : () => _check(geo: true),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Text(
-              strings.testDoesNotChangeCurrentSelector,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: t.tertiary),
-            ),
           ],
+          _geoSection(result, mobile),
+          Text(
+            strings.testDoesNotChangeCurrentSelector,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: t.tertiary),
+          ),
         ],
+      ],
+    );
+    if (mobile) {
+      return _MobileInspection(
+        panelKey: panelKey,
+        title: title,
+        action: result == null
+            ? null
+            : SizedBox.square(
+                dimension: 44,
+                child: IconButton(
+                  tooltip: strings.recheck2,
+                  icon: const Icon(Icons.refresh_rounded),
+                  onPressed: _geoRunning ? null : _check,
+                ),
+              ),
+        child: content,
+      );
+    }
+    return AckwrapDialog(
+      panelKey: panelKey,
+      size: AckwrapDialogSize.large,
+      focusClose: true,
+      reserveScrollbarSpace: true,
+      title: AckwrapFlagText(
+        title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
+      content: content,
       actions: [
         if (result != null)
-          _InspectionButton(
-            strings.recheck2,
+          AckwrapActionButton(
+            usePlatformIcon: true,
+            label: strings.recheck2,
             icon: Icons.refresh,
             onPressed: _geoRunning ? null : _check,
           ),
-        _InspectionButton(
-          strings.close,
+        AckwrapActionButton(
+          usePlatformIcon: true,
+          label: strings.close,
           onPressed: () => Navigator.of(context).pop(),
         ),
       ],
     );
   }
+
+  Widget _geoSection(NodeExitResult result, bool mobile) {
+    final t = AckwrapTokens.of(context);
+    void toggle() {
+      setState(() => _geo = !_geo);
+      if (_geo) unawaited(_loadProviders());
+    }
+
+    final query = AckwrapActionButton(
+      usePlatformIcon: true,
+      label: _geoRunning ? strings.queries : strings.queryAttribution,
+      onPressed: _geoRunning || _provider == null
+          ? null
+          : () => _check(geo: true),
+    );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: mobile ? 8 : 12,
+      children: [
+        if (mobile)
+          Semantics(
+            expanded: _geo,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: t.text,
+                minimumSize: const Size(0, 44),
+                padding: EdgeInsets.zero,
+              ),
+              onPressed: toggle,
+              child: Row(
+                children: [
+                  Expanded(child: Text(strings.detailsOfIpAttributionOptional)),
+                  Icon(_geo ? Icons.expand_less : Icons.expand_more),
+                ],
+              ),
+            ),
+          )
+        else
+          TextButton.icon(
+            onPressed: toggle,
+            icon: Icon(_geo ? Icons.expand_less : Icons.expand_more),
+            label: Text(strings.detailsOfIpAttributionOptional),
+          ),
+        if (_geo) ...[
+          Text(
+            strings.queryWillSendExportIpTo,
+            style: mobile
+                ? Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: t.secondary)
+                : null,
+          ),
+          if (_loadingProviders)
+            Text(strings.readingGeoService)
+          else if (_providers?.isNotEmpty == true)
+            _geoControls(mobile, query)
+          else
+            Text(strings.geoServiceNotAvailable),
+          if (_geoError case final error?)
+            AckwrapNotice(
+              message: error,
+              isError: true,
+              actionLabel: _providers == null ? strings.tryAgain : null,
+              onAction: _providers == null ? _loadProviders : null,
+            ),
+          if (result.geo case final details?)
+            _InspectionTiles([
+              (strings.countryArea, details.location),
+              ('ASN', details.asn),
+              (strings.operatorOrganization, details.owner),
+              (strings.networkWhos, details.prefix),
+              (
+                strings.coordinates,
+                details.lat == null || details.lng == null
+                    ? ''
+                    : '${details.lat!.toStringAsFixed(4)}, ${details.lng!.toStringAsFixed(4)}',
+              ),
+              (strings.dataSources, details.source),
+            ], columns: 2),
+          if (!mobile)
+            Align(alignment: AlignmentDirectional.centerEnd, child: query),
+        ],
+      ],
+    );
+    return mobile ? content : _InspectionBox(child: content);
+  }
+
+  Widget _geoControls(bool mobile, Widget query) {
+    final select = AckwrapSelect<String>(
+      label: strings.geoApi,
+      showLabel: !mobile,
+      contentPadding: mobile ? _MobileGeoControls.fieldPadding : null,
+      value: _provider,
+      items: [
+        for (final p in _providers!)
+          DropdownMenuItem(
+            value: p.key,
+            child: mobile
+                ? Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis)
+                : Text(p.label),
+          ),
+      ],
+      onChanged: _geoRunning
+          ? null
+          : (key) => setState(() {
+              _provider = key;
+              _geoError = null;
+            }),
+    );
+    return mobile ? _MobileGeoControls(select, query) : select;
+  }
 }
 
-class _InspectionButton extends StatelessWidget {
-  const _InspectionButton(this.text, {this.icon, required this.onPressed});
-  final String text;
-  final IconData? icon;
-  final VoidCallback? onPressed;
+class _MobileGeoControls extends StatelessWidget {
+  const _MobileGeoControls(this.provider, this.action);
+
+  // InputDecorator paints the dense outline around its padded contents,
+  // even if the outer field has a larger minimum height.
+  static const fieldPadding = EdgeInsets.symmetric(horizontal: 10, vertical: 8);
+
+  final Widget provider, action;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final em = MediaQuery.textScalerOf(context).scale(13);
+      final button = ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: AckwrapTokens.of(context).fieldHeight,
+        ),
+        child: action,
+      );
+      if (bounds.maxWidth < 22 * em) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [provider, button],
+        );
+      }
+      return Row(
+        spacing: 8,
+        children: [
+          if (bounds.maxWidth >= 28 * em) Text(strings.geoApi),
+          Expanded(child: provider),
+          button,
+        ],
+      );
+    },
+  );
+}
+
+class _ExitSummary extends StatelessWidget {
+  const _ExitSummary(this.result);
+
+  final NodeExitResult result;
 
   @override
   Widget build(BuildContext context) {
-    final style = ackwrapButtonStyle(context, size: AckwrapButtonSize.action);
-    return icon == null
-        ? OutlinedButton(style: style, onPressed: onPressed, child: Text(text))
-        : OutlinedButton.icon(
-            style: style,
-            onPressed: onPressed,
-            icon: Icon(icon, size: 13),
-            label: Text(text),
-          );
+    final t = AckwrapTokens.of(context);
+    final styles = Theme.of(context).textTheme;
+    final color = result.matched ? t.success : t.warning;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        Text(
+          strings.actualExportsIp,
+          style: styles.bodySmall?.copyWith(color: t.secondary),
+        ),
+        Text(
+          result.exitIp,
+          style: styles.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        Row(
+          spacing: 6,
+          children: [
+            Icon(
+              result.matched ? Icons.check_circle_outline : Icons.info_outline,
+              size: 16,
+              color: color,
+            ),
+            Expanded(
+              child: Text(
+                result.matched
+                    ? strings.ipForEntryAndExit
+                    : strings.entryIpNotConsistentWithExport,
+                style: styles.bodyMedium?.copyWith(color: color),
+              ),
+            ),
+          ],
+        ),
+        if (!result.matched)
+          Text(
+            strings.thereMayBeTransitNatOr,
+            style: styles.bodySmall?.copyWith(color: t.secondary),
+          ),
+        const SizedBox(height: 2),
+        _InspectionTiles([
+          (strings.nodeIp, result.nodeIp),
+          (strings.nodeAddressParsing, result.resolution),
+          (strings.detectionPath, strings.embeddedCoreCloudflareTrace),
+        ], columns: 2),
+      ],
+    );
   }
 }
 
@@ -495,14 +706,7 @@ class _InspectionBox extends StatelessWidget {
         : success
         ? t.success
         : null;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tone?.withValues(alpha: .12) ?? t.base,
-        borderRadius: BorderRadius.circular(t.radiusLarge),
-        border: Border.all(color: tone?.withValues(alpha: .35) ?? t.border),
-      ),
-      child: Padding(padding: const EdgeInsets.all(13), child: child),
-    );
+    return AckwrapInsetPanel(tone: tone, child: child);
   }
 }
 
@@ -512,15 +716,57 @@ class _InspectionTiles extends StatelessWidget {
   final int columns;
 
   @override
-  Widget build(BuildContext context) => AckwrapFormColumns(
-    columns: columns,
-    minColumnWidth: 132,
-    minViewportWidth: 640,
-    children: [
-      for (final (label, value) in items)
-        _InspectionBox(
-          child: AckwrapTableField(label, Text(value.isEmpty ? '--' : value)),
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    if (t.mobile) {
+      final rows = items.where((item) => item.$2.isNotEmpty).toList();
+      if (rows.isEmpty) return const SizedBox.shrink();
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.card,
+          borderRadius: BorderRadius.circular(t.radiusMedium),
         ),
-    ],
-  );
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Column(
+            children: [
+              for (final (index, (label, value)) in rows.indexed) ...[
+                if (index > 0) Divider(height: 1, color: t.line),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    spacing: 10,
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          label,
+                          style: TextStyle(color: t.secondary),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 7,
+                        child: Text(value, textAlign: TextAlign.end),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+    return AckwrapFormColumns(
+      columns: columns,
+      minColumnWidth: 132,
+      minViewportWidth: 640,
+      children: [
+        for (final (label, value) in items)
+          _InspectionBox(
+            child: AckwrapTableField(label, Text(value.isEmpty ? '--' : value)),
+          ),
+      ],
+    );
+  }
 }

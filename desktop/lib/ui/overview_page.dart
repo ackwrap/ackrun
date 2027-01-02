@@ -17,7 +17,7 @@ import 'mixed_auth_dialog.dart';
 import 'proxy_groups_page.dart';
 import 'restart_schedule_dialog.dart';
 import 'settings_page.dart' show AppUpdateDialog;
-import 'source_widgets.dart' show SourceDialogScope;
+import 'source_widgets.dart' show SourceDialogScope, mobileActionSheetRoute;
 import 'traffic_panel.dart';
 import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
@@ -31,6 +31,7 @@ part 'overview_quick_rule_dialog.dart';
 part 'overview_sections.dart';
 part 'overview_status.dart';
 part 'overview_toolbar.dart';
+part 'overview_traffic_insights_mobile.dart';
 part 'overview_usage_meter.dart';
 
 const _gap = 13.0;

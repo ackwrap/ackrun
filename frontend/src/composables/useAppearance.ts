@@ -1,6 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Droplet, Moon, Sun } from "lucide-vue-next";
-import { syncNativeShellTheme } from "@/services/mobileBridge";
 
 export const themes = [
   { id: "dark", label: "夜间", icon: Moon },
@@ -31,7 +30,6 @@ export function useAppearance() {
       meta.content = getComputedStyle(root)
         .getPropertyValue("--bg-base")
         .trim();
-    syncNativeShellTheme(scheme);
   }
 
   function followSystem() {

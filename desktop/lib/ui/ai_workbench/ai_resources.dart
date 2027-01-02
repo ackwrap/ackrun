@@ -207,23 +207,13 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
     if (_rows(item['bindings']).isNotEmpty) {
       throw ApiException('', code: 'AI_RESOURCE_ASSIGNED');
     }
-    final remove = await _showAiDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text("${strings.aiRemove} · ${item['name']}"),
-        content: Text(strings.aiResourceConfirmRemove),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d),
-            child: Text(strings.cancel),
-          ),
-          FilledButton(
-            key: const ValueKey('ai-resource-delete-confirm'),
-            onPressed: () => Navigator.pop(d, true),
-            child: Text(strings.aiRemove),
-          ),
-        ],
-      ),
+    final remove = await _confirmAiAction(
+      context,
+      title: Text("${strings.aiRemove} · ${item['name']}"),
+      content: Text(strings.aiResourceConfirmRemove),
+      cancelLabel: strings.cancel,
+      confirmLabel: strings.aiRemove,
+      confirmKey: const ValueKey('ai-resource-delete-confirm'),
     );
     if (!mounted || remove != true) return null;
     await _edit({'action': 'resource_remove', 'resource': _resourceRef(item)});
@@ -392,12 +382,9 @@ extension _WorkbenchResources on _AiWorkbenchPageState {
                         onChanged: (s) =>
                             _updateState(() => _resourceQuery = s),
                         style: Theme.of(context).textTheme.bodySmall,
-                        decoration: InputDecoration(
+                        decoration: ackwrapSearchDecoration(
                           hintText: strings.aiResourceSearch,
-                          prefixIcon: const Icon(
-                            Icons.search_rounded,
-                            size: 17,
-                          ),
+                          iconSize: 17,
                         ),
                       ),
                     ),

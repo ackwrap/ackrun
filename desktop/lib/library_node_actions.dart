@@ -51,6 +51,31 @@ class LibraryNodeActions {
   static final _uid = RegExp(r'^[0-9a-f]{16}$');
   static bool supportsUid(String uid) => _uid.hasMatch(uid);
 
+  /// Resolve display flags in one request without renaming any node. Page
+  /// indices are request-local so equal UIDs from different sources are safe.
+  Future<Map<String, String>> inferFlags(List<String> names) async {
+    if (names.isEmpty) return const {};
+    final data = await _request(
+      'POST',
+      ['nodes', 'flags'],
+      body: {
+        'items': [
+          for (final (i, name) in names.indexed) {'key': '$i', 'name': name},
+        ],
+      },
+    );
+    final result = <String, String>{};
+    if (data case {'items': final List items}) {
+      for (final item in items) {
+        if (item case {'key': final String key, 'flag': final String flag}) {
+          final i = int.tryParse(key);
+          if (i != null && i >= 0 && i < names.length) result[names[i]] = flag;
+        }
+      }
+    }
+    return result;
+  }
+
   Future<NodeBatchResult> addEmoji(NodeSelection selection) =>
       _post('add-emoji', selection);
   Future<NodeBatchResult> delete(NodeSelection selection) =>

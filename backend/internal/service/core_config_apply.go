@@ -1,10 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 )
@@ -160,7 +162,47 @@ func (svc *SingboxService) checkCoreLaunch(snapshot *coreConfigSnapshot) (*coreL
 	return svc.validateCoreLaunch(snapshot, data)
 }
 
+// Drop the old generated listener only in the runtime copy, including when
+// restoring an applied snapshot. Before manifests, the generator explicitly
+// emitted both disabled CORS options alongside the mode. Only a dashboard
+// with a nonempty secret could use its wildcard listener.
+func withoutGeneratedClashListener(data []byte, managed bool) ([]byte, error) {
+	if !bytes.Contains(data, []byte(`"external_controller"`)) {
+		return data, nil
+	}
+	config, err := decodeRuleDocument(data)
+	if err != nil {
+		return nil, err
+	}
+	experimental, _ := config["experimental"].(map[string]any)
+	clash, _ := experimental["clash_api"].(map[string]any)
+	controller, _ := clash["external_controller"].(string)
+	if controller == "" {
+		return data, nil
+	}
+	if !managed {
+		origins, ok := clash["access_control_allow_origin"].([]any)
+		mode, _ := clash["default_mode"].(string)
+		panel, _ := clash["external_ui"].(string)
+		secret, _ := clash["secret"].(string)
+		dashboard := strings.HasPrefix(controller, "0.0.0.0:") && strings.TrimSpace(panel) != "" && strings.TrimSpace(secret) != ""
+		if !ok || len(origins) != 0 || clash["access_control_allow_private_network"] != false ||
+			mode == "" || (!strings.HasPrefix(controller, "127.0.0.1:") && !dashboard) {
+			return data, nil
+		}
+	}
+	delete(clash, "external_controller")
+	delete(clash, "secret")
+	delete(clash, "access_control_allow_origin")
+	delete(clash, "access_control_allow_private_network")
+	return json.Marshal(config)
+}
+
 func (svc *SingboxService) validateCoreLaunch(snapshot *coreConfigSnapshot, data []byte) (*coreLaunchConfig, error) {
+	data, err := withoutGeneratedClashListener(data, snapshot.Manifest != nil && !snapshot.Manifest.Legacy)
+	if err != nil {
+		return nil, err
+	}
 	data, state, err := runtimeTUNConfig(data, systemTUNIPv6)
 	if err != nil {
 		return nil, err

@@ -38,7 +38,6 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
     String token;
     boolean connected;
     boolean pending;
-    String message = "";
     private int errorResource;
 
     String error() {
@@ -168,24 +167,16 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
         token = credential;
         connected = active;
         pending = "Connecting VPN".equals(text);
-        errorResource = 0;
-        if ("Starting local management".equals(text)) message = host.getString(R.string.splash_starting);
-        else if ("VPN connected".equals(text)) message = host.getString(R.string.vpn_connected);
-        else if ("VPN disconnected".equals(text)) message = host.getString(R.string.vpn_disconnected);
-        else if (pending) message = host.getString(R.string.vpn_connecting);
-        else if (text == null || text.isEmpty()) message = "";
-        else {
-            errorResource = switch (text) {
-                case "NO_ENABLED_NODES" -> R.string.vpn_no_enabled_nodes;
-                case "VPN_PERMISSION_REQUIRED" -> R.string.vpn_permission_required;
-                case "VPN_PERMISSION_REVOKED" -> R.string.vpn_permission_revoked;
-                case "VPN_NO_TUNNEL" -> R.string.vpn_no_tunnel;
-                case "VPN_BACKEND_FAILED" -> R.string.vpn_backend_failed;
-                case "VPN_DISCONNECT_FAILED" -> R.string.vpn_disconnect_failed;
-                default -> endpoint == null ? R.string.vpn_backend_failed : R.string.vpn_connect_failed;
-            };
-            message = error();
-        }
+        errorResource = switch (text == null ? "" : text) {
+            case "", "Starting local management", "Connecting VPN", "VPN connected", "VPN disconnected" -> 0;
+            case "NO_ENABLED_NODES" -> R.string.vpn_no_enabled_nodes;
+            case "VPN_PERMISSION_REQUIRED" -> R.string.vpn_permission_required;
+            case "VPN_PERMISSION_REVOKED" -> R.string.vpn_permission_revoked;
+            case "VPN_NO_TUNNEL" -> R.string.vpn_no_tunnel;
+            case "VPN_BACKEND_FAILED" -> R.string.vpn_backend_failed;
+            case "VPN_DISCONNECT_FAILED" -> R.string.vpn_disconnect_failed;
+            default -> endpoint == null ? R.string.vpn_backend_failed : R.string.vpn_connect_failed;
+        };
         changed.run();
         if (!closed
                 && !host.isFinishing()
@@ -210,7 +201,6 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
             if (service != null) service.clearDesiredVpn();
             pending = true;
             errorResource = 0;
-            message = host.getString(R.string.vpn_disconnected);
             changed.run();
             start(false, false);
             return;
@@ -223,7 +213,6 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
         autoResumePending = autoResume;
         pending = true;
         errorResource = 0;
-        message = host.getString(R.string.vpn_connecting);
         changed.run();
         int current = ++generation;
         CompletableFuture.supplyAsync(() -> VpnService.prepare(host.getApplicationContext()))
@@ -298,7 +287,6 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
         Log.w("AckwrapVpn", "VPN request failed: " + host.getResources().getResourceEntryName(resource));
         pending = false;
         errorResource = resource;
-        message = error();
         changed.run();
     }
 }

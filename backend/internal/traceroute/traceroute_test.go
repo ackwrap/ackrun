@@ -6,8 +6,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"testing"
 	"time"
+
+	"golang.org/x/net/icmp"
+	"golang.org/x/net/ipv4"
+	"golang.org/x/net/ipv6"
 )
 
 func TestNormalizedOptionsUsesDefaults(t *testing.T) {
@@ -95,5 +100,80 @@ func TestNextEchoIDIsUnique(t *testing.T) {
 	second := nextEchoID()
 	if first <= 0 || first > 0xffff || second <= 0 || second > 0xffff || first == second {
 		t.Fatalf("unexpected echo IDs: %d %d", first, second)
+	}
+}
+
+func TestMobileICMPLoopback(t *testing.T) {
+	if runtime.GOOS != "android" && runtime.GOOS != "ios" {
+		t.Skip("requires the mobile datagram transport")
+	}
+	for _, addr := range []string{"127.0.0.1", "::1"} {
+		t.Run(addr, func(t *testing.T) {
+			dst := canonicalIP(net.ParseIP(addr))
+			options := DefaultOptions()
+			protected := false
+			options.ProtectSocket = func(fd int) error {
+				protected = fd >= 0
+				return nil
+			}
+			p, err := newICMPProber(dst, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			if runtime.GOOS == "android" && !protected {
+				t.Fatal("probe socket missed the VPN protection callback")
+			}
+			for ttl := 1; ttl <= 2; ttl++ {
+				hop, err := p.ProbeTTL(t.Context(), ttl, 3)
+				if err != nil || !hop.Reached() {
+					t.Fatalf("TTL %d: no loopback reply, err=%v", ttl, err)
+				}
+			}
+		})
+	}
+}
+
+func TestTraceICMPResponses(t *testing.T) {
+	for _, v4 := range []bool{true, false} {
+		p := &icmpProber{ipv4: v4, echoID: 413, protocol: 58, echoReplyType: ipv6.ICMPTypeEchoReply, dstIP: net.ParseIP("2001:db8::1")}
+		router := net.ParseIP("2001:db8::2")
+		var exceeded icmp.Type = ipv6.ICMPTypeTimeExceeded
+		packet := make([]byte, 40+8)
+		packet[0], packet[6], packet[40] = 0x60, 58, byte(ipv6.ICMPTypeEchoRequest)
+		copy(packet[24:40], p.dstIP)
+		if v4 {
+			p.protocol, p.echoReplyType, p.dstIP = 1, ipv4.ICMPTypeEchoReply, net.ParseIP("192.0.2.1").To4()
+			router = net.ParseIP("192.0.2.2")
+			exceeded = ipv4.ICMPTypeTimeExceeded
+			packet = make([]byte, 20+8)
+			packet[0], packet[9], packet[20] = 0x45, 1, byte(ipv4.ICMPTypeEcho)
+			copy(packet[16:20], p.dstIP)
+		}
+		binary.BigEndian.PutUint16(packet[len(packet)-4:], uint16(p.echoID))
+		binary.BigEndian.PutUint16(packet[len(packet)-2:], 13)
+		hop, err := (&icmp.Message{Type: exceeded, Body: &icmp.TimeExceeded{Data: packet}}).Marshal(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, ok, _ := p.decodeReply(hop, router)
+		if !ok || reply.reached || reply.seq != 13 || !reply.ip.Equal(router) {
+			t.Fatal("lost intermediate hop")
+		}
+		echo, err := (&icmp.Message{Type: p.echoReplyType, Body: &icmp.Echo{ID: p.echoID, Seq: 14}}).Marshal(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, _ := p.decodeReply(echo, router); ok {
+			t.Fatal("an unrelated echo completed the trace")
+		}
+		reply, ok, _ = p.decodeReply(echo, p.dstIP)
+		if !ok || !reply.reached || reply.seq != 14 {
+			t.Fatal("lost destination reply")
+		}
+		p.echoID++
+		if _, ok, _ := p.decodeReply(hop, router); ok {
+			t.Fatal("accepted another probe's TTL error")
+		}
 	}
 }

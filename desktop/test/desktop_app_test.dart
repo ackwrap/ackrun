@@ -1500,6 +1500,16 @@ void main() {
     final content = find.byType(WorkspacePageInsets);
     final core = find.byKey(const ValueKey('dashboard-core'));
 
+    for (final width in [1860.0, 2560.0]) {
+      tester.view.physicalSize = Size(width, 1024);
+      await tester.pumpAndSettle();
+      await _navigate(tester, 'DNS 管理');
+      final dnsInsets = tester.widget<WorkspacePageInsets>(content).value;
+      await _navigate(tester, '配置生成');
+      expect(tester.widget<WorkspacePageInsets>(content).value, dnsInsets);
+    }
+    await _navigate(tester, '控制面板');
+
     for (final width in [1360.0, 637.0]) {
       tester.view.physicalSize = Size(width, 780);
       await tester.pumpAndSettle();
@@ -2591,6 +2601,97 @@ void main() {
     await tester.pumpAndSettle();
     expect(inside(find.byType(BackdropFilter)), findsOneWidget);
     expect(inside(find.text('GLO')), findsOneWidget);
+  });
+
+  testWidgets('mobile proxy workbench uses the safe area for live groups', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(428, 926)
+      ..padding = const FakeViewPadding(top: 48, bottom: 34);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewInsets);
+    final api = _FakeApi()
+      ..runtime = _runtime('running')
+      ..groups = [
+        ProxyGroup(
+          name: 'GLOBAL',
+          type: 'Fallback',
+          members: List.generate(28, (i) => 'Member $i'),
+          selected: 'Member 1',
+        ),
+        for (int i = 1; i < 20; i++)
+          ProxyGroup(
+            name: 'Pool $i',
+            type: 'Selector',
+            members: const ['Alpha', 'Beta'],
+            selected: 'Alpha',
+            delayMs: 150 - i,
+          ),
+      ];
+    final session = DesktopSession((_, _) => api)
+      ..connectInitial('127.0.0.1:8080', null);
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ackwrapTheme(Brightness.dark, density: AckwrapDensity.mobile),
+        home: const Scaffold(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final dialog = showDesktopProxyWorkbenchDialog(
+      tester.element(find.byType(Scaffold)),
+      session,
+    );
+    await tester.pumpAndSettle();
+    final close = find.byType(CloseButton);
+    expect(tester.getTopLeft(close).dy, 48);
+    expect(find.text(strings.close), findsNothing);
+    final list = tester.getRect(find.byType(ListView));
+    expect(list.width, 408);
+    expect(list.bottom, 926 - 34);
+    expect(list.height, greaterThan(700));
+    expect(find.text(strings.testAll).hitTestable(), findsOneWidget);
+    expect(find.text('Pool 7').hitTestable(), findsOneWidget);
+    await tester.tap(find.text(strings.nodeGroupsTab));
+    await tester.pumpAndSettle();
+    expect(find.text('GLOBAL'), findsNothing);
+    await tester.tap(find.byTooltip(strings.defaultOrder));
+    await tester.pumpAndSettle();
+    expect(find.text('Pool 19').hitTestable(), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Pool 19');
+    await tester.pumpAndSettle();
+    tester.view
+      ..physicalSize = const Size(732, 360)
+      ..viewInsets = const FakeViewPadding(bottom: 144);
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+    expect(tester.takeException(), isNull);
+    tester.view
+      ..physicalSize = const Size(428, 926)
+      ..resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(strings.expandAll));
+    await tester.pumpAndSettle();
+    final alpha = find.byKey(const ValueKey(('Pool 19', 'Alpha')));
+    final beta = find.byKey(const ValueKey(('Pool 19', 'Beta')));
+    expect(tester.getTopLeft(alpha).dy, tester.getTopLeft(beta).dy);
+    await tester.tap(beta);
+    await tester.pumpAndSettle();
+    expect(api.proxyWrites, [(group: 'Pool 19', member: 'Beta')]);
+    tester.view.physicalSize = const Size(320, 620);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(strings.testAll));
+    await tester.pumpAndSettle();
+    expect(api.groupDelayTests, ['Pool 19']);
+    expect(tester.takeException(), isNull);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    await dialog;
+    expect(find.byType(ProxyGroupsWorkbench), findsNothing);
   });
 
   testWidgets('narrow workbench scrolls to the group opened from overview', (

@@ -190,13 +190,11 @@ class _GeoLookupDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme, t = AckwrapTokens.of(context);
     Widget fact(String label, String value) => _GeoBox(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: AckwrapTableField(
+        label,
+        Text(value, style: theme.titleSmall),
+        labelStyle: theme.labelSmall?.copyWith(color: t.tertiary),
         spacing: 4,
-        children: [
-          Text(label, style: theme.labelSmall?.copyWith(color: t.tertiary)),
-          Text(value, style: theme.titleSmall),
-        ],
       ),
     );
     Widget match(String title, List<String> values, {bool ip = false}) =>

@@ -34,6 +34,8 @@ typedef NodeTraceHop = ({
 
 enum NodeTracePhase { started, hop, completed, failed, canceled }
 
+enum NodeTraceFailure { icmpPermission, resolution, other }
+
 class NodeTraceEvent {
   const NodeTraceEvent._({
     required this.id,
@@ -42,12 +44,14 @@ class NodeTraceEvent {
     required this.targetIp,
     required this.duration,
     required this.reached,
+    this.failure,
     this.hop,
   });
   final String id, uid, targetIp;
   final NodeTracePhase phase;
   final int duration;
   final bool reached;
+  final NodeTraceFailure? failure;
   final NodeTraceHop? hop;
 
   static NodeTraceEvent? decode(Object? data) {
@@ -74,10 +78,29 @@ class NodeTraceEvent {
           _ => 0,
         },
         reached: data['reached'] == true,
+        failure: phase == NodeTracePhase.failed
+            ? _failure(data['error'])
+            : null,
         hop: hop,
       );
     }
     return null;
+  }
+
+  // Backend errors may contain private addresses. Keep only the category.
+  static NodeTraceFailure _failure(Object? error) {
+    if (error is! String) return NodeTraceFailure.other;
+    final message = error.toLowerCase();
+    if (message.startsWith('open icmp socket:') &&
+        (message.contains('operation not permitted') ||
+            message.contains('permission denied'))) {
+      return NodeTraceFailure.icmpPermission;
+    }
+    if (message.startsWith('resolve trace target with alidns doh:') ||
+        message.startsWith('alidns doh returned ')) {
+      return NodeTraceFailure.resolution;
+    }
+    return NodeTraceFailure.other;
   }
 
   static NodeTraceHop? _decodeHop(Object? data) {
@@ -229,6 +252,14 @@ class NodeInspectionsApi {
 }
 
 final _host = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,252}$');
+
+// Node rows and diagnostics may display a host, never a connection URI.
+String nodeTraceHost(Object? value) {
+  if (value is! String) return '';
+  final host = value.trim();
+  return _host.hasMatch(host) ? host : _ip(host);
+}
+
 String _ip(Object? value) =>
     value is String &&
         value.length <= 64 &&

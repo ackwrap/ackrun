@@ -2,33 +2,89 @@ name: Ackwrap
 options:
   deploymentTarget:
     iOS: "15.0"
+packages:
+  FlutterNativeIntegration:
+    path: ../build/ios/SwiftPackages/FlutterNativeIntegration
 settings:
   base:
     ACKWRAP_BUNDLE_ID: org.ackwrap.mobile
     ACKWRAP_APP_GROUP: group.$(ACKWRAP_BUNDLE_ID)
     SWIFT_VERSION: "5.0"
-    SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Artifacts/ios-arm64/libackwrap.h
-    OTHER_LDFLAGS: '$(inherited) "$(SRCROOT)/Artifacts/ios-arm64/libackwrap.a" -lresolv'
     SUPPORTED_PLATFORMS: iphoneos
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
+  AckwrapCore:
+    type: framework
+    platform: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(ACKWRAP_BUNDLE_ID).core
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        # Strip the archive's local symbols while keeping the exported C interface.
+        STRIP_STYLE: non-global
+        # Load the Go archive even though the Swift callers live in other targets.
+        OTHER_LDFLAGS: >-
+          $(inherited) -force_load "$(SRCROOT)/Artifacts/ios-arm64/libackwrap.a"
+          -Wl,-exported_symbol,_Ackwrap*
+          "$(SRCROOT)/Artifacts/ios-arm64/libcronet.a" -lresolv
+          -framework CoreFoundation -framework CoreGraphics -framework CoreText
+          -framework Foundation -framework Security -framework UIKit -framework CFNetwork
+          -framework Network -framework MobileCoreServices -framework SystemConfiguration
+          -framework UniformTypeIdentifiers -framework CoreTelephony -framework CryptoTokenKit
+          -framework LocalAuthentication
   Ackwrap:
     type: application
     platform: iOS
     sources:
       - path: App
         excludes: [Info.plist]
+      - path: Assets.xcassets
       - path: Shared
         excludes: [Ackwrap.entitlements]
+      - path: Actions
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ACKWRAP_BUNDLE_ID)
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Artifacts/ios-arm64/libackwrap.h
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks
         INFOPLIST_FILE: App/Info.plist
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) ACKWRAP_APP
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Shared/Ackwrap.entitlements
+        FLUTTER_SWIFT_PACKAGE_OUTPUT: $(SRCROOT)/../build/ios/SwiftPackages
     dependencies:
+      - target: AckwrapCore
+        embed: true
       - target: AckwrapTunnel
         embed: true
+      - target: AckwrapWidgets
+        embed: true
+      - package: FlutterNativeIntegration
+    postBuildScripts:
+      - name: Assemble Flutter
+        script: /bin/sh "$FLUTTER_SWIFT_PACKAGE_OUTPUT/Scripts/flutter_integration.sh" assemble
+        basedOnDependencyAnalysis: false
+        inputFileLists:
+          - $(FLUTTER_SWIFT_PACKAGE_OUTPUT)/Scripts/FlutterAssembleInputs.xcfilelist
+  AckwrapWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+        excludes: [Info.plist, AckwrapWidgets.entitlements]
+      - path: Actions
+      - path: Shared/WidgetBridge.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(ACKWRAP_BUNDLE_ID).widgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Widgets/AckwrapWidgets.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
   AckwrapTunnel:
     type: app-extension
     platform: iOS
@@ -40,6 +96,23 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ACKWRAP_BUNDLE_ID).tunnel
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Tunnel/TunnelBridge.h
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/../../Frameworks
         INFOPLIST_FILE: Tunnel/Info.plist
         CODE_SIGN_ENTITLEMENTS: Shared/Ackwrap.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    dependencies:
+      - target: AckwrapCore
+        embed: false
+schemes:
+  Ackwrap:
+    build:
+      targets:
+        Ackwrap: all
+      preActions:
+        - name: Prepare Flutter
+          settingsTarget: Ackwrap
+          script: /bin/sh "$FLUTTER_SWIFT_PACKAGE_OUTPUT/Scripts/flutter_integration.sh" prebuild
+    archive:
+      config: Release

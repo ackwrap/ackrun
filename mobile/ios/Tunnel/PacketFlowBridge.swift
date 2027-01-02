@@ -1,16 +1,19 @@
 import Darwin
 import Foundation
 import NetworkExtension
+import os
 
 struct TunnelSettings: Decodable {
     let addresses: [String]
     let routes: [String]
+    let excludeRoutes: [String]?
     let dns: [String]?
     let mtu: Int
     let splitOnly: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case addresses, routes, dns, mtu
+        case excludeRoutes = "exclude_routes"
         case splitOnly = "split_only"
     }
 
@@ -21,6 +24,12 @@ struct TunnelSettings: Decodable {
         var mask: String {
             let value = bits == 0 ? 0 : UInt32.max << (32 - bits)
             return [24, 16, 8, 0].map { String((value >> $0) & 255) }.joined(separator: ".")
+        }
+        var route4: NEIPv4Route {
+            bits == 0 ? NEIPv4Route.default() : NEIPv4Route(destinationAddress: address, subnetMask: mask)
+        }
+        var route6: NEIPv6Route {
+            bits == 0 ? NEIPv6Route.default() : NEIPv6Route(destinationAddress: address, networkPrefixLength: NSNumber(value: bits))
         }
 
         init(_ value: String) throws {
@@ -41,25 +50,29 @@ struct TunnelSettings: Decodable {
         settings.mtu = NSNumber(value: mtu)
         let addresses = try addresses.map(Prefix.init)
         let routes = try routes.map(Prefix.init)
+        let excluded = try (excludeRoutes ?? []).map(Prefix.init)
         let v4 = addresses.filter { !$0.isIPv6 }
         if !v4.isEmpty {
             let ipv4 = NEIPv4Settings(addresses: v4.map(\.address), subnetMasks: v4.map(\.mask))
-            ipv4.includedRoutes = routes.filter { !$0.isIPv6 }.map {
-                NEIPv4Route(destinationAddress: $0.address, subnetMask: $0.mask)
-            }
+            ipv4.includedRoutes = routes.filter { !$0.isIPv6 }.map(\.route4)
+            ipv4.excludedRoutes = excluded.filter { !$0.isIPv6 }.map(\.route4)
             settings.ipv4Settings = ipv4
         }
         let v6 = addresses.filter(\.isIPv6)
         if !v6.isEmpty {
             let ipv6 = NEIPv6Settings(addresses: v6.map(\.address), networkPrefixLengths: v6.map { NSNumber(value: $0.bits) })
-            ipv6.includedRoutes = routes.filter(\.isIPv6).map {
-                NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.bits))
-            }
+            ipv6.includedRoutes = routes.filter(\.isIPv6).map(\.route6)
+            ipv6.excludedRoutes = excluded.filter(\.isIPv6).map(\.route6)
             settings.ipv6Settings = ipv6
         }
         if let dns, !dns.isEmpty {
             let resolver = NEDNSSettings(servers: dns)
-            resolver.matchDomains = [""]
+            // Match sing-box for Apple: a default IPv4 route already makes
+            // this the default resolver. Only split routes need a catch-all.
+            if settings.ipv4Settings?.includedRoutes?.contains(where: { $0.destinationSubnetMask == "0.0.0.0" }) != true {
+                resolver.matchDomains = [""]
+                resolver.matchDomainsNoSearch = true
+            }
             settings.dnsSettings = resolver
         }
         return settings
@@ -68,30 +81,50 @@ struct TunnelSettings: Decodable {
 
 final class PacketFlowBridge {
     private let flow: NEPacketTunnelFlow
-    private let queue = DispatchQueue(label: "org.ackwrap.packet-flow")
+    private let queue = DispatchQueue(label: "org.ackwrap.packet-flow", autoreleaseFrequency: .workItem)
     private let ownedDescriptor: Int32
     private let flowDescriptor: Int32
     private let mtu: Int
     private var readSource: DispatchSourceRead?
+    private var reportedWriteFailure = false
+    private let log = Logger(subsystem: "org.ackwrap.mobile", category: "packet-flow")
 
     init(flow: NEPacketTunnelFlow, mtu: Int) throws {
+        let descriptors = try Self.makeChannel(mtu: mtu)
+        self.flow = flow
+        self.mtu = mtu
+        ownedDescriptor = descriptors[0]
+        flowDescriptor = descriptors[1]
+    }
+
+    static func makeChannel(mtu: Int) throws -> [Int32] {
         var descriptors: [Int32] = [-1, -1]
         guard socketpair(AF_UNIX, SOCK_DGRAM, 0, &descriptors) == 0 else {
             throw VPNError("Could not allocate the packet tunnel channel")
         }
         for descriptor in descriptors {
             var noSignal: Int32 = 1
+            // Darwin limits each UNIX datagram by SO_SNDBUF. The default can
+            // be smaller than the tunnel's MTU plus the address-family header.
+            let length = socklen_t(MemoryLayout<Int32>.size)
+            for option in [SO_SNDBUF, SO_RCVBUF] {
+                var capacity: Int32 = 256 * 1024
+                if setsockopt(descriptor, SOL_SOCKET, option, &capacity, length) != 0 {
+                    capacity = Int32(mtu + 4)
+                    guard setsockopt(descriptor, SOL_SOCKET, option, &capacity, length) == 0 else {
+                        descriptors.forEach { _ = Darwin.close($0) }
+                        throw VPNError("Could not size the packet tunnel channel")
+                    }
+                }
+            }
             guard fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0,
                   fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0,
-                  setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                  setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, length) == 0 else {
                 descriptors.forEach { _ = Darwin.close($0) }
                 throw VPNError("Could not configure the packet tunnel channel")
             }
         }
-        self.flow = flow
-        self.mtu = mtu
-        ownedDescriptor = descriptors[0]
-        flowDescriptor = descriptors[1]
+        return descriptors
     }
 
     func start() -> Int32 {
@@ -121,8 +154,13 @@ final class PacketFlowBridge {
                 var header = family.uint32Value.bigEndian
                 var frame = withUnsafeBytes(of: &header) { Data($0) }
                 frame.append(packet)
-                frame.withUnsafeBytes {
-                    _ = send(self.flowDescriptor, $0.baseAddress, $0.count, 0)
+                let sent = frame.withUnsafeBytes {
+                    send(self.flowDescriptor, $0.baseAddress, $0.count, 0)
+                }
+                if sent < 0 && !reportedWriteFailure {
+                    let code = errno
+                    reportedWriteFailure = true
+                    log.error("Could not forward packet to core, errno=\(code)")
                 }
             }
         }
@@ -152,7 +190,7 @@ final class PacketFlowBridge {
 // associated with the provider, including while the core configuration reloads.
 final class PacketFlowReader {
     private let flow: NEPacketTunnelFlow
-    private let queue = DispatchQueue(label: "org.ackwrap.packet-reader")
+    private let queue = DispatchQueue(label: "org.ackwrap.packet-reader", autoreleaseFrequency: .workItem)
     private var bridge: PacketFlowBridge?
     private var reading = false
 

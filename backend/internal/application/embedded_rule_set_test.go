@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -46,10 +45,8 @@ func TestEmbeddedRuleSetsStartAndReloadWithoutAckwrapHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mixed, clash := reserveEmbeddedTestPort(t), reserveEmbeddedTestPort(t)
-	require(f.app.store.SetExperimentalSettings(&model.ExperimentalSettings{
-		ClashAPIEnabled: true, ClashAPIPort: strconv.Itoa(clash.Addr().(*net.TCPAddr).Port),
-	}))
+	mixed := reserveEmbeddedTestPort(t)
+	require(f.app.store.SetExperimentalSettings(&model.ExperimentalSettings{}))
 	require(f.app.store.SetInboundMode("mixed"))
 	require(f.app.store.SetProxyMode("rule"))
 	require(f.app.store.SetNTPSettings(&model.NTPSettings{}))
@@ -97,7 +94,6 @@ func TestEmbeddedRuleSetsStartAndReloadWithoutAckwrapHTTP(t *testing.T) {
 	}
 
 	require(mixed.Close())
-	require(clash.Close())
 	f.api(http.MethodPost, "/core/start", nil, bridgeAdminToken, http.StatusOK)
 	if subscriptionHits.Load() != 1 || legacyHits.Load() != 0 {
 		t.Fatalf("startup did not get subscription directly: upstream=%d loopback=%d", subscriptionHits.Load(), legacyHits.Load())

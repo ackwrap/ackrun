@@ -11,10 +11,15 @@ ButtonStyle _nodeDialogButton(BuildContext context, {double width = 52}) =>
     );
 
 class _NodeDetailsDialog extends StatefulWidget {
-  const _NodeDetailsDialog({required this.node, required this.api});
+  const _NodeDetailsDialog({
+    required this.node,
+    required this.api,
+    required this.onPreferred,
+  });
 
   final DesktopNode node;
   final NodeInspectionsApi? api;
+  final VoidCallback? onPreferred;
 
   @override
   State<_NodeDetailsDialog> createState() => _NodeDetailsDialogState();
@@ -63,6 +68,19 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
       focusClose: !canShare,
       title: Text(strings.nodeDetails),
       headerActions: [
+        if (!t.mobile)
+          AckwrapIconAction(
+            label: node.preferred ? strings.undoPriority : strings.setPriority,
+            icon: node.preferred
+                ? Icons.star_rounded
+                : Icons.star_border_rounded,
+            onPressed: _copying || widget.onPreferred == null
+                ? null
+                : () {
+                    Navigator.of(context).pop();
+                    widget.onPreferred!();
+                  },
+          ),
         Tooltip(
           message: strings.copySharedLinkWithLinkSend,
           child: OutlinedButton(
@@ -92,8 +110,14 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
               columns: 2,
               minViewportWidth: 768,
               children: [
-                Text(strings.nodeUid(_shortUid(node))),
-                Text(strings.addressHidden2),
+                Text(
+                  strings.nodeUid(
+                    LibraryNodeActions.supportsUid(node.uid)
+                        ? node.uid
+                        : strings.hidden,
+                  ),
+                ),
+                Text(strings.fieldValue(strings.address, _nodeAddress(node))),
                 Text(strings.agreement2((_nodeProtocol(node)).toString())),
                 Text(strings.subscriptions6((_nodeSource(node)).toString())),
               ],
@@ -112,7 +136,9 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(strings.configureSummary),
-                      Text(strings.status2((_nodeStatus(node)).toString())),
+                      Text(
+                        strings.status2(_nodeStatus(node, mobile: t.mobile)),
+                      ),
                       Text(
                         strings.enabledPreferred(
                           node.enabled ? strings.yes : strings.no,
@@ -264,15 +290,22 @@ class _NodeRenameDialogState extends State<_NodeRenameDialog> {
 }
 
 class _NodeDeleteDialog extends StatelessWidget {
-  const _NodeDeleteDialog({required this.count});
+  const _NodeDeleteDialog({required this.count, this.singleName});
   final int count;
+  final String? singleName;
 
   @override
   Widget build(BuildContext context) => AckwrapDialog(
     size: AckwrapDialogSize.small,
     closable: false,
-    title: Text(strings.batchRemoveNode),
-    content: Text(strings.determinesToDeleteSelectedNodesAll(count.toString())),
+    title: Text(
+      singleName == null ? strings.batchRemoveNode : strings.confirmDelete,
+    ),
+    content: Text(
+      singleName == null
+          ? strings.determinesToDeleteSelectedNodesAll(count.toString())
+          : strings.confirmDeleteNamedItem(singleName!),
+    ),
     actions: [
       OutlinedButton(
         autofocus: true,

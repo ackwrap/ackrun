@@ -13,7 +13,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from build import NATIVE_TARGETS, ROOT, build_binary, build_frontend, run
+from build import ROOT, build_binary, build_frontend, desktop_environment, run
 from build_release import VERSION_PATTERN
 
 
@@ -102,6 +102,7 @@ def package_windows(backend: Path, client: Path, work: Path, output: Path, versi
     compiler = shutil.which("ISCC") or Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"
     run([
         str(compiler), "/Qp", f"/DVersion={version}", f"/DBackend={backend}",
+        f"/DCronet={backend.with_name('libcronet.dll')}",
         f"/DDriver={work}", f"/DPanel={bundle}", f"/DOutputDir={output}", f"/DChinese={chinese}",
         f"/DLicenseNotice={license_notice}",
         str(PACKAGING / "windows/Ackwrap.iss"),
@@ -128,6 +129,7 @@ def package_linux(backend: Path, client: Path, work: Path, output: Path, version
     payload = work / "payload"
     source = PACKAGING / "linux"
     install_file(backend, payload / "usr/bin/ackwrap", executable=True)
+    install_file(backend.with_name("libcronet.so"), payload / "usr/lib/ackwrap/libcronet.so")
     shutil.copytree(client, payload / "usr/lib/ackwrap/panel", symlinks=True)
     install_file(source / "ackwrap.service", payload / "usr/lib/systemd/system/ackwrap.service")
     install_file(source / "setup-panel-access", payload / "usr/lib/ackwrap/setup-panel-access", executable=True)
@@ -210,7 +212,7 @@ def main() -> None:
     client = build_client(target, arch, version.split("-", 1)[0])
     with tempfile.TemporaryDirectory(prefix="ackwrap-package-") as folder:
         work = Path(folder)
-        env = {**os.environ, "GOOS": NATIVE_TARGETS[target], "GOARCH": arch, "CGO_ENABLED": "0"}
+        env = {**os.environ, **desktop_environment(target, arch)}
         backend = build_binary(arch, version, work, env, target)
         if target == "linux":
             package_linux(backend, client, work, output, version)

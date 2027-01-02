@@ -31,8 +31,8 @@ func registerSettingsTools(s *mcp.Server, api *apiExecutor) {
 	bodyTool[struct {
 		Rules []model.TrafficBypassRule `json:"rules"`
 	}](s, api, "set_traffic_bypass", "Save all traffic exclusions. Protected interface changes must be confirmed in the management panel.", http.MethodPut, "/settings/traffic-bypass")
-	fixedTool(s, api, "get_experimental_settings", "Read experimental settings, Clash API hides.", http.MethodGet, "/settings/experimental")
-	bodyTool[model.ExperimentalSettings](s, api, "set_experimental_settings", "Save complete experimental settings; read and keep the remaining fields first. Read results do not contain Clash API Secret, save external panel authentications by providing explicitly existing secret, empty values clear.", http.MethodPut, "/settings/experimental")
+	fixedTool(s, api, "get_experimental_settings", "Read cache file, FakeIP and DNS persistence settings.", http.MethodGet, "/settings/experimental")
+	bodyTool[model.ExperimentalSettings](s, api, "set_experimental_settings", "Save all cache file, FakeIP and DNS persistence settings together.", http.MethodPut, "/settings/experimental")
 	fixedTool(s, api, "get_update_settings", "Read updated download settings.", http.MethodGet, "/settings/update")
 	bodyTool[model.UpdateSettings](s, api, "set_update_settings", "Modify Update Download Settings.", http.MethodPut, "/settings/update")
 	fixedTool(s, api, "list_node_filters", "Lists the nodal filter rules used for subscriptions and local imports.", http.MethodGet, "/settings/node-filters")

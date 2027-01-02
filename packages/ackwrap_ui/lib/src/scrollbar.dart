@@ -37,3 +37,79 @@ class AckwrapScrollbar extends StatelessWidget {
     );
   }
 }
+
+/// Vertical previews wrap. Horizontal previews reserve a gutter only on overflow.
+class AckwrapCodeBlock extends StatelessWidget {
+  const AckwrapCodeBlock({
+    super.key,
+    required this.code,
+    required this.style,
+    this.selectable = false,
+  }) : horizontalController = null,
+       textKey = null;
+
+  const AckwrapCodeBlock.horizontal({
+    super.key,
+    required this.code,
+    required this.style,
+    required ScrollController controller,
+    this.textKey,
+  }) : horizontalController = controller,
+       selectable = false;
+
+  final String code;
+  final TextStyle? style;
+  final ScrollController? horizontalController;
+  final Key? textKey;
+  final bool selectable;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = horizontalController;
+    if (controller == null) {
+      return SingleChildScrollView(
+        primary: false,
+        padding: const EdgeInsets.all(16),
+        child: selectable
+            ? SelectableText(code, style: style)
+            : Text(code, style: style),
+      );
+    }
+    final t = AckwrapTokens.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const inset = 12.0;
+        final measurement = TextPainter(
+          text: TextSpan(text: code, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final overflow = measurement.width > constraints.maxWidth - 2 * inset;
+        measurement.dispose();
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(t.radiusMedium),
+          child: ColoredBox(
+            color: t.elevated,
+            child: AckwrapScrollbar(
+              axis: Axis.horizontal,
+              controller: controller,
+              thumbColor: t.pageScrollThumb,
+              child: SingleChildScrollView(
+                controller: controller,
+                primary: false,
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.fromLTRB(
+                  inset,
+                  inset,
+                  inset,
+                  overflow ? inset + 15 : inset,
+                ),
+                child: Text(code, key: textKey, style: style, softWrap: false),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

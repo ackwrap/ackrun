@@ -175,7 +175,7 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
             actions: [
               _tag(context, k['prefix'] as String? ?? '—'),
               const SizedBox(width: 8),
-              _aiSwitch(
+              ackwrapSwitch(
                 context,
                 key: ValueKey('ai-gateway-key-toggle-$id'),
                 value: enabled,
@@ -261,24 +261,12 @@ extension _GatewaySettingsPage on _AiWorkbenchPageState {
 
   Future<void> _confirmKeyAction(_Row k, {required bool rotate}) async {
     final title = rotate ? strings.aiKeyRotate : strings.aiRemove;
-    final confirmed = await _showAiDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text('$title · ${k['name']}'),
-        content: Text(
-          rotate ? strings.aiKeyRotateHint : strings.aiKeyDeleteHint,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d),
-            child: Text(strings.aiCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(d, true),
-            child: Text(title),
-          ),
-        ],
-      ),
+    final confirmed = await _confirmAiAction(
+      context,
+      title: Text('$title · ${k['name']}'),
+      content: Text(rotate ? strings.aiKeyRotateHint : strings.aiKeyDeleteHint),
+      cancelLabel: strings.aiCancel,
+      confirmLabel: title,
     );
     if (!mounted || confirmed != true) return;
     final res = await _sendAndReturn(
@@ -501,7 +489,7 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          _aiSwitch(
+          ackwrapSwitch(
             context,
             key: const ValueKey('ai-privacy-enable'),
             value: _enabled,
@@ -566,7 +554,7 @@ class _AiPrivacyProtectionCardState extends State<_AiPrivacyProtectionCard> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              leading: _aiSwitch(
+              leading: ackwrapSwitch(
                 context,
                 value: rule['enabled'] == true,
                 onChanged: disabled
@@ -1047,7 +1035,7 @@ class _AiWarmupSettingsCardState extends State<_AiWarmupSettingsCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          _aiSwitch(
+          ackwrapSwitch(
             context,
             key: const ValueKey('ai-warmup-enable'),
             value: _enabled,

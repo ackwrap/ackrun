@@ -173,6 +173,39 @@ func TestTrafficInsightsDirectionKeepsMatchingEvidence(t *testing.T) {
 	}
 }
 
+func TestTrafficInsightsLiveOverlayIsIsolated(t *testing.T) {
+	agg := newTrafficInsightsAggregator(500, time.Now())
+	rec := trafficConnectionRecord{
+		Domain: "sample.example", DestIP: "192.0.2.1", SourceIP: "192.0.2.2",
+		Direction: model.TrafficDirectionProxy, Outbound: "proxy", Rule: "closed",
+		Chain: []string{"proxy"}, UploadBytes: 100, SeenAt: 1,
+	}
+	agg.Record(rec)
+	other := rec
+	other.Domain = "other.example"
+	agg.Record(other)
+	live := rec
+	live.Rule, live.SeenAt = "live", 2
+	query := model.TrafficInsightsQuery{Dimension: model.TrafficDimensionDomain}
+	for range 2 {
+		rows := agg.Query(query, []trafficConnectionRecord{live, live}).Rows
+		if len(rows) != 2 || rows[0].UploadBytes != 300 || rows[0].ActiveConnections != 2 ||
+			rows[0].LatestMatch.Rule != "live" || rows[0].Exits[0].Connections != 3 {
+			t.Fatalf("unexpected live rows: %+v", rows)
+		}
+		for _, row := range rows {
+			row.Exits[0].UploadBytes = 0
+			row.LatestMatch.Chain[0] = "changed"
+		}
+	}
+	for _, row := range agg.Query(query, nil).Rows {
+		if row.UploadBytes != 100 || row.ActiveConnections != 0 || row.Exits[0].UploadBytes != 100 ||
+			row.LatestMatch.Rule != "closed" || row.LatestMatch.Chain[0] != "proxy" {
+			t.Fatalf("query changed closed history: %+v", row)
+		}
+	}
+}
+
 func TestTrafficInsightsAggregatorEviction(t *testing.T) {
 	baseTime := time.Date(2026, 4, 1, 10, 0, 0, 0, time.UTC)
 	agg := newTrafficInsightsAggregator(2, baseTime)

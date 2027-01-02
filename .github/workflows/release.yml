@@ -9,13 +9,13 @@ on:
         description: "Release version without the v prefix"
         required: true
         type: string
-        default: "1.6.8"
+        default: "1.6.9"
       publish:
-        description: "Publish to GitHub Releases, attaching macOS installers as they finish (main only)"
+        description: "Publish to GitHub Releases, attaching macOS installers and the unsigned iOS archive as they finish (main only)"
         type: boolean
         default: false
       android:
-        description: "Include Android beta APKs (WebView and Flutter, arm64 and x86_64)"
+        description: "Include Android beta APKs (Flutter, arm64-v8a and x86_64)"
         type: boolean
         default: true
 
@@ -267,7 +267,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # A queued or failed Mac runner must not block the release or the other Mac.
+  # A queued or failed Mac runner must not block the other packages.
   macos_arm64:
     name: Build macOS arm64
     needs: validate
@@ -300,6 +300,39 @@ jobs:
       TARGET: macos
       ARCH: amd64
     steps: *macos-build
+
+  ios:
+    name: Archive iOS arm64 (unsigned)
+    needs: validate
+    runs-on: macos-15
+    timeout-minutes: 55
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - *desktop-checkout
+      - *desktop-tools
+      - *desktop-flutter
+      - name: Prepare XcodeGen
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodebuild -version
+      - name: Archive and verify unsigned iPhone app and extensions
+        run: |
+          set -euo pipefail
+          python3 mobile/build_ios.py --unsigned-archive "$VERSION" \
+            --build-number "$GITHUB_RUN_NUMBER" --output-dir dist
+      - name: Show build errors
+        if: failure()
+        run: grep -hiE 'error:|^fatal:|^FAILURE' mobile/ios/build/adhoc/*.log | tail -n 40 || true
+      - name: Upload unsigned iOS archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ackwrap-${{ inputs.version }}-ios-arm64-unsigned
+          path: dist/ackwrap_${{ inputs.version }}_ios_arm64_unsigned.xcarchive.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
   android:
     name: Build Android APKs
@@ -399,31 +432,23 @@ jobs:
           echo 'b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06  gradle.zip' | sha256sum -c -
           unzip -q gradle.zip
           echo "$RUNNER_TEMP/gradle-9.3.1/bin" >> "$GITHUB_PATH"
-      - name: Build and check both apps and ABIs
+      - name: Build and check Flutter APKs for both ABIs
         run: |
           set -euo pipefail
-          gradle -p mobile/android --no-daemon --build-cache --console=plain assembleRelease \
+          gradle -p mobile/android --no-daemon --build-cache --console=plain :app:assembleRelease \
             "-PackwrapVersion=$VERSION" "-PackwrapVersionCode=$GITHUB_RUN_NUMBER"
           mkdir unsigned
-          for app in WebView Flutter; do
-            root=mobile/android/build
-            package=org.ackwrap.mobile
-            if [[ "$app" == Flutter ]]; then
-              root=mobile/build/app
-              package+=.flutter
-            fi
-            for abi in arm64-v8a x86_64; do
-              apk="$root/outputs/apk/release/Ackwrap-$app-$abi-release-unsigned.apk"
-              badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")"
-              grep -Fq "package: name='$package'" <<< "$badging"
-              grep -Fq "versionName='$VERSION'" <<< "$badging"
-              grep -Fxq "application-label:'Ackwrap'" <<< "$badging"
-              grep -Fxq "native-code: '$abi'" <<< "$badging"
-              manifest="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
-              grep -Eq 'android:extractNativeLibs.*=true' <<< "$manifest"
-              unzip -tq "$apk" "lib/$abi/libackwrap.so"
-              cp "$apk" "unsigned/ackwrap_${VERSION}_android_${app,,}_${abi}_beta.apk"
-            done
+          for abi in arm64-v8a x86_64; do
+            apk="mobile/build/app/outputs/apk/release/Ackwrap-Flutter-$abi-release-unsigned.apk"
+            badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")"
+            grep -Fq "package: name='org.ackwrap.mobile.flutter'" <<< "$badging"
+            grep -Fq "versionName='$VERSION'" <<< "$badging"
+            grep -Fxq "application-label:'Ackwrap'" <<< "$badging"
+            grep -Fxq "native-code: '$abi'" <<< "$badging"
+            manifest="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
+            grep -Eq 'android:extractNativeLibs.*=true' <<< "$manifest"
+            unzip -tq "$apk" "lib/$abi/libackwrap.so" "lib/$abi/libflutter.so" "lib/$abi/libapp.so"
+            cp "$apk" "unsigned/ackwrap_${VERSION}_android_flutter_${abi}_beta.apk"
           done
       - name: Check native library compression
         shell: python
@@ -431,7 +456,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZIP_DEFLATED, ZipFile
 
-          for path in Path("unsigned").glob("*.apk"):
+          for path in Path("unsigned").glob("ackwrap_*_android_flutter_*_beta.apk"):
               with ZipFile(path) as apk:
                   for entry in apk.infolist():
                       if entry.filename.endswith(".so") and entry.compress_type != ZIP_DEFLATED:
@@ -442,7 +467,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: android-${{ inputs.publish && 'unsigned' || 'test' }}-${{ inputs.version }}
-          path: ${{ inputs.publish && 'unsigned' || 'dist' }}/*.apk
+          path: ${{ inputs.publish && 'unsigned' || 'dist' }}/ackwrap_${{ inputs.version }}_android_flutter_*_beta.apk
           if-no-files-found: error
           retention-days: 1
 
@@ -483,7 +508,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ackwrap-${{ inputs.version }}-android
-          path: dist/*.apk
+          path: dist/ackwrap_${{ inputs.version }}_android_flutter_*_beta.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -534,7 +559,7 @@ jobs:
             "dist/ackwrap_${VERSION}_linux_amd64.rpm"
           )
           if [[ "$ANDROID" == true ]]; then
-            assets+=("dist/ackwrap_${VERSION}_android_"{webview,flutter}_{arm64-v8a,x86_64}_beta.apk)
+            assets+=("dist/ackwrap_${VERSION}_android_flutter_"{arm64-v8a,x86_64}_beta.apk)
           fi
           for asset in "${assets[@]}"; do
             [[ -s "$asset" ]] || { echo "Missing release asset: $asset" >&2; exit 1; }
@@ -593,14 +618,15 @@ jobs:
     permissions:
       contents: write
     env:
-      ARCH: arm64
-    steps: &attach-macos
-      - name: Download macOS installer
+      ARTIFACT: macos-arm64
+      SUFFIX: macos_arm64.pkg
+    steps: &attach-apple-package
+      - name: Download Apple platform package
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: ackwrap-${{ inputs.version }}-macos-${{ env.ARCH }}
+          name: ackwrap-${{ inputs.version }}-${{ env.ARTIFACT }}
           path: dist
-      - name: Attach installer to the published release
+      - name: Attach package to the published release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -608,8 +634,8 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${VERSION}"
-          file="dist/ackwrap_${VERSION}_macos_${ARCH}.pkg"
-          [[ -s "$file" ]] || { echo "Missing installer: $file" >&2; exit 1; }
+          file="dist/ackwrap_${VERSION}_${SUFFIX}"
+          [[ -s "$file" ]] || { echo "Missing package: $file" >&2; exit 1; }
           commit="$(gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha)"
           [[ "$commit" == "$GITHUB_SHA" ]] || { echo "Tag $tag points to another commit" >&2; exit 1; }
           release="$(gh api "repos/$GH_REPO/releases/tags/$tag")"
@@ -639,5 +665,21 @@ jobs:
     permissions:
       contents: write
     env:
-      ARCH: amd64
-    steps: *attach-macos
+      ARTIFACT: macos-amd64
+      SUFFIX: macos_amd64.pkg
+    steps: *attach-apple-package
+
+  publish_ios:
+    name: Attach unsigned iOS arm64 archive
+    needs: [release, ios]
+    if: >-
+      !cancelled() && inputs.publish && github.ref == 'refs/heads/main' &&
+      needs.release.result == 'success' && needs.ios.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      ARTIFACT: ios-arm64-unsigned
+      SUFFIX: ios_arm64_unsigned.xcarchive.zip
+    steps: *attach-apple-package

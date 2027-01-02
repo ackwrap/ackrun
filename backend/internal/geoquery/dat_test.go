@@ -90,6 +90,9 @@ func TestGeoIPDATOverlappingCategories(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(codes, []string{"au", "cloudflare", "other", "private"}) {
 		t.Fatalf("Codes = %v, %v", codes, err)
 	}
+	if got, err := ValidatedGeoIPCodes(data); err != nil || !reflect.DeepEqual(got, codes) {
+		t.Fatalf("validated categories = %v, %v", got, err)
+	}
 	prefixes, err := reader.Prefixes("CLOUDFLARE")
 	if err != nil || !reflect.DeepEqual(prefixes, []netip.Prefix{netip.MustParsePrefix("1.1.1.0/24"), netip.MustParsePrefix("2001:db8::/32")}) {
 		t.Fatalf("Prefixes = %v, %v", prefixes, err)
@@ -100,6 +103,28 @@ func TestGeoIPDATOverlappingCategories(t *testing.T) {
 	}
 	if _, err := reader.Prefixes("missing"); err == nil {
 		t.Fatal("missing category succeeded")
+	}
+}
+
+func TestReadGeoIPCategory(t *testing.T) {
+	cidr := datBytes(2, datCIDR("192.0.2.0/24"))
+	lateCode := datBytes(1, datMessage(cidr, cidr, datBytes(1, []byte("TEST"))))
+	data := datMessage(datCategory("OTHER", datCIDR("2001:db8::/32")), lateCode)
+	path := writeFixture(t, "geoip.dat", data)
+	got, err := ReadGeoIPCategory(path, "TeSt")
+	if err != nil || !reflect.DeepEqual(got, []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}) {
+		t.Fatalf("selected prefixes = %v, %v", got, err)
+	}
+	if _, err := ReadGeoIPCategory(path, "missing"); err == nil {
+		t.Fatal("missing category succeeded")
+	}
+	invalid := datMessage(lateCode, datCategory("BAD", datMessage(datBytes(1, []byte{1}), datVarint(2, 32))))
+	if _, err := ReadGeoIPCategory(writeFixture(t, "bad.dat", invalid), "test"); err == nil {
+		t.Fatal("skipped validation of unselected networks")
+	}
+	got, err = ReadGeoIPCategory(writeFixture(t, "geoip.db", legacyGeoIPFixture("sing-geoip")), "CN")
+	if err != nil || !reflect.DeepEqual(got, []netip.Prefix{netip.MustParsePrefix("0.0.0.0/1")}) {
+		t.Fatalf("selected MMDB prefixes = %v, %v", got, err)
 	}
 }
 
@@ -202,6 +227,9 @@ func TestDATRejectsMalformedOrUnsupportedSemantics(t *testing.T) {
 		datCategory(strings.Repeat("x", 256), datCIDR("1.1.1.0/24")),
 	}
 	for i, data := range badIPs {
+		if _, err := ValidatedGeoIPCodes(data); err == nil {
+			t.Errorf("GeoIP validation accepted bad case %d", i)
+		}
 		if _, err := parseGeoIPDAT(data); err == nil {
 			t.Errorf("bad GeoIP case %d succeeded", i)
 		}
@@ -265,6 +293,16 @@ func TestLegacyGeositeDatabaseCompatibility(t *testing.T) {
 }
 
 func TestLegacyGeositeRejectsInvalidLengths(t *testing.T) {
+	for _, item := range []GeositeItem{
+		{Type: GeositeRuleTypeDomain, Value: ""},
+		{Type: GeositeRuleTypeDomainRegex, Value: "["},
+		{Type: 255, Value: "invalid"},
+	} {
+		data := legacyGeositeFixture([]GeositeItem{{Value: "ok.example"}, item})
+		if _, err := ValidatedGeositeCodes(data); err == nil {
+			t.Fatalf("invalid item accepted: %+v", item)
+		}
+	}
 	largeCount := binary.AppendUvarint([]byte{0}, math.MaxUint64)
 	largeString := binary.AppendUvarint([]byte{0, 1}, math.MaxUint64)
 	largeOffset := binary.AppendUvarint([]byte{0, 1, 1, 'a'}, math.MaxUint64)
@@ -308,6 +346,9 @@ func legacyGeoIPFixture(databaseType string) []byte {
 }
 
 func TestLegacyGeoIPDatabaseCompatibility(t *testing.T) {
+	if got, err := ValidatedGeoIPCodes(legacyGeoIPFixture("sing-geoip")); err != nil || !reflect.DeepEqual(got, []string{"cn", "us"}) {
+		t.Fatalf("validated categories = %v, %v", got, err)
+	}
 	reader, err := OpenGeoIP(writeFixture(t, "geoip.dat", legacyGeoIPFixture("sing-geoip")))
 	if err != nil {
 		t.Fatal(err)

@@ -20,7 +20,9 @@ Ackwrap embeds sing-box in a Go service. The Vue WebUI and native Flutter panel 
 
 ## Platform and data boundaries
 
-- For WebUI changes, check and synchronize equivalent desktop and mobile interactions, adapting to each layout. Mobile management reuses the WebUI; `mobile/` owns native VPN integration. `gui/` is a Windows WebView shell, separate from `desktop/`. Ask if platform scope is genuinely unclear.
+- Keep the Vue WebUI (`frontend/`) and Flutter desktop panel (`desktop/`) in sync in both directions. When either changes, check the corresponding flow in the other client and update shared behavior, states and messages in the same task. Verify both clients and report any intentional differences or gaps.
+- Check what each platform supports before adapting a feature. Match controls, help text, errors and recovery steps to the actual permissions, capabilities and layout on that platform. Preserve platform-specific features and explain when a change does not apply.
+- Android and iOS share the [Flutter management pages](desktop/lib/) through [the mobile app](mobile/README.md). Check affected touch interactions as well as narrow and wide browser layouts. `gui/` is a Windows WebView shell, separate from `desktop/`.
 - Keep device-rule creation (`source_ip_cidr`), MAC/IP/CIDR and direct-domain allowlist editing in the WebUI. User process-based routing and DNS policies are desktop-only. Preserve Ackwrap's TUN loop prevention and OpenWrt's configured local process exclusions.
 - Use synthetic fixtures. In diagnostics show only node names, protocols and redacted sources. Keep real connection data, sharing links, production databases/configs, subscription credentials, API tokens and SSH keys out of tool output, chat, logs and remote systems.
 - Develop on `ACKWRAP_LISTEN_ADDR=127.0.0.1:8080` by default. Non-loopback listeners require `ACKWRAP_API_TOKEN`. Operations on live services, routers and real nodes require authorization for that target.
@@ -35,6 +37,8 @@ Ackwrap embeds sing-box in a Go service. The Vue WebUI and native Flutter panel 
 ## Validation
 
 Read the linked guidance for each affected area before editing. For cross-layer changes, check both sides of the contract. Start with the smallest meaningful reproduction, then run each applicable check once. Repeat only for changes, failures or unresolved risks.
+
+For every UI change, render the actual updated screens in each affected client using synthetic data. Inspect screenshots at representative widths and in relevant states for alignment, spacing, wrapping, clipping and layout shifts. Fix issues introduced by the change, then render and inspect again. Include the final screenshots in the reply, labeled by client and viewport. If a view cannot be rendered, say which one, why and what remains unverified.
 
 | Change | Guidance and required checks |
 | --- | --- |

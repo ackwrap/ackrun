@@ -93,8 +93,15 @@ func collectCoreSecrets(doc any) coreSecrets {
 			for key, child := range item {
 				secret := sensitive || isSensitiveConfigField(key)
 				switch strings.ToLower(key) {
-				case "server", "server_name", "look_name", "address", "host", "url", "control_url", "uuid", "public_key", "username", "obfs_param", "protocol_param":
+				case "server", "server_name", "address", "host", "url", "control_url", "uuid", "public_key", "username", "obfs_param", "protocol_param":
 					secret = true
+				case "look_name":
+					secret = true
+					if names, ok := child.(string); ok && item["type"] == tsubasa.Type {
+						for _, name := range tsubasa.SplitLookNames(names) {
+							seen[name] = struct{}{}
+						}
+					}
 				case "servers", "also":
 					// DNS also uses servers for nested objects.
 					if item["type"] == tsubasa.Type {

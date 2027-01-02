@@ -35,6 +35,7 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"unsafe"
 
@@ -42,6 +43,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/mobilehost"
 	"github.com/ackwrap/ackrun/internal/service"
+	"github.com/sagernet/sing-box/service/oomkiller"
 )
 
 var host struct {
@@ -63,19 +65,23 @@ func AckwrapStart(dataDir *C.char) *C.char {
 
 //export AckwrapStartVPNBackend
 func AckwrapStartVPNBackend(dataDir *C.char, context C.uintptr_t, open C.AckwrapOpenTunnelFn, protect C.AckwrapProtectSocketFn, close C.AckwrapCloseTunnelFn, networks C.AckwrapNetworksFn) *C.char {
-	return AckwrapStartVPNBackendWithUpdater(dataDir, context, open, protect, close, networks, nil, nil)
+	return AckwrapStartVPNBackendWithUpdater(dataDir, context, open, protect, close, networks, nil)
 }
 
 //export AckwrapStartVPNBackendWithUpdater
-func AckwrapStartVPNBackendWithUpdater(dataDir *C.char, context C.uintptr_t, open C.AckwrapOpenTunnelFn, protect C.AckwrapProtectSocketFn, close C.AckwrapCloseTunnelFn, networks C.AckwrapNetworksFn, shell *C.char, install C.AckwrapInstallPackageFn) *C.char {
+func AckwrapStartVPNBackendWithUpdater(dataDir *C.char, context C.uintptr_t, open C.AckwrapOpenTunnelFn, protect C.AckwrapProtectSocketFn, close C.AckwrapCloseTunnelFn, networks C.AckwrapNetworksFn, install C.AckwrapInstallPackageFn) *C.char {
 	if open == nil || close == nil {
 		return C.CString(`{"error":"VPN callbacks are required"}`)
 	}
 	base := nativeVPN{context: context, open: open, protect: protect, close: close, networks: networks}
-	if shell != nil && install != nil {
-		if shellName := C.GoString(shell); shellName != "" {
-			return start(dataDir, nativeMobileVPNUpdater{nativeVPN: base, shell: shellName, install: install})
-		}
+	if base.HasPacketTunnelPath() {
+		// This process embeds box.New directly, bypassing libbox.ReloadSetupOptions.
+		// Apply its iOS extension budget before starting even the management service.
+		debug.SetGCPercent(oomkiller.DefaultAppleNetworkExtensionGCPercent)
+		debug.SetMemoryLimit(oomkiller.DefaultAppleNetworkExtensionMemoryLimit * 4 / 5)
+	}
+	if install != nil {
+		return start(dataDir, nativeMobileVPNUpdater{nativeVPN: base, install: install})
 	}
 	return start(dataDir, base)
 }
@@ -109,12 +115,7 @@ type nativeVPN struct {
 
 type nativeMobileVPNUpdater struct {
 	nativeVPN
-	shell   string
 	install C.AckwrapInstallPackageFn
-}
-
-func (vpn nativeMobileVPNUpdater) MobileAppShell() string {
-	return vpn.shell
 }
 
 func (vpn nativeMobileVPNUpdater) InstallMobilePackage(path string) error {
@@ -127,6 +128,10 @@ func (vpn nativeMobileVPNUpdater) InstallMobilePackage(path string) error {
 		return errors.New("The system package installer could not be started")
 	}
 	return nil
+}
+
+func (vpn nativeVPN) HasPacketTunnelPath() bool {
+	return runtime.GOOS == "ios" && vpn.networks != nil
 }
 
 func (vpn nativeVPN) MobileNetworks() ([]service.MobileNetwork, error) {
@@ -174,6 +179,11 @@ func (vpn nativeVPN) Close() error {
 	}
 	logging.Info("mobile.vpn", "system VPN tunnel released")
 	return nil
+}
+
+//export AckwrapNetworkChanged
+func AckwrapNetworkChanged() {
+	service.NotifyMobileNetworkChanged()
 }
 
 //export AckwrapConnectVPN

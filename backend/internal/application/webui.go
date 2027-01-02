@@ -1,3 +1,5 @@
+//go:build !android && !ios
+
 package application
 
 import (
@@ -13,21 +15,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/ackwrap/ackrun/internal/apiresponse"
-	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/webui"
 )
-
-type accessTokenRedactingWriter struct {
-	io.Writer
-}
-
-func (writer accessTokenRedactingWriter) Write(value []byte) (int, error) {
-	if _, err := writer.Writer.Write([]byte(logging.RedactAccessToken(string(value)))); err != nil {
-		return 0, err
-	}
-	return len(value), nil
-}
 
 func registerWebUI(router *gin.Engine) error {
 	dist, err := fs.Sub(webui.Files, "dist")

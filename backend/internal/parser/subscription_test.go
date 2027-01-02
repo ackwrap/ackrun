@@ -106,9 +106,68 @@ func TestTsubasaSubscriptionNormalization(t *testing.T) {
 	}
 }
 
+func TestTsubasaPortsAndDualStackShare(t *testing.T) {
+	const uri = "tsubasa://fixture@relay.invalid:15300?ports=443%2C8443%2C8444&look=quic&sni=one.invalid%2Ctwo.invalid&renew_flows=false&ip=192.0.2.2%2F24%2C2001%3Adb8%3A%3A2%2F64#Streams"
+	var uid string
+	for i, body := range []string{
+		uri,
+		strings.Replace(uri, "%2C2001%3Adb8%3A%3A2%2F64", "", 1),
+		strings.Replace(uri, "192.0.2.2%2F24%2C", "", 1),
+		`proxies:
+  - {name: A, type: tsubasa, server: relay.invalid, ports: '443,8443-8444', password: fixture, look: quic, look-name: 'one.invalid two.invalid', renew-flows: false}`,
+		`{"outbounds":[{"type":"tsubasa","server":"relay.invalid","ports":[443,8443,8444],"password":"fixture","look":"quic","look_name":"one.invalid,two.invalid","renew_flows":false}]}`,
+	} {
+		nodes, err := ParseSubscriptionNodes([]byte(body))
+		if err != nil || len(nodes) != 1 || nodes[0].UnsupportedReason != "" {
+			t.Fatalf("failed to import multi-port node %d", i)
+		}
+		n := nodes[0]
+		if n.ServerPort != 443 || !strings.Contains(n.RawJSON, `"server_port":443`) || !strings.Contains(n.RawJSON, `"ports":[443,8443,8444]`) ||
+			!strings.Contains(n.RawJSON, `"renew_flows":false`) || !strings.Contains(n.RawJSON, `"look_name":"one.invalid,two.invalid"`) || strings.Contains(n.RawJSON, `"ip"`) {
+			t.Fatalf("incorrect normalized Streams fields for node %d", i)
+		}
+		if i == 0 {
+			uid = nodeidentity.StableUID(n)
+		}
+		link, err := EncodeProxyURI(model.Node{Type: n.Type, Name: n.Name, RawJSON: n.RawJSON})
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := ParseProxyURI(link)
+		if err != nil || back.UnsupportedReason != "" || nodeidentity.StableUID(*back) != uid || nodeidentity.StableUID(n) != uid {
+			t.Fatalf("share round trip changed multi-port identity for node %d", i)
+		}
+	}
+	for _, other := range []string{strings.Replace(uri, "8444", "8445", 1), strings.Replace(uri, "false", "true", 1)} {
+		n, err := ParseProxyURI(other)
+		if err != nil || n.UnsupportedReason != "" || nodeidentity.StableUID(*n) == uid {
+			t.Fatal("distinct port lists and renewal settings must not overwrite each other")
+		}
+	}
+}
+
+func TestTsubasaSubscriptionPortRanges(t *testing.T) {
+	for _, row := range []struct {
+		ports string
+		want  int
+	}{
+		{"65535", 65535}, {"'65528-65535'", 65528}, {"[443, 8443]", 443}, {"'8443/443'", 8443},
+		{"'1-65535'", 0}, {"'443-444,444'", 0}, {"'444-443'", 0}, {"[]", 0},
+	} {
+		body := "proxies:\n  - {name: A, type: tsubasa, server: relay.invalid, port: 15300, password: fixture, ports: " + row.ports + "}"
+		nodes, err := ParseSubscriptionNodes([]byte(body))
+		if err != nil || len(nodes) != 1 || (nodes[0].UnsupportedReason == "") != (row.want != 0) || row.want != 0 && nodes[0].ServerPort != row.want {
+			t.Errorf("incorrect handling of ports %s", row.ports)
+		}
+	}
+}
+
 func TestTsubasaImportRejectsIncompatibleOptions(t *testing.T) {
 	for _, query := range []string{
-		"transport=faketcp", "transport=faketcp-auto", "via=private", "ports=443,8443",
+		"transport=faketcp", "transport=faketcp-auto", "via=private", "server_ports=443",
+		"ports=443,443", "ports=0", "ports=1,2,3,4,5,6,7,8,9", "ports=443-444", "ports=443,", "ports=65536", "ports=",
+		"renew-flows=invalid", "ip=192.0.2.2/24,invalid", "ip=192.0.2.2/24,192.0.2.3/24",
+		"ip=2001:db8::1/64,2001:db8::2/64", "ip=192.0.2.2/24,2001:db8::1/64,192.0.2.3/24",
 		"fec_min=12&fec_gen=4", "obfs=tls&look=quic", "paths=2&paths=3",
 		"also=invalid", "servers=invalid", "detour=private", "routing_mark=1",
 		"keepalive=1s&keep_alive=0s", "network=udp&udp=false", "paths=private",

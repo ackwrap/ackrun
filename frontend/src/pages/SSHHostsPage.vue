@@ -290,18 +290,46 @@ function applyHostKeyError(host: SSHHost, error: unknown) {
   return true;
 }
 
+async function refreshHost(host: SSHHost) {
+  const index = hosts.value.indexOf(host);
+  if (pageUnmounting || index < 0) return;
+  const generation = loadGeneration;
+  const isCurrent = () =>
+    !pageUnmounting &&
+    generation === loadGeneration &&
+    hosts.value[index] === host;
+  try {
+    // Read the stored check result without unmounting the table.
+    const updated = await sshApi.getHost(host.id);
+    if (!isCurrent()) return;
+    if (
+      updated.id !== host.id ||
+      (updated.host_hidden === true) !== hideHostAddress.value
+    ) {
+      await load();
+      return;
+    }
+    hosts.value[index] = updated;
+  } catch (error) {
+    if (!isCurrent()) return;
+    show(
+      translate("加载 SSH 主机管理数据失败：{0}", errorMessage(error)),
+      "error",
+    );
+  }
+}
+
 async function testHost(host: SSHHost) {
   if (testingID.value || loadingDetailsID.value) return;
   testingID.value = host.id;
   try {
     const result = await sshApi.testHost(host.id);
     show(translate("连接成功，耗时 {0} ms", result.latency_ms));
-    await load();
+    await refreshHost(host);
   } catch (error) {
-    if (!applyHostKeyError(host, error)) {
-      show(translate("SSH 连接测试失败：{0}", errorMessage(error)), "error");
-      await load();
-    }
+    if (applyHostKeyError(host, error)) return;
+    show(translate("SSH 连接测试失败：{0}", errorMessage(error)), "error");
+    await refreshHost(host);
   } finally {
     testingID.value = 0;
   }
@@ -319,7 +347,6 @@ async function trustHostKey() {
     if (prompt.rotate) await sshApi.rotateHostKey(prompt.host.id, payload);
     else await sshApi.trustHostKey(prompt.host.id, payload);
     if (pageUnmounting) return;
-    // Apply the confirmed trust before reloading unrelated management data.
     // Invalidate older loads so they cannot restore the pending-key snapshot.
     ++loadGeneration;
     const host = hosts.value.find((item) => item.id === prompt.host.id);
@@ -338,7 +365,8 @@ async function trustHostKey() {
         : translate("Host Key 已信任"),
     );
     hostKeyPrompt.value = null;
-    await load();
+    if (host && !loading.value) await refreshHost(host);
+    else await load();
     const refreshed = hosts.value.find((host) => host.id === prompt.host.id);
     retryDetailsAfterTrust(prompt.host.id, refreshed);
   } catch (error) {

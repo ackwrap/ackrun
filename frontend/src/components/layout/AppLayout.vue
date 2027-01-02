@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-} from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   Check,
   ChevronDown,
@@ -19,7 +12,6 @@ import {
   Menu,
   MoreHorizontal,
   Network,
-  Power,
   Settings,
 } from "lucide-vue-next";
 import { useRoute } from "vue-router";
@@ -28,14 +20,8 @@ import Sidebar from "./Sidebar.vue";
 import PageSkeleton from "./PageSkeleton.vue";
 import ErrorBoundary from "./ErrorBoundary.vue";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
-import Toast from "@/components/ui/Toast.vue";
 import { themes, useAppearance } from "@/composables/useAppearance";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
-import {
-  notifyNativeAppReady,
-  registerNativeBackHandler,
-  useNativeMobileVpn,
-} from "@/services/mobileBridge";
 import ConfigReconcileNotice from "./ConfigReconcileNotice.vue";
 import type {
   ConfigReconcileState,
@@ -82,14 +68,6 @@ const moreTabActive = computed(
   () => !mobileTabs.some((tab) => tab.path === activePath.value),
 );
 const reconcileEvent = ref<ConfigReconcileState>();
-const reconcileError = ref("");
-const nativeVpn = useNativeMobileVpn((message) => {
-  reconcileError.value = message;
-});
-if (nativeVpn.isNative) {
-  document.documentElement.classList.add("aw-native-mobile");
-}
-let unregisterNativeBack: (() => void) | null = null;
 const uptimeSeconds = ref<number | null>(null);
 const uptimeSyncedAt = ref(0);
 const coreUptimeSeconds = ref<number | null>(null);
@@ -178,48 +156,6 @@ onMounted(() => {
   clockTimer = setInterval(() => {
     now.value = performance.now();
   }, 1000);
-  unregisterNativeBack = registerNativeBackHandler(() => {
-    if (themeOpen.value) {
-      closeThemeMenu();
-      return true;
-    }
-    if (mobileOpen.value) {
-      closeNavigation();
-      return true;
-    }
-    const modalSelector =
-      'dialog[open], [role="alertdialog"][aria-modal="true"], [role="dialog"][aria-modal="true"]';
-    const focused =
-      document.activeElement instanceof Element ? document.activeElement : null;
-    // showModal() puts the dialog above ordinary overlays even if a disabled
-    // submit button just lost focus and the overlay is later in DOM order.
-    const nativeDialogs =
-      document.querySelectorAll<HTMLDialogElement>("dialog[open]");
-    const topmost =
-      focused?.closest<HTMLDialogElement>("dialog[open]") ??
-      Array.from(nativeDialogs).pop() ??
-      focused?.closest<HTMLElement>(modalSelector) ??
-      Array.from(document.querySelectorAll<HTMLElement>(modalSelector)).pop();
-    if (!topmost) return false;
-    if (topmost instanceof HTMLDialogElement) {
-      // Synthetic Escape cannot trigger the browser's native dialog action.
-      if (typeof topmost.requestClose === "function") topmost.requestClose();
-      else if (topmost.dispatchEvent(new Event("cancel", { cancelable: true })))
-        topmost.close();
-      return true;
-    }
-    topmost.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Escape",
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    return true;
-  });
-  void nextTick(() => {
-    window.setTimeout(() => notifyNativeAppReady(), 0);
-  });
 });
 
 onBeforeUnmount(() => {
@@ -227,8 +163,6 @@ onBeforeUnmount(() => {
   document.removeEventListener("focusin", dismissThemeMenu);
   wideViewport.removeEventListener("change", closeNavigation);
   if (clockTimer) clearInterval(clockTimer);
-  unregisterNativeBack?.();
-  unregisterNativeBack = null;
 });
 </script>
 <template>
@@ -236,12 +170,7 @@ onBeforeUnmount(() => {
     class="aw-app flex h-dvh bg-[var(--bg-base)] text-[var(--text-primary)]"
     @keydown.esc="closeNavigation"
   >
-    <GlassOptics v-if="theme === 'glass' && !nativeVpn.isNative" />
-    <Toast
-      :message="reconcileError"
-      type="error"
-      @dismiss="reconcileError = ''"
-    />
+    <GlassOptics v-if="theme === 'glass'" />
     <div
       v-if="mobileOpen"
       class="fixed inset-0 z-40 bg-[var(--bg-overlay)] backdrop-blur-sm lg:hidden"
@@ -371,41 +300,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div id="control-header-actions" class="aw-header-actions" />
-          <button
-            v-if="nativeVpn.isNative"
-            type="button"
-            class="aw-header-connection aw-mobile-vpn-toggle focus-ring inline-flex items-center gap-1.5"
-            :data-connected="nativeVpn.state.connected"
-            :data-connecting="nativeVpn.state.connecting"
-            :disabled="!nativeVpn.state.ready || nativeVpn.state.connecting"
-            :aria-pressed="nativeVpn.state.connected"
-            :title="
-              nativeVpn.state.connected
-                ? translate('点击断开 VPN')
-                : translate('点击连接 VPN')
-            "
-            @click="nativeVpn.toggle()"
-          >
-            <span
-              v-if="nativeVpn.state.connected || nativeVpn.state.connecting"
-              class="h-2 w-2 rounded-full"
-              :class="
-                nativeVpn.state.connected
-                  ? 'bg-emerald-400 animate-status-pulse'
-                  : 'bg-amber-400 animate-pulse'
-              "
-            />
-            <Power v-else :size="13" aria-hidden="true" />
-            {{
-              nativeVpn.state.connecting
-                ? translate("连接中")
-                : nativeVpn.state.connected
-                  ? translate("VPN 已连接")
-                  : translate("连接 VPN")
-            }}
-          </button>
           <span
-            v-else
             class="aw-header-connection inline-flex items-center gap-2"
             :data-connected="connected"
             ><span

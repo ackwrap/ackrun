@@ -42,11 +42,7 @@ func TestEmbeddedRuntimeOperationsUseCurrentInstanceWithoutClashHTTP(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.store.SetExperimentalSettings(&model.ExperimentalSettings{
-		ClashAPIEnabled: true, ClashAPIPort: trapPort, ClashAPISecret: "runtime-fixture-unused-clash-token",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	seedLegacyClashSettings(t, app, trapPort)
 
 	const testGroup = "Test / selector?#%"
 	probeStarted := make(chan struct{})

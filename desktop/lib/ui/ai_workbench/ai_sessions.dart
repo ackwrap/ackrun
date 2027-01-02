@@ -525,34 +525,25 @@ extension _ConversationReports on _AiWorkbenchPageState {
     AiCliClient client,
     String key,
   ) async {
-    final ok = await _showAiDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(strings.aiSessionResume),
-        scrollable: true,
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
-          children: [
-            Text(
-              "${project['name']} · ${client.displayName} · ${_shortSession(key)}",
-            ),
-            Text(project['directory']),
-            Text(strings.aiSessionResumeHint),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(strings.cancel),
+    final ok = await _confirmAiAction(
+      context,
+      title: Text(strings.aiSessionResume),
+      scrollable: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Text(
+            "${project['name']} · ${client.displayName} · ${_shortSession(key)}",
           ),
-          FilledButton(
-            key: const ValueKey('ai-session-confirm'),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(strings.aiSessionResume),
-          ),
+          Text(project['directory']),
+          Text(strings.aiSessionResumeHint),
         ],
       ),
+      cancelLabel: strings.cancel,
+      confirmLabel: strings.aiSessionResume,
+      confirmKey: const ValueKey('ai-session-confirm'),
+      cancelResult: false,
     );
     if (mounted && ok == true) {
       await _launchProject(project, client, resumeSession: key);
@@ -1139,7 +1130,7 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          _aiSwitch(
+          ackwrapSwitch(
             context,
             key: const ValueKey('ai-local-sessions-enable'),
             value: widget.enabled,
@@ -1151,18 +1142,14 @@ class _AiLocalSessionsCardState extends State<_AiLocalSessionsCard> {
               key: const ValueKey('ai-local-sessions-search'),
               controller: _query,
               onChanged: widget.onQueryChanged,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search_rounded),
+              decoration: ackwrapSearchDecoration(
                 hintText: strings.aiLocalSessionsSearch,
-                suffixIcon: widget.query.isEmpty
+                onClear: widget.query.isEmpty
                     ? null
-                    : IconButton(
-                        onPressed: () {
-                          _query.clear();
-                          widget.onQueryChanged('');
-                        },
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                      ),
+                    : () {
+                        _query.clear();
+                        widget.onQueryChanged('');
+                      },
               ),
             ),
             Wrap(

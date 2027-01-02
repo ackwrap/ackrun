@@ -69,7 +69,8 @@ class _DnsCard extends StatelessWidget {
               side: BorderSide(color: Color.alphaBlend(t.cardBorder, t.card)),
             )
           : null,
-      child: Padding(padding: EdgeInsets.all(mobile ? 12 : 21), child: child),
+      padding: EdgeInsets.all(mobile ? 12 : 21),
+      child: child,
     );
   }
 }
@@ -97,21 +98,16 @@ class _DnsTableSection extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final mobile = t.mobile || SystemVpnScope.maybeOf(context) != null;
     final text = Theme.of(context).textTheme;
-    final heading = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 4,
-      children: [
-        Semantics(
-          header: true,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 4,
-            children: [
-              if (icon case final item?) Icon(item, size: 17, color: t.text),
-              Flexible(child: Text(title, style: text.titleSmall)),
-            ],
-          ),
-        ),
+    final heading = AckwrapSectionHeader(
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          if (icon case final item?) Icon(item, size: 17, color: t.text),
+          Flexible(child: Text(title, style: text.titleSmall)),
+        ],
+      ),
+      details: [
         if (message case final hint?)
           Text(
             hint,
@@ -167,10 +163,7 @@ Widget _dnsTable({
   rowCount: count,
   rowKey: rowKey,
   wrapRow: wrapRow,
-  empty: Padding(
-    padding: const EdgeInsets.symmetric(vertical: 40),
-    child: Text(empty, textAlign: TextAlign.center),
-  ),
+  empty: AckwrapEmptyState.table(message: empty, verticalPadding: 40),
   cells: cells,
   compactRow: cards,
 );
@@ -207,20 +200,14 @@ Widget _dnsStatus(
 
 Widget _dnsBadge(BuildContext context, String text, {bool highlight = false}) {
   final t = AckwrapTokens.of(context);
-  return DecoratedBox(
-    decoration: ShapeDecoration(
-      color: highlight ? t.buttonPrimary : t.buttonFill,
-      shape: const StadiumBorder(),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 10,
-          height: 1.3,
-          color: highlight ? t.buttonText : t.secondary,
-        ),
+  return AckwrapBadge(
+    color: highlight ? t.buttonPrimary : t.buttonFill,
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 10,
+        height: 1.3,
+        color: highlight ? t.buttonText : t.secondary,
       ),
     ),
   );
@@ -447,12 +434,9 @@ class _ServerListState extends State<_ServerList> {
               wrapRow: (_, index, row) => index == servers.length
                   ? row
                   : sort.dropTarget(servers[index].id, row),
-              empty: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Text(
-                  strings.noDnsServerAvailable,
-                  textAlign: TextAlign.center,
-                ),
+              empty: AckwrapEmptyState.table(
+                message: strings.noDnsServerAvailable,
+                verticalPadding: 24,
               ),
               columns: [
                 const AckwrapMobileColumn(
@@ -814,12 +798,8 @@ class _HostList extends StatelessWidget {
               key: const ValueKey('dns-hosts-table'),
               rowCount: hosts.length,
               rowKey: rowKey,
-              empty: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Text(
-                  strings.notAvailableHostsStaticMap,
-                  textAlign: TextAlign.center,
-                ),
+              empty: AckwrapEmptyState.table(
+                message: strings.notAvailableHostsStaticMap,
               ),
               columns: [
                 AckwrapMobileColumn(
@@ -1114,12 +1094,8 @@ class _RuleList extends StatelessWidget {
               key: const ValueKey('dns-rules-table'),
               rowCount: visible.length + (showFakeIp ? 1 : 0),
               rowKey: rowKey,
-              empty: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Text(
-                  strings.noDnsRulesAvailable,
-                  textAlign: TextAlign.center,
-                ),
+              empty: AckwrapEmptyState.table(
+                message: strings.noDnsRulesAvailable,
               ),
               columns: [
                 AckwrapMobileColumn(

@@ -7,6 +7,24 @@ typedef GeoUpdateSchedule = ({
   bool useProxy,
 });
 
+class DesktopGeoRuleSet {
+  const DesktopGeoRuleSet._(
+    this.assetId,
+    this.tag,
+    this.ruleIds,
+    this.status,
+    this.progress,
+    this.updatedAt,
+    this.error,
+    this.references,
+  );
+  final int assetId, progress, updatedAt, references;
+  final String tag, status, error;
+  final List<int> ruleIds;
+  bool get pending => status == 'syncing' || status == 'queued';
+  bool get failed => status == 'failed' || status == 'stale';
+}
+
 class DesktopGeoAsset {
   const DesktopGeoAsset._({
     required this.id,
@@ -18,6 +36,11 @@ class DesktopGeoAsset {
     required this.syncStatus,
     required this.updatedAt,
     required this.schedule,
+    required this.catchUp,
+    required this.syncRules,
+    required this.ruleSets,
+    required this.nextSyncAt,
+    required this.cachedUpdatedAt,
   });
 
   final int id;
@@ -25,6 +48,9 @@ class DesktopGeoAsset {
   final bool available;
   final int updatedAt;
   final GeoUpdateSchedule? schedule;
+  final bool? catchUp, syncRules;
+  final int nextSyncAt, cachedUpdatedAt;
+  final List<DesktopGeoRuleSet> ruleSets;
 }
 
 typedef GeoLookup = ({
@@ -116,10 +142,14 @@ extension GeoDatabaseApi on RoutingApi {
     return List.unmodifiable(items);
   }
 
-  Future<void> syncGeoAssets({int? id}) async {
+  Future<void> syncGeoAssets({int? id, String? tag}) async {
     final result = id == null
         ? await _geo(ManagementRoute.postRulesGeoSync)
-        : await _geo(ManagementRoute.postRulesGeoByIdSync, path: {'id': id});
+        : await _geo(
+            ManagementRoute.postRulesGeoByIdSync,
+            path: {'id': id},
+            query: tag == null ? null : {'tag': tag},
+          );
     if (result case {'success': true}) return;
     throw _invalid;
   }
@@ -140,11 +170,13 @@ extension GeoDatabaseApi on RoutingApi {
         if (text.isNotEmpty) 'q': text,
       },
     );
-    if (data case {
-      'type': final String kind,
-      'tags': final List<Object?> tags,
-      'ready': final bool ready,
-    } when kind == type.wireName) {
+    if (data
+        case {
+          'type': final String kind,
+          'tags': final List<Object?> tags,
+          'ready': final bool ready,
+        }
+        when kind == type.wireName) {
       final options = <String>[
         if (ready)
           for (final tag in tags.whereType<String>().take(100))
@@ -175,8 +207,11 @@ extension GeoDatabaseApi on RoutingApi {
 
   Future<DesktopGeoAsset> saveGeoUpdateSchedule(
     int id,
-    GeoUpdateSchedule schedule,
-  ) async {
+    GeoUpdateSchedule schedule, {
+    bool applyToAll = false,
+    bool? catchUp,
+    bool? syncRules,
+  }) async {
     if (!ruleSubscriptionSyncModes.contains(schedule.mode) ||
         validateRuleSubscriptionTime(schedule.time) != null ||
         validateRuleSubscriptionDay(schedule.mode, schedule.day) != null) {
@@ -186,6 +221,9 @@ extension GeoDatabaseApi on RoutingApi {
       ManagementRoute.putRulesGeoById,
       path: {'id': id},
       body: {
+        if (applyToAll) 'apply_to_all': true,
+        'catch_up': ?catchUp,
+        'sync_rules': ?syncRules,
         'use_proxy': schedule.useProxy,
         'sync_mode': schedule.mode,
         'sync_time': schedule.time,
@@ -298,13 +336,15 @@ extension GeoDatabaseApi on RoutingApi {
   }) => _request(route.method, route.bind(path), query: query, body: body);
 
   static DesktopGeoAsset _parseGeoAsset(Object? data) {
-    if (data case {
-      'id': final int id,
-      'name': final String name,
-      'type': final String kind,
-      'available': final bool available,
-      'sync_status': final String status,
-    } when id > 0) {
+    if (data
+        case {
+          'id': final int id,
+          'name': final String name,
+          'type': final String kind,
+          'available': final bool available,
+          'sync_status': final String status,
+        }
+        when id > 0) {
       final type = switch (kind) {
         'geoip' => 'GeoIP',
         'geosite' => 'GeoSite',
@@ -317,6 +357,29 @@ extension GeoDatabaseApi on RoutingApi {
         _ => 'Geo',
       };
       return DesktopGeoAsset._(
+        nextSyncAt: data['next_sync_at'] as int? ?? 0,
+        cachedUpdatedAt: data['cached_updated_at'] as int? ?? 0,
+        catchUp: data['catch_up'] as bool?,
+        syncRules: data['sync_rules'] as bool?,
+        ruleSets: [
+          for (final row in data['rule_sets'] as List? ?? const [])
+            if (row case {
+              'tag': final String tag,
+              'status': final String state,
+            })
+              DesktopGeoRuleSet._(
+                id,
+                tag,
+                (row['rule_ids'] as List? ?? const [])
+                    .whereType<int>()
+                    .toList(),
+                state,
+                row['progress'] as int? ?? -1,
+                row['updated_at'] as int? ?? 0,
+                row['error'] as String? ?? '',
+                row['references'] as int? ?? 0,
+              ),
+        ],
         id: id,
         name: libraryDisplayLabel(name, strings.geoDatabase(id.toString())),
         type: type,

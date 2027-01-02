@@ -22,13 +22,8 @@ func MarshalTunnelSettings(settings service.MobileTunnelSettings) ([]byte, error
 	return marshalCompactAndroidTunnel(settings)
 }
 
-type androidTunnel struct {
-	service.MobileTunnelSettings
-	ExcludeRoutes []netip.Prefix `json:"exclude_routes,omitempty"`
-}
-
 func marshalCompactAndroidTunnel(settings service.MobileTunnelSettings) ([]byte, error) {
-	out := androidTunnel{MobileTunnelSettings: settings}
+	out := settings
 	out.Routes = nil
 	// Choose the shorter exact representation per family. In particular, never
 	// discard a manual exclusion or turn an AckTier-only split tunnel into /0.

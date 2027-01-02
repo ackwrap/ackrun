@@ -11,6 +11,7 @@ require (
 	github.com/google/jsonschema-go v0.3.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/klauspost/compress v1.19.1
+	github.com/klauspost/reedsolomon v1.12.3
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/miekg/dns v1.1.72
 	github.com/modelcontextprotocol/go-sdk v1.2.0

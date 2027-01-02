@@ -143,7 +143,8 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
       visualDensity: t.compact ? VisualDensity.compact : VisualDensity.standard,
       materialTapTargetSize: t.tapTargets,
     );
-    final autoStart = _CoreGeoBox(
+    final autoStart = AckwrapInsetPanel(
+      padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13),
       key: const ValueKey('settings-auto-start-box'),
       child: Row(
         spacing: 16,
@@ -191,7 +192,8 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
           const SizedBox(height: 12),
           Opacity(
             opacity: busy ? .7 : 1,
-            child: _CoreGeoBox(
+            child: AckwrapInsetPanel(
+              padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13),
               key: const ValueKey('settings-geo-source-box'),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -273,25 +275,6 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
           ),
         ],
       ),
-    );
-  }
-}
-
-class _CoreGeoBox extends StatelessWidget {
-  const _CoreGeoBox({super.key, required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: t.base,
-        border: Border.all(color: t.border),
-        borderRadius: BorderRadius.circular(t.radiusLarge),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: child,
     );
   }
 }

@@ -4,7 +4,7 @@
 
 static JavaVM *vm;
 static jobject service;
-static jmethodID open_method, protect_method, close_method, networks_method, shell_method, install_method;
+static jmethodID open_method, protect_method, close_method, networks_method, install_method;
 
 static JNIEnv *get_env(int *attached) {
     JNIEnv *env = NULL;
@@ -105,34 +105,25 @@ JNIEXPORT jstring JNICALL Java_org_ackwrap_mobile_AckwrapVpnService_startBackend
     protect_method = (*env)->GetMethodID(env, type, "protectSocket", "(I)Z");
     close_method = (*env)->GetMethodID(env, type, "closeTunnel", "()Z");
     networks_method = (*env)->GetMethodID(env, type, "networkSnapshot", "()Ljava/lang/String;");
-    shell_method = (*env)->GetMethodID(env, type, "appShell", "()Ljava/lang/String;");
     install_method = (*env)->GetMethodID(env, type, "installApk", "(Ljava/lang/String;)Z");
     if ((*env)->ExceptionCheck(env)) return NULL;
     service = (*env)->NewGlobalRef(env, self);
     if (service == NULL) return NULL;
-    jstring shell_obj = (*env)->CallObjectMethod(env, self, shell_method);
-    if ((*env)->ExceptionCheck(env)) {
-        (*env)->ExceptionClear(env);
-        (*env)->DeleteGlobalRef(env, service);
-        service = NULL;
-        return NULL;
-    }
-    const char *shell = shell_obj != NULL ? (*env)->GetStringUTFChars(env, shell_obj, NULL) : NULL;
     const char *directory = (*env)->GetStringUTFChars(env, path, NULL);
     if (directory == NULL) {
-        if (shell != NULL) (*env)->ReleaseStringUTFChars(env, shell_obj, shell);
-        if (shell_obj != NULL) (*env)->DeleteLocalRef(env, shell_obj);
         (*env)->DeleteGlobalRef(env, service);
         service = NULL;
         return NULL;
     }
     char *result = AckwrapStartVPNBackendWithUpdater((char *)directory, (uintptr_t)service,
         open_tunnel, protect_socket, close_tunnel, network_snapshot,
-        (char *)shell, install_package);
+        install_package);
     (*env)->ReleaseStringUTFChars(env, path, directory);
-    if (shell != NULL) (*env)->ReleaseStringUTFChars(env, shell_obj, shell);
-    if (shell_obj != NULL) (*env)->DeleteLocalRef(env, shell_obj);
     return take_string(env, result);
+}
+
+JNIEXPORT void JNICALL Java_org_ackwrap_mobile_AckwrapVpnService_networkChanged(JNIEnv *env, jobject self) {
+    AckwrapNetworkChanged();
 }
 
 JNIEXPORT jstring JNICALL Java_org_ackwrap_mobile_AckwrapVpnService_connectVPN(JNIEnv *env, jobject self) {
