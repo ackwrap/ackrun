@@ -176,6 +176,8 @@ def verify(app, version, number, team):
     for name, bundle in PROFILE_BUNDLES.items():
         target = app if bundle == APP else app / "PlugIns" / f"{name}.appex"
         info = plistlib.loads((target / "Info.plist").read_bytes())
+        if info.get("MinimumOSVersion") != "18.0":
+            raise RuntimeError(f"Expected iOS 18.0 deployment target in {target.name}")
         if (info["CFBundleIdentifier"], info["CFBundleShortVersionString"], info["CFBundleVersion"]) != (
             bundle, version, str(number)
         ):

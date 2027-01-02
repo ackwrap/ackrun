@@ -101,8 +101,8 @@ for releases. Only the signing job receives the release secrets.
 
 ## iOS
 
-Connect once in Ackwrap to approve the VPN profile. In Shortcuts on iOS 16
-or later, search for Ackwrap to connect, disconnect, toggle, check the
+Ackwrap requires iOS 18.0 or later. Connect once in Ackwrap to approve the
+VPN profile. In Shortcuts, search for Ackwrap to connect, disconnect, toggle, check the
 connection, look up a public IP, change proxy mode or select a node. Changing
 mode briefly reconnects an active VPN. Node selection needs a connected
 proxy and a manual selector.
@@ -111,8 +111,8 @@ Add the small or medium Ackwrap widget from the Home Screen. The small
 widget displays one public IP. The medium widget shows both probe results
 and available session totals. IP lookups follow device routing and expose
 the egress IP to the selected probe services (IPIP and ip.sb, falling back
-to ipw.cn and ipify). WidgetKit schedules updates. On iOS 17 or later, tap
-power or refresh in the widget. On iOS 18 or later, add the Ackwrap VPN
+to ipw.cn and ipify). WidgetKit schedules updates. Tap power or refresh
+in the widget. You can also add the Ackwrap VPN
 switch from the Control Center gallery.
 
 ### Unsigned iOS archive
@@ -186,7 +186,7 @@ with the same team and App Group. Enable Packet Tunnel for the app and
 tunnel. The widget extension hosts the Home Screen widgets and Control
 Center switch and only needs App Groups. Set `ACKWRAP_BUNDLE_ID` and
 `ACKWRAP_APP_GROUP` if your registered identifiers differ. Build and run
-the `Ackwrap` scheme in Release mode on an iPhone running iOS 15 or later.
+the `Ackwrap` scheme in Release mode on an iPhone running iOS 18 or later.
 
 The project links the Go and Cronet archives into `AckwrapCore.framework`.
 Only the app embeds the framework, in `Ackwrap.app/Frameworks`. The tunnel

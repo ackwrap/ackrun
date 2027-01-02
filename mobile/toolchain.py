@@ -26,7 +26,7 @@ def go_environment(target: str, arch: str) -> dict[str, str]:
         cc = subprocess.check_output([xcrun, "--sdk", "iphoneos", "--find", "clang"], text=True).strip()
         sdk = subprocess.check_output([xcrun, "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
         # The iPhoneOS sysroot alone still targets x86_64 on an Intel Mac.
-        target_flag = "--target=arm64-apple-ios15.0"
+        target_flag = "--target=arm64-apple-ios18.0"
         flags = shlex.join(["-isysroot", sdk])
         return {
             **env, "CC": shlex.join([cc, target_flag]), "CXX": shlex.join([cc + "++", target_flag]),

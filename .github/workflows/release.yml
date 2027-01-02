@@ -18,6 +18,10 @@ on:
         description: "Include Android beta APKs (Flutter, arm64-v8a and x86_64)"
         type: boolean
         default: true
+      ios_only:
+        description: "Build the unsigned iOS archive only (no publication)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.version }}
@@ -29,6 +33,7 @@ permissions:
 jobs:
   validate:
     name: Validate release inputs
+    if: ${{ !inputs.ios_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -304,6 +309,9 @@ jobs:
   ios:
     name: Archive iOS arm64 (unsigned)
     needs: validate
+    if: >-
+      !cancelled() && (needs.validate.result == 'success' ||
+      (inputs.ios_only && !inputs.publish && needs.validate.result == 'skipped'))
     # Flutter adds the local FlutterFramework dependency before generating it.
     # Xcode 16.4's SwiftPM rejects the not-yet-created relative path.
     runs-on: macos-26

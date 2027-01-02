@@ -1,7 +1,7 @@
 name: Ackwrap
 options:
   deploymentTarget:
-    iOS: "15.0"
+    iOS: "18.0"
 packages:
   FlutterNativeIntegration:
     path: ../build/ios/SwiftPackages/FlutterNativeIntegration
